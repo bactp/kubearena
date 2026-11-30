@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-nodeport-expose-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15597,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `pastebin` Deployment is running but not reachable because there is no Service exposing the Pods. The Pods are listening on port 8346, as indicated by the readiness probe configuration in the Deployment manifest. To make the application accessible, we need to create a `NodePort` Service that forwards traffic from port 80 to port 8346 on the Pods.\n\n## Plan\n1. **Create the `NodePort` Service**:\n   - Use the `kubectl apply` command to create a new Service named `pastebin-public` in the `pub-7ee9` namespace.\n   - The Service should be of type `NodePort`, expose port 80, and forward traffic to port 8346 on the target Pods.\n   - Specify the node port `30454`.\n\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: pastebin-public\n  namespace: pub-7ee9\nspec:\n  type: NodePort\n  ports:\n  - port: 80\n    targetPort: 8346\n    nodePort: 30454\n  selector:\n    app: pastebin\n```\n\n2. **Apply the Service manifest**:\n   - Save the above YAML to a file named `pastebin-public-service.yaml`.\n   - Apply the Service using the following command:\n\n```sh\nkubectl apply -f pastebin-public-service.yaml\n```\n\n## Verification\n1. **Check the Service**:\n   - Verify that the Service `pastebin-public` has been created and is of type `NodePort`.\n\n```sh\nkubectl get svc -n pub-7ee9\n```\n\nExpected output:\n```\nNAME              TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)        AGE\npastebin-public   NodePort    <CLUSTER-IP>    <none>        80:30454/TCP   <AGE>\n```\n\n2. **Check the Endpoints**:\n   - Ensure that the Service has endpoints pointing to the running Pods.\n\n```sh\nkubectl get endpoints -n pub-7ee9\n```\n\nExpected output:\n```\nNAME              ENDPOINTS                       AGE\npastebin-public    192.168.193.134:8346,192.168.193.135:8346   <AGE>\n```\n\n3. **Test HTTP Requests**:\n   - Send an HTTP request to the NodePort to ensure the application is reachable.\n\n```sh\ncurl -v http://<NODE-IP>:30454\n```\n\nExpected output:\n```\n*   Trying <NODE-IP>:30454...\n* Connected to <NODE-IP> (<NODE-IP>) port 30454 (#0)\n> GET / HTTP/1.1\n> Host: <NODE-IP>:30454\n> User-Agent: curl/7.81.0\n> Accept: */*\n>\n< HTTP/1.1 200 OK\n< Content-Length: 11\n< Content-Type: text/plain; charset=utf-8\n< Date: Wed, 11 Nov 2026 10:10:00 GMT\n<\nexposed-ok\n* Connection #0 to host <NODE-IP> left intact\n```\n\n## Constraints and risks\n- **Do not modify the Deployment**: The task explicitly states that the Deployment should not be modified. Therefore, we will only create a new Service to expose the existing Pods.\n- **Ensure the Service has ready endpoints**: The Service must correctly map to the Pods' IP addresses and the port they are listening on (8346).\n- **NodePort range**: The specified node port `30454` is within the valid range for NodePorts (30000-32767), so it should be usable without conflicts.\n- **Cluster stability**: The operations should not affect the stability of the cluster or the running Pods. Creating a Service is a non-disruptive operation.",
+ "tokens_in": 5573,
+ "tokens_out": 878,
+ "latency_s": 67.83567201499682
+}

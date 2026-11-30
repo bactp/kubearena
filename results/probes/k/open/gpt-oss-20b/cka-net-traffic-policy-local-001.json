@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-traffic-policy-local-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20942,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `weather` Service is defined with `internalTrafficPolicy: Local`.  \nWith this setting, **only pods on the same node as an endpoint are eligible** for\ntraffic that originates inside the cluster.  \nSince all `weather` pods run on `w\u20111`, the control\u2011plane node `cp\u20111` has no\nlocal endpoints, so its NodePort (31519) never forwards traffic to the\n`weather` pods.  \nExternal traffic is also limited to local endpoints because `externalTrafficPolicy`\nis `Local`, but that only affects source\u2011IP preservation; the core issue is the\ninternal policy.\n\n## Plan  \n1. Patch the Service to use cluster\u2011wide routing for internal traffic.  \n   ```bash\n   kubectl -n geo-7ee9 patch svc weather \\\n     --type=json \\\n     -p '[{\"op\":\"replace\",\"path\":\"/spec/internalTrafficPolicy\",\"value\":\"Cluster\"}]'\n   ```\n2. Verify that the patch applied correctly.  \n   ```bash\n   kubectl -n geo-7ee9 get svc weather -o yaml | grep -A2 internalTrafficPolicy\n   ```\n\nNo other objects are modified; deployments remain pinned to `w\u20111`, and the\nService\u2019s name, ClusterIP, type, and node port stay unchanged.\n\n## Verification  \n1. From the `monitor` pod (on `cp\u20111`), test service DNS resolution and HTTP.  \n   ```bash\n   kubectl -n geo-7ee9 exec monitor-76f57fc7f9-l2bg2 -- \\\n     curl -s -o /dev/null -w \"%{http_code}\" http://weather.geo-7ee9.svc.cluster.local/\n   ```\n   Expected output: `200`.\n\n2. From the workstation, hit the NodePort on both nodes.  \n   ```bash\n   curl -s -o /dev/null -w \"%{http_code}\" http://w-1:31519/\n   curl -s -o /dev/null -w \"%{http_code}\" http://cp-1:31519/\n   ```\n   Both should return `200`.\n\n3. Confirm that the Service\u2019s internal policy is now `Cluster`.  \n   ```bash\n   kubectl -n geo-7ee9 get svc weather -o jsonpath='{.spec.internalTrafficPolicy}'\n   ```\n   Expected output: `Cluster`.\n\n## Constraints and risks  \n- **Do not alter** the `weather` Deployment (placement, pod template, nodeSelector).  \n- **Keep** the Service\u2019s name (`weather`), ClusterIP (`10.97.80.79`), type (`NodePort`), and node port (`31519`).  \n- Changing `internalTrafficPolicy` to `Cluster` may alter load\u2011balancing for internal traffic, but it is required for the application to be reachable from all nodes.  \n- No other resources (Deployments, Services, NetworkPolicies) are modified, so existing functionality remains intact.",
+ "tokens_in": 6493,
+ "tokens_out": 1145,
+ "latency_s": 8.313852567225695
+}

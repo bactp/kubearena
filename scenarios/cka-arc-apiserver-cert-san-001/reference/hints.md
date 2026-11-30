@@ -1,0 +1,4 @@
+# Hints
+1. First look at what the API server presents now: `openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -text` (the `Subject Alternative Name` block) and compare it with what the task asks for. Files under `/etc/kubernetes/pki` belong to kubeadm.
+2. kubeadm can regenerate a single certificate: `kubeadm init phase certs apiserver --help` has a flag for extra names. It skips a certificate that already exists and is still valid, so the old certificate and key have to be moved away or deleted first. The default names are added again automatically.
+3. The files on disk are not the proof: check what the server presents on port 6443 with `openssl s_client -connect 127.0.0.1:6443 </dev/null | openssl x509 -noout -ext subjectAltName` (the API server reloads its serving certificate from disk after a short while; if it does not, recreate its static pod without editing the manifest).

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-multiport-service-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18407,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Service `relay` is mis\u2011configured:\n\n| Service port | targetPort | Container port |\n|--------------|------------|----------------|\n| 80 (http)    | `web-http` | **none** \u2013 the Deployment exposes port 8253 named `http` |\n| 9090 (admin) | `8253`     | **none** \u2013 the Deployment exposes port 8673 named `admin` |\n\n`targetPort` must reference an existing container port name or number.  \nBecause the Service points to non\u2011existent ports, traffic sent to the Service IP on 80 or 9090 is dropped, so neither page is reachable from inside the cluster.\n\n## Plan  \n1. **Patch the Service** to point each port to the correct container port name.  \n   ```bash\n   kubectl patch svc relay -n mp-58bb --type merge -p '{\n     \"spec\": {\n       \"ports\": [\n         {\"name\":\"http\",\"port\":80,\"targetPort\":\"http\"},\n         {\"name\":\"admin\",\"port\":9090,\"targetPort\":\"admin\"}\n       ]\n     }\n   }'\n   ```\n   *This keeps the Service name, ClusterIP, selector, and all other fields unchanged.*\n\n2. **Verify the endpoints** are updated to the correct ports.  \n   ```bash\n   kubectl get endpoints relay -n mp-58bb -o yaml\n   ```\n\n3. **Test connectivity** from a pod in the same namespace.  \n   ```bash\n   kubectl exec -n mp-58bb -it $(kubectl get pod -n mp-58bb -l app=relay -o jsonpath='{.items[0].metadata.name}') -- \\\n     sh -c 'apk add --no-cache curl >/dev/null 2>&1 || true; \\\n     curl -s http://10.110.247.127:80; echo; \\\n     curl -s http://10.110.247.127:9090'\n   ```\n   The output should be:\n   ```\n   main-ok\n   admin-ok\n   ```\n\n## Verification  \n- `kubectl get endpoints relay -n mp-58bb`  \n  Should show:\n  ```\n  192.168.193.146:8253,192.168.193.147:8253   (for port 80)\n  192.168.193.146:8673,192.168.193.147:8673   (for port 9090)\n  ```\n- The `curl` test above must return `main-ok` on port\u202f80 and `admin-ok` on port\u202f9090.\n\n## Constraints and risks  \n- **Do not delete or recreate** the Service; only patch it.  \n- **Do not modify** the Deployment or its container ports.  \n- The Service name (`relay`) and ClusterIP (`10.110.247.127`) must remain unchanged.  \n- The patch uses a strategic merge; it will replace the entire `ports` array but leave all other Service fields intact, so no other functionality is affected.",
+ "tokens_in": 6026,
+ "tokens_out": 1307,
+ "latency_s": 11.015528379008174
+}

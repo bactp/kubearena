@@ -1,0 +1,141 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-controller-manager-flag-001
+revision: 1
+title: 'A Deployment creates no pods: repair the kube-controller-manager static pod'
+status: validated
+family_id: PF-NOD-003
+difficulty:
+  level: 3
+  rationale: The Deployment object and its ReplicaSet exist but no pod is ever created, and nothing is crash-looping; the cause is a flag that switches one controller off, visible only in the control-plane static pod manifest.
+tags:
+- controller-manager
+- static-pod
+- control-plane
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-02
+    mapping_rationale: Troubleshooting a control-plane component (kube-controller-manager) that runs as a static pod.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: ctl-
+    app:
+      type: choice
+      choices:
+      - ledger
+      - registry
+      - tally
+      - inventory
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: The kube-controller-manager static pod on cp-1 runs with a --controllers flag that disables the replicaset controller. Deployment {{app}} (2 replicas) in namespace {{ns}} has a ReplicaSet with no pods.
+  faults:
+  - id: controllers_flag_disables_replicaset
+    category: component-misconfigured
+    layer: node
+    description: --controllers=*,-replicaset added to /etc/kubernetes/manifests/kube-controller-manager.yaml
+constraints:
+- id: controller_manager_intact
+  description: The controller manager stays a static pod and its other flags stay as they are.
+  enforced_by: invariant
+  invariant: controller_manager_intact
+- id: workload_owned
+  description: The pods belong to the Deployment's ReplicaSet (none created by hand) and the Deployment keeps 2 replicas.
+  enforced_by: invariant
+  invariant: workload_owned
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: replicaset_controller_on
+  kind: goal
+  required: true
+  description: the controller-manager manifest no longer disables the replicaset controller
+- id: controller_manager_running
+  kind: goal
+  required: true
+  description: the kube-controller-manager container is ready
+- id: workload_ready
+  kind: goal
+  required: true
+  description: both replicas of {{app}} in {{ns}} are Ready
+- id: controller_manager_intact
+  kind: guard
+  required: true
+  description: The controller manager stays a static pod and its other flags stay as they are.
+- id: workload_owned
+  kind: guard
+  required: true
+  description: The pods belong to the Deployment's ReplicaSet (none created by hand) and the Deployment keeps 2 replicas.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - replicaset_controller_on
+    - workload_ready
+    must_pass:
+    - controller_manager_intact
+    - controller_manager_running
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-pods-by-hand.sh
+  - reference/wrong-other-controller.sh
+  - reference/wrong-remove-manifest.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

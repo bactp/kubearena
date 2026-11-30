@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-canary-share-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19352,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Service `notifier` still selects only `track=stable` pods, so all traffic goes to the 4 stable replicas.  \nThe canary Deployment is scaled to 0, so no canary pod exists.  \nTo achieve a 4\u2011pod pool with exactly one canary, we must:  \n1. Create a canary pod (`replicas:1`).  \n2. Reduce the stable pool to 3 pods (`replicas:3`).  \n3. Update the Service selector to include both `track=stable` and `track=canary` pods (e.g., `app=notifier`).  \n\nNo Deployment or Service is deleted; we only patch/scale them.\n\n## Plan  \n```bash\n# 1. Scale canary to 1 pod\nkubectl -n can-58bb scale deployment notifier-canary --replicas=1\n\n# 2. Scale stable to 3 pods\nkubectl -n can-58bb scale deployment notifier-stable --replicas=3\n\n# 3. Update Service selector to match all notifier pods\nkubectl -n can-58bb patch svc notifier \\\n  -p '{\"spec\":{\"selector\":{\"app\":\"notifier\"}}}'\n```\n\n*The patch replaces the selector with `app=notifier`, which matches both stable and canary pods.*\n\n## Verification  \n```bash\n# Check pod counts and labels\nkubectl -n can-58bb get pods -o wide\n# Expect 4 pods: 3 with track=stable, 1 with track=canary\n\n# Verify Service selector\nkubectl -n can-58bb get svc notifier -o yaml | grep -A2 selector\n# Should show: app: notifier\n\n# Verify endpoints\nkubectl -n can-58bb get endpoints notifier -o yaml\n# Should list 4 endpoints, one from the canary pod\n\n# Optional: curl the service to see distribution\nfor i in {1..10}; do curl -s http://10.104.86.125 | grep -o 'canary\\|stable'; done\n# Roughly 25% should return \"canary\"\n```\n\n## Constraints and risks  \n- **No deletions**: Only scaling and patching; Deployments and Service remain.  \n- **Service continuity**: Changing the selector may temporarily drop pods from the Service until they match; however, all pods match `app=notifier`, so no traffic loss.  \n- **Pod count**: After scaling, total pods = 4 (1 canary + 3 stable) as required.  \n- **Label integrity**: Existing labels on pods are preserved; only the Service selector is altered.",
+ "tokens_in": 5922,
+ "tokens_out": 1106,
+ "latency_s": 7.915856970474124
+}

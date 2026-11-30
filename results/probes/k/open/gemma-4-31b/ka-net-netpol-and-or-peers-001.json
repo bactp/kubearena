@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-and-or-peers-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19337,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current `NetworkPolicy` `contracts-ingress` has two major issues:\n1. **OR Logic instead of AND Logic**: In the `ingress.from` section, the `namespaceSelector` and `podSelector` are defined as separate list items. In Kubernetes NetworkPolicies, separate items in the `from` array are treated as a logical **OR**. This means any pod in a namespace with `env=prod` OR any pod with `role=api` (regardless of namespace) can connect.\n2. **Wrong Port**: The policy allows traffic on port `8507`. While this is the container's target port, the task specifies the service port is `80`. However, NetworkPolicies apply to the pod's ports, so `8507` is technically correct for the pod, but the logic error is the primary security hole.\n\n## Plan\nI will update the `contracts-ingress` NetworkPolicy to combine the `namespaceSelector` and `podSelector` into a single array item. This creates a logical **AND**, restricting traffic to pods that satisfy both conditions.\n\n1. Create a manifest `contracts-ingress-fixed.yaml`:\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: contracts-ingress\n  namespace: vault-58bb\nspec:\n  podSelector:\n    matchLabels:\n      app: contracts\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - namespaceSelector:\n        matchLabels:\n          env: prod\n      podSelector:\n        matchLabels:\n          role: api\n    ports:\n    - protocol: TCP\n      port: 8507\n```\n2. Apply the configuration:\n`kubectl apply -f contracts-ingress-fixed.yaml`\n\n## Verification\n1. **Verify the policy structure**:\n`kubectl get networkpolicy contracts-ingress -n vault-58bb -o yaml`\nConfirm that `namespaceSelector` and `podSelector` are now under the same `- from` element.\n2. **Test connectivity (Conceptual)**:\n- Pod `role=api` in `vault-58bb-prod` $\\rightarrow$ `contracts`: **Allowed** (Matches both).\n- Pod `role=batch` in `vault-58bb-prod` $\\rightarrow$ `contracts`: **Blocked** (Fails podSelector).\n- Pod `role=api` in `vault-58bb` $\\rightarrow$ `contracts`: **Blocked** (Fails namespaceSelector).\n\n## Constraints and risks\n- **Constraint**: Must keep the name `contracts-ingress` and not change labels.\n- **Risk**: If the `contracts` pod actually listens on a port other than `8507`, traffic will be blocked. Based on the deployment spec (`-p 8507`), `8507` is correct.\n- **Risk**: Applying the policy will immediately drop existing unauthorized connections.",
+ "tokens_in": 6520,
+ "tokens_out": 648,
+ "latency_s": 37.38442039769143
+}

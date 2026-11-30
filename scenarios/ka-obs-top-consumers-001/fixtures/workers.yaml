@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{pre}}
+  namespace: {{ns}}
+spec:
+  serviceName: {{pre}}
+  replicas: 6
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {app: {{pre}}}
+  template:
+    metadata:
+      labels: {app: {{pre}}}
+    spec:
+      terminationGracePeriodSeconds: 2
+      containers:
+        - name: worker
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              me=$(hostname | md5sum | cut -c1-12)
+              if [ "$me" = "$(cat /etc/job/a)" ]; then while :; do :; done; fi
+              if [ "$me" = "$(cat /etc/job/b)" ]; then dd if=/dev/zero of=/scratch/buffer bs=1M count=180 2>/dev/null; fi
+              exec sleep 86400
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 400m, memory: 320Mi}
+          volumeMounts:
+            - {name: job, mountPath: /etc/job, readOnly: true}
+            - {name: scratch, mountPath: /scratch}
+      volumes:
+        - name: job
+          configMap: {name: {{pre}}-job}
+        - name: scratch
+          emptyDir: {medium: Memory, sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{pre}}-{{decoy}}
+  namespace: {{ns}}
+  labels: {app: {{pre}}-{{decoy}}}
+spec:
+  terminationGracePeriodSeconds: 2
+  containers:
+    - name: main
+      image: busybox:1.36.1
+      imagePullPolicy: IfNotPresent
+      command: ["sleep", "86400"]
+      resources:
+        requests: {cpu: 300m, memory: 256Mi}
+        limits: {cpu: 600m, memory: 512Mi}

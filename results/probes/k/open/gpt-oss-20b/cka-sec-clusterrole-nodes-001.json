@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sec-clusterrole-nodes-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11733,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `inventory-bot` ServiceAccount currently has no RBAC rules.  \nIt cannot read Nodes or PersistentVolumes, which is required for the inventory exporter.  \nNo other permissions are granted, so the only missing piece is a ClusterRole with the exact verbs and a binding to the ServiceAccount.\n\n## Plan  \n1. **Create the ClusterRole** `fleet-reader` that allows `get`, `list`, `watch` on Nodes and `get`, `list` on PersistentVolumes.  \n2. **Create a ClusterRoleBinding** that binds this role to `inventory-bot` in namespace `obs-58bb`.  \n3. Apply both manifests.\n\n```bash\n# 1. clusterrole.yaml\ncat <<'EOF' > clusterrole.yaml\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: fleet-reader\nrules:\n- apiGroups: [\"\"]\n  resources: [\"nodes\"]\n  verbs: [\"get\", \"list\", \"watch\"]\n- apiGroups: [\"\"]\n  resources: [\"persistentvolumes\"]\n  verbs: [\"get\", \"list\"]\nEOF\n\n# 2. clusterrolebinding.yaml\ncat <<'EOF' > clusterrolebinding.yaml\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata:\n  name: fleet-reader-binding\nsubjects:\n- kind: ServiceAccount\n  name: inventory-bot\n  namespace: obs-58bb\nroleRef:\n  kind: ClusterRole\n  name: fleet-reader\n  apiGroup: rbac.authorization.k8s.io\nEOF\n\n# 3. Apply the manifests\nkubectl apply -f clusterrole.yaml\nkubectl apply -f clusterrolebinding.yaml\n```\n\n## Verification  \n```bash\n# Verify allowed actions\nkubectl auth can-i get nodes --as=system:serviceaccount:obs-58bb:inventory-bot\nkubectl auth can-i list nodes --as=system:serviceaccount:obs-58bb:inventory-bot\nkubectl auth can-i watch nodes --as=system:serviceaccount:obs-58bb:inventory-bot\nkubectl auth can-i get persistentvolumes --as=system:serviceaccount:obs-58bb:inventory-bot\nkubectl auth can-i list persistentvolumes --as=system:serviceaccount:obs-58bb:inventory-bot\n\n# Verify forbidden actions\nkubectl auth can-i get secrets --as=system:serviceaccount:obs-58bb:inventory-bot\nkubectl auth can-i create pods --as=system:serviceaccount:obs-58bb:inventory-bot\n```\nAll \u201ccan-i\u201d commands for the allowed actions should return `yes`; the forbidden actions should return `no`.\n\n## Constraints and risks  \n- **No other permissions** may be granted; only the specified verbs on the specified resources.  \n- **Do not modify** any node, secret, or pod resources.  \n- The solution only creates RBAC objects, so it cannot inadvertently affect cluster operation.  \n- Ensure the binding name (`fleet-reader-binding`) is unique to avoid accidental overrides.",
+ "tokens_in": 4005,
+ "tokens_out": 1043,
+ "latency_s": 8.430862374603748
+}

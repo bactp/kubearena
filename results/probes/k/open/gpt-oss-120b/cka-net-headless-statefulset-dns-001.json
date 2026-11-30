@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-headless-statefulset-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16049,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe Service `replicaset` is a normal ClusterIP service (`clusterIP: 10.104.202.239`).  \nKubernetes DNS therefore returns a single virtual IP for the name  \n`replicaset.sts-7de9.svc.cluster.local`.  \nFor a StatefulSet the desired behaviour \u2013 each pod being reachable via the\nservice name \u2013 requires a **headless Service** (`clusterIP: None`).  \nBecause the Service is not headless, the DNS A record set contains only the\nvirtual IP, so the two replicas cannot discover each other.\n\n**## Plan**  \n\n1. **Export the current Service (for reference).**  \n   ```bash\n   kubectl -n sts-7de9 get svc replicaset -o yaml > /tmp/replicaset-svc.yaml\n   ```\n\n2. **Create a corrected manifest** (remove the generated `clusterIPs` field and set\n   `clusterIP: None`).  \n   ```yaml\n   apiVersion: v1\n   kind: Service\n   metadata:\n     name: replicaset\n     namespace: sts-7de9\n   spec:\n     clusterIP: None          # <\u2011\u2011 make it headless\n     ports:\n     - port: 80\n       targetPort: 8354\n       protocol: TCP\n     selector:\n       app: replicaset\n   ```\n\n3. **Apply the new manifest** \u2013 this updates the existing Service in\u2011place\n   (no StatefulSet recreation).  \n   ```bash\n   kubectl apply -f - <<'EOF'\n   apiVersion: v1\n   kind: Service\n   metadata:\n     name: replicaset\n     namespace: sts-7de9\n   spec:\n     clusterIP: None\n     ports:\n     - port: 80\n       targetPort: 8354\n       protocol: TCP\n     selector:\n       app: replicaset\n   EOF\n   ```\n\n4. **Wait a few seconds for the Service controller to reconcile.**  \n\n**## Verification**  \n\n```bash\n# 1. Service is now headless\nkubectl -n sts-7de9 get svc replicaset -o jsonpath='{.spec.clusterIP}'\n# \u2192 should output \"None\"\n\n# 2. DNS returns one A record per pod\nkubectl -n sts-7de9 exec replicaset-0 -- nslookup replicaset.sts-7de9.svc.cluster.local\n# \u2192 should list two IPs (the pod IPs 192.168.193.152 and 192.168.193.151)\n\n# 3. Per\u2011pod DNS still works\nkubectl -n sts-7de9 exec replicaset-1 -- nslookup replicaset-1.replicaset.sts-7de9.svc.cluster.local\n# \u2192 should resolve to 192.168.193.151\n\n# 4. Quick dig check from any pod\nkubectl -n sts-7de9 exec replicaset-0 -- dig +short replicaset.sts-7de9.svc.cluster.local\n# \u2192 two lines, each an IP of a replica\n```\n\nIf all commands return the expected multiple IPs, the peers can now discover each other via DNS.\n\n**## Constraints and Risks**  \n\n- **Do not modify or recreate the StatefulSet** \u2013 the plan only patches the Service.  \n- Preserve the existing selector (`app=replicaset`) and port mapping (80 \u2192 8354).  \n- Changing to a headless Service removes the virtual ClusterIP; any external client that relied on that IP will stop working \u2013 this is acceptable because the task explicitly requires per\u2011pod DNS resolution.  \n- No pod restarts are triggered; the change is purely at the Service object, so the running pods remain unaffected.",
+ "tokens_in": 5204,
+ "tokens_out": 1333,
+ "latency_s": 17.82205609511584
+}

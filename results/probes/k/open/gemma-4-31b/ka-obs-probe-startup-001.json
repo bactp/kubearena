@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-obs-probe-startup-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23499,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `importer` pods are stuck in a crash loop because the `livenessProbe` is killing the container before the application has finished starting. \n\nThe container command includes a `sleep 25` before starting the HTTP server. However, the `livenessProbe` has an `initialDelaySeconds` of only 2 seconds, a `periodSeconds` of 3 seconds, and a `failureThreshold` of 2. This means the kubelet starts checking liveness almost immediately and will restart the container after approximately 8 seconds (2s delay + 2 * 3s period), which is well before the 25-second startup time is reached.\n\n## Plan\nI will increase the `initialDelaySeconds` of the `livenessProbe` to allow the application enough time to start before the liveness checks begin. Since the app takes ~25 seconds, setting it to 30 seconds ensures the server is up.\n\n1. Patch the `importer` deployment in namespace `probe-7ee9` to update the `livenessProbe.initialDelaySeconds` to 30.\n\n```bash\nkubectl patch deployment importer -n probe-7ee9 --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/initialDelaySeconds\", \"value\": 30}]'\n```\n\n## Verification\n1. Run `kubectl get pods -n probe-7ee9`.\n2. Verify that both pods eventually reach the `Running` status and `READY` column shows `1/1`.\n3. Run `kubectl describe pods -n probe-7ee9` to ensure the `Restart Count` stops increasing and the `Liveness` probe configuration is updated.\n\n## Constraints and risks\n- **Constraints**: The liveness probe on `/healthz` is maintained to ensure hung applications are restarted. The replica count remains at 2.\n- **Risks**: Setting `initialDelaySeconds` too high means a container that crashes immediately upon start will take longer to be detected and restarted. 30 seconds is a safe balance given the 25-second startup requirement.",
+ "tokens_in": 8862,
+ "tokens_out": 463,
+ "latency_s": 29.51217870786786
+}

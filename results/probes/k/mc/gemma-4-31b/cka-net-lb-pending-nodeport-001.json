@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-net-lb-pending-nodeport-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17363,
+ "n_options": 4,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The task requires making the `docs` application reachable at port `31519` on the nodes while keeping the `docs-lb` Service as type `LoadBalancer` and maintaining its name and ClusterIP.\n\nLooking at the current state of the `docs-lb` Service:\n- `type: LoadBalancer`\n- `allocateLoadBalancerNodePorts: false`\n- `ports`: `port: 80`, `targetPort: 8346`\n\nIn Kubernetes, a Service of type `LoadBalancer` also exposes the service on each node's IP at a `nodePort`. By default, if `allocateLoadBalancerNodePorts` is `false`, the `nodePort` is automatically assigned from the default range (30000-32767). However, the users were told to use port `31519`, which is not currently configured.\n\nTo fix this without changing the Service type or deleting the Service:\n1. We must specify the `nodePort: 31519` in the `ports` list.\n2. We must ensure `allocateLoadBalancerNodePorts` is set to `true` (or left as default, but explicitly setting it ensures the node port is allocated and usable even before the cloud provider assigns an external IP).\n\n- **Script A** changes the type to `NodePort`, violating the constraint to keep it as `LoadBalancer`.\n- **Script B** keeps the type as `LoadBalancer`, sets `allocateLoadBalancerNodePorts: true`, and explicitly assigns `nodePort: 31519` to the port mapping. This satisfies all constraints.\n- **Script C** creates a new Service, violating the constraint \"Do not create other Services\".\n- **Script D** only changes `allocateLoadBalancerNodePorts` but does not specify the required port `31519`.\n\nTherefore, Script B is the correct solution.\n\nB",
+ "tokens_in": 6568,
+ "tokens_out": 413,
+ "latency_s": 26.830463418737054,
+ "choice": "B",
+ "correct_choice": true
+}

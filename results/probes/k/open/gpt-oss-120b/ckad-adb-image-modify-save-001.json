@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-image-modify-save-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16480,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe current `orbit` Deployment uses the image `base:5000/orbit:1.8.4`. That image runs as root and has no `MODE` environment variable. The task requires a hardened variant that runs as UID\u202f1500 and has `MODE=batch`, **without** changing the existing `1.8.4` tag (other teams still depend on it) and without adding any user or env settings in the Deployment manifest. The only way to achieve this is to create a new image derived from `1.8.4`, modify its metadata, push it with a new tag, export it, and then point the Deployment to the new tag.\n\n**## Plan**  \n\nAll commands are executed on the workstation `base` (where `podman`/`buildah` are installed) and on the cluster via `kubectl`.\n\n1. **Create a working directory** (optional)  \n   ```bash\n   mkdir -p /home/ubuntu/export\n   ```\n\n2. **Pull the original image** (ensure the insecure registry is trusted)  \n   ```bash\n   podman pull --tls-verify=false base:5000/orbit:1.8.4\n   ```\n\n3. **Create a new image from the pulled one**  \n   ```bash\n   # create a container from the base image\n   ctr=$(buildah from base:5000/orbit:1.8.4)\n\n   # set the desired user and environment variable in the image metadata\n   buildah config --user 1500 --env MODE=batch $ctr\n\n   # commit the changes to a new tag\n   buildah commit $ctr base:5000/orbit:hardened-1\n   ```\n\n4. **Push the hardened image to the same registry**  \n   ```bash\n   podman push --tls-verify=false base:5000/orbit:hardened-1\n   ```\n\n5. **Export the hardened image as a docker\u2011archive**  \n   ```bash\n   podman save --format docker-archive -o /home/ubuntu/export/orbit-hardened-1.tar base:5000/orbit:hardened-1\n   ```\n\n6. **Update the Deployment to use the new image** (no extra fields)  \n   ```bash\n   kubectl -n imgmod-5687 set image deployment/orbit web=base:5000/orbit:hardened-1\n   ```\n\n   *Do not edit the Deployment YAML; the `set image` command only changes the image reference.*\n\n7. **Verify rollout** (optional, but part of verification below)  \n   ```bash\n   kubectl -n imgmod-5687 rollout status deployment/orbit\n   ```\n\n**## Verification**  \n\n1. **Check that the pods are using the new image**  \n   ```bash\n   kubectl -n imgmod-5687 get pods -o wide\n   kubectl -n imgmod-5687 describe pod <any-orbit-pod>\n   ```\n   *The `Image:` line must show `base:5000/orbit:hardened-1`.*\n\n2. **Confirm that the pod spec does not contain explicit user or env**  \n   ```bash\n   kubectl -n imgmod-5687 get pod -l app=orbit -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.spec.containers[0].securityContext.runAsUser}{\"\\t\"}{.spec.containers[0].env}{\"\\n\"}{end}'\n   ```\n   *Both columns should be empty (`null`), proving the settings come from the image.*\n\n3. **Curl the service inside the cluster** (or from the workstation if it can resolve the cluster DNS)  \n   ```bash\n   kubectl -n imgmod-5687 exec -ti $(kubectl -n imgmod-5687 get pod -l app=orbit -o name | head -n1) -- curl -s http://orbit.imgmod-5687.svc.cluster.local/\n   ```\n   Expected output:  \n   ```\n   orbit mode=batch uid=1500\n   ```\n\n4. **Check the exported file exists**  \n   ```bash\n   ls -l /home/ubuntu/export/orbit-hardened-1.tar\n   ```\n   The file size should be non\u2011zero.\n\n5. **Confirm the original tag is untouched** (optional)  \n   ```bash\n   podman inspect base:5000/orbit:1.8.4 | grep -E '\"User\"|\\\"Env\\\"'\n   ```\n   No `User` or `Env` entries should appear.\n\n**## Constraints and Risks**  \n\n- **Do not modify** `base:5000/orbit:1.8.4`; it must stay exactly as is for other teams.  \n- **Do not add** `securityContext.runAsUser` or `env` entries in the Deployment; the image must supply them.  \n- The registry is plain HTTP; all `podman`/`buildah` commands must use `--tls-verify=false` (or the workstation must be configured to treat `base:5000` as insecure).  \n- The export path `/home/ubuntu/export` must exist and be writable by the user running `podman`.  \n- Pushing the new tag must succeed; if the registry requires authentication, use the same credentials already used for pulling (not required in this isolated environment).  \n- Rolling update must not cause downtime: the Deployment uses the default rolling strategy (maxSurge/Unavailable 25\u202f%), which is acceptable.  \n\nFollowing the steps above satisfies all requirements while keeping the existing `1.8.4` tag intact.",
+ "tokens_in": 5622,
+ "tokens_out": 1670,
+ "latency_s": 18.499883421696723
+}

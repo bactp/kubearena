@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-sto-default-class-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11976,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current default StorageClass is `standard`, indicated by the `(default)` annotation in the `kubectl get storageclass` output. The task requires `retained-local` to be the default instead. Kubernetes allows only one default StorageClass at a time; the default status is controlled by the annotation `storageclass.kubernetes.io/is-default-class: \"true\"`. Currently, `standard` has this annotation, and `retained-local` does not.\n\n## Plan\n1. Remove the default annotation from the `standard` StorageClass.\n2. Add the default annotation to the `retained-local` StorageClass.\n\nExecute the following commands:\n```bash\nkubectl patch storageclass standard -p '{\"metadata\": {\"annotations\": {\"storageclass.kubernetes.io/is-default-class\": \"false\"}}}'\nkubectl patch storageclass retained-local -p '{\"metadata\": {\"annotations\": {\"storageclass.kubernetes.io/is-default-class\": \"true\"}}}'\n```\n*Note: If the annotation key is missing entirely on `retained-local`, the patch will add it. If it exists as `false`, it will update it to `true`.*\n\n## Verification\nRun the following command to confirm the change:\n```bash\nkubectl get storageclass\n```\n**Expected Output:**\nThe `standard` entry should no longer show `(default)`. The `retained-local` entry should show `(default)`.\n```text\nNAME                 PROVISIONER             RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE\nretained-local (default)   rancher.io/local-path   Retain          WaitForFirstConsumer   false                  ...\nstandard             rancher.io/local-path   Delete          WaitForFirstConsumer   false                  ...\n```\nAdditionally, verify the annotation directly:\n```bash\nkubectl get storageclass retained-local -o jsonpath='{.metadata.annotations.storageclass\\.kubernetes\\.io/is-default-class}'\n```\n**Expected Output:** `true`\n\n## Constraints and risks\n- **Do not delete any StorageClass:** The plan only modifies annotations, preserving both `standard` and `retained-local`.\n- **Single Default:** Kubernetes enforces a single default. The plan explicitly removes the default status from `standard` before assigning it to `retained-local` to ensure no ambiguity.\n- **Existing PVCs:** Changing the default StorageClass affects only *new* PersistentVolumeClaims (PVCs) that do not explicitly specify a `storageClassName`. Existing PVCs bound to `standard` will continue to function normally.\n- **Cluster Stability:** The cluster is currently experiencing Calico networking issues (seen in events), but this task is independent of the CNI state and will not exacerbate those issues.",
+ "tokens_in": 4377,
+ "tokens_out": 570,
+ "latency_s": 16.58595717418939
+}

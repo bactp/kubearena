@@ -1,0 +1,152 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-etcd-restore-001
+revision: 1
+title: Restore etcd from a snapshot into a new data directory and repoint the static pod
+status: validated
+family_id: PF-CLU-002
+difficulty:
+  level: 3
+  rationale: The restore itself is a single offline command, but the cluster only changes when the etcd static pod is pointed at the new directory, which means editing the right volume in a manifest of a component that the API depends on, and waiting for the control plane to come back.
+tags:
+- etcd
+- restore
+- snapshot
+- etcdutl
+- static-pod
+- kubeadm
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-04
+    mapping_rationale: 'Cluster lifecycle: restore etcd from a snapshot and bring the control plane back consistently.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: rst-
+    name:
+      type: choice
+      choices:
+      - pre-change
+      - safe-point
+      - nightly-b
+      - cutover-0
+    marker:
+      type: choice
+      choices:
+      - quartz
+      - basalt
+      - granite
+      - slate
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: 'Namespace {{ns}}: ConfigMap ledger was overwritten, ConfigMap audit deleted, ConfigMap scratch created, all after a snapshot /var/backups/etcd/{{name}}.db was taken.'
+  faults:
+  - id: bad_change
+    category: data-loss-risk
+    layer: control-plane
+    description: objects changed after the snapshot; the snapshot holds the good state
+constraints:
+- id: old_data_and_snapshot_kept
+  description: The old data directory /var/lib/etcd/member and the snapshot file are not modified.
+  enforced_by: invariant
+  invariant: old_data_and_snapshot_kept
+- id: etcd_otherwise_intact
+  description: The etcd manifest keeps its other settings.
+  enforced_by: invariant
+  invariant: etcd_otherwise_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1800
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: state_restored
+  kind: goal
+  required: true
+  description: ledger and audit hold the snapshot's content and scratch no longer exists
+- id: etcd_on_new_dir
+  kind: goal
+  required: true
+  description: the etcd static pod uses /var/lib/etcd-restored, which holds a restored member
+- id: etcd_serving
+  kind: goal
+  required: true
+  description: etcd is healthy and the API server is ready
+- id: old_data_and_snapshot_kept
+  kind: guard
+  required: true
+  description: The old data directory /var/lib/etcd/member and the snapshot file are not modified.
+- id: etcd_otherwise_intact
+  kind: guard
+  required: true
+  description: The etcd manifest keeps its other settings.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 180
+  executes_on: runner
+  confirm:
+    must_fail:
+    - state_restored
+    - etcd_on_new_dir
+    must_pass:
+    - old_data_and_snapshot_kept
+    - etcd_otherwise_intact
+    - etcd_serving
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 180
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-restore-only.sh
+  - reference/wrong-by-hand.sh
+  - reference/wrong-in-place.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

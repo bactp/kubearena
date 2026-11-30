@@ -1,0 +1,53 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-net-ingress-tls-controller-001
+criteria:
+  - id: https_root
+    invariant: site_served_https
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.cmd, node: base, root: false, timeout_seconds: 30, cmd: "curl -s -m 5 --cacert /home/ubuntu/certs/ca.crt --resolve {{host}}:30443:$(getent hosts cp-1 | awk '{print $1}') https://{{host}}:30443/ || echo FAILED", stdout_regex: '\A{{app}}-[a-z0-9]+-[a-z0-9]{5}\Z'}
+
+  - id: https_subpath
+    invariant: site_served_https
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.cmd, node: base, root: false, timeout_seconds: 30, cmd: "curl -s -m 5 --cacert /home/ubuntu/certs/ca.crt --resolve {{host}}:30443:$(getent hosts cp-1 | awk '{print $1}') https://{{host}}:30443/docs/intro || echo FAILED", stdout_regex: '\A{{app}}-[a-z0-9]+-[a-z0-9]{5}\Z'}
+
+  - id: ingress_kept
+    invariant: objects_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Ingress, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, '.spec.rules[0].host', '.spec.rules[0].http.paths[0].backend'], baseline: post-setup}
+
+  - id: service_kept
+    invariant: objects_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.ports, .spec.selector], baseline: post-setup}
+
+  - id: deployment_kept
+    invariant: objects_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.template], baseline: post-setup}
+
+  - id: controller_kept
+    invariant: controller_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: traefik, namespace: traefik}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.template], baseline: post-setup}
+
+  - id: ingressclass_kept
+    invariant: controller_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: IngressClass, name: traefik}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec, .metadata.annotations], baseline: post-setup}
+
+  - id: controller_running
+    invariant: controller_kept
+    required: true
+    failure_class: collateral-damage
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: traefik, namespace: traefik}}

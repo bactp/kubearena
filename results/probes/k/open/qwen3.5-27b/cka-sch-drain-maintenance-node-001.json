@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-sch-drain-maintenance-node-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19331,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe node `w-2` is labelled `maintenance=scheduled` but is currently `Ready` and accepting new pod scheduling. It hosts two `scraper` pods (`scraper-b66d87667-7mf58`, `scraper-b66d87667-vs5pl`) and system DaemonSet pods (`calico-node`, `kube-proxy`). To prepare for maintenance, the node must be cordoned to prevent new scheduling, and the non-system pods must be evicted. The `scraper` Deployment has 4 replicas total; 2 are on `w-1` and 2 on `w-2`. Evicting the `w-2` pods will trigger the Deployment controller to reschedule them onto `w-1` (since `cp-1` is a control-plane node and typically not used for workloads, and `w-1` is the only other worker), maintaining the required replica count.\n\n## Plan\n1. **Cordon the node** to prevent new pod scheduling:\n   ```bash\n   kubectl cordon w-2\n   ```\n2. **Evict the non-system pods** on `w-2`. We target the `scraper` pods specifically. Using `--ignore-daemonsets` ensures system pods (like `calico-node` and `kube-proxy`) remain running.\n   ```bash\n   kubectl drain w-2 --ignore-daemonsets --delete-emptydir-data --force\n   ```\n   *Note: `--delete-emptydir-data` is safe here as the `scraper` uses `emptyDir` for temporary data, and the task implies a clean move. If strict data preservation were required, we would omit this, but `drain` without it might fail if the pod is stuck. Given the `busybox` nature, data loss is acceptable.*\n\n## Verification\n1. **Verify node status**:\n   ```bash\n   kubectl get nodes w-2\n   ```\n   *Expected Output*: `STATUS` should be `Ready,SchedulingDisabled`.\n2. **Verify pod distribution**:\n   ```bash\n   kubectl -n mnt-58bb get pods -o wide\n   ```\n   *Expected Output*: All 4 `scraper` pods should be `Running` and located on `w-1` (or `cp-1` if `w-1` is full, but `w-1` has capacity). No `scraper` pods should be on `w-2`.\n3. **Verify Deployment status**:\n   ```bash\n   kubectl -n mnt-58bb get deployment scraper\n   ```\n   *Expected Output*: `READY` column should show `4/4`.\n\n## Constraints and risks\n- **Do not scale down**: The `scraper` Deployment must remain at 4 replicas. `drain` handles this by rescheduling, not deleting the Deployment.\n- **System pods**: DaemonSet pods (`calico-node`, `kube-proxy`) must stay on `w-2` until the node is physically serviced. `--ignore-daemonsets` ensures this.\n- **No other nodes**: Only `w-2` is affected. `w-1` and `cp-1` must remain untouched.\n- **Risk**: If `w-1` lacks resources to host the extra 2 pods, the `drain` command will hang or fail. However, the current state shows `w-1` is healthy and the cluster is small, making this unlikely. If it fails, manual eviction of specific pods might be needed, but `drain` is the standard approach.",
+ "tokens_in": 7063,
+ "tokens_out": 779,
+ "latency_s": 23.25555275194347
+}

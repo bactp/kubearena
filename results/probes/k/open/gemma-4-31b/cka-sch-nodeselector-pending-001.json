@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-nodeselector-pending-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23063,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe pods of the `encoder` Deployment are in `Pending` state because of a `nodeSelector` mismatch. The Deployment is configured with `nodeSelector: {pool: arm-lab-v2}`, but the available worker node in the `arm-lab` pool (`w-2`) is labeled with `pool=arm-lab`. Since no nodes match the `arm-lab-v2` label, the scheduler cannot place the pods.\n\n## Plan\nUpdate the `nodeSelector` of the `encoder` Deployment in the `sched-58bb` namespace to match the actual label of the `arm-lab` node pool.\n\n```bash\nkubectl patch deployment encoder -n sched-58bb -p '{\"spec\":{\"template\":{\"spec\":{\"nodeSelector\":{\"pool\":\"arm-lab\"}}}}}'\n```\n\n## Verification\n1. Check the status of the pods to ensure they are no longer Pending and are assigned to node `w-2`:\n   `kubectl get pods -n sched-58bb -o wide`\n   *Expected result: All 3 pods should be in `Running` state and assigned to node `w-2`.*\n\n2. Verify the Deployment configuration:\n   `kubectl get deploy encoder -n sched-58bb -o yaml | grep -A 1 nodeSelector`\n   *Expected result: `pool: arm-lab`*\n\n## Constraints and risks\n- **Constraints**: Node labels must not be changed; 3 replicas must be maintained.\n- **Risks**: Patching the Deployment will trigger a rolling update, causing the existing Pending pods to be terminated and replaced by new pods. This is expected and necessary to apply the new `nodeSelector`.",
+ "tokens_in": 7858,
+ "tokens_out": 363,
+ "latency_s": 21.9925537109375
+}

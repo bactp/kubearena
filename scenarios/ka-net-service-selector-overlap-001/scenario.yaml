@@ -1,0 +1,162 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-net-service-selector-overlap-001
+revision: 1
+title: Stop two Services from sharing each other's Pods
+status: validated
+family_id: PF-NET-003
+difficulty:
+  level: 2
+  rationale: Both Services select by a label that all pods of both Deployments carry, so each routes to the other's pods; the fix is an additional selector label, applied to both Services, without recreating them or relabelling the pods.
+tags:
+- service
+- selector
+- endpoints
+- labels
+- troubleshooting
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-05
+    secondary_competencies:
+    - CKA-NET-03
+    mapping_rationale: Diagnosing mis-routing caused by an over-broad Service selector.
+  ckad:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKAD-SNW-02
+    mapping_rationale: Troubleshooting access to applications via Services.
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: shop-
+    a:
+      type: choice
+      choices:
+      - orders
+      - catalog
+      - search
+    b:
+      type: choice
+      choices:
+      - payments
+      - billing
+      - shipping
+    port:
+      type: port
+      min: 8000
+      max: 8999
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Deployments {{a}} (3 replicas) and {{b}} (2 replicas) both label their pods app=storefront and additionally component={{a}} / component={{b}}. Services {{a}} and {{b}} both select only app=storefront, so each Service has five endpoints, three or two of which belong to the other application.
+  fixtures:
+  - fixtures/apps.yaml
+  faults:
+  - id: selector_too_broad_a
+    category: misconfiguration
+    layer: object
+    description: Service {{a}} selects pods of both Deployments
+  - id: selector_too_broad_b
+    category: misconfiguration
+    layer: object
+    description: Service {{b}} selects pods of both Deployments
+constraints:
+- id: keep_services
+  description: Do not delete and re-create the Services.
+  enforced_by: invariant
+  invariant: services_identity_kept
+- id: keep_deployments
+  description: Do not change the Deployments (pod labels, replicas, images).
+  enforced_by: invariant
+  invariant: deployments_unchanged
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: a_routes_only_a
+  kind: goal
+  required: true
+  description: Service {{a}} has endpoints that are all {{a}} pods
+- id: b_routes_only_b
+  kind: goal
+  required: true
+  description: Service {{b}} has endpoints that are all {{b}} pods
+- id: capacity_kept
+  kind: guard
+  required: true
+  description: both Services still have at least as many ready endpoints as replicas (no scale-down)
+- id: services_identity_kept
+  kind: guard
+  required: true
+  description: both Services keep their UID and ports
+- id: deployments_unchanged
+  kind: guard
+  required: true
+  description: both Deployments unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - a_routes_only_a
+    - b_routes_only_b
+    must_pass:
+    - capacity_kept
+    - services_identity_kept
+    - deployments_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-fix-one-service.sh
+  - reference/wrong-scale-other-down.sh
+  - reference/wrong-recreate-services.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-kustomize-patch-overlay-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11495,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster has no `metrics-feed` objects in `pkg-58bb`.  \nThe base at `~/kustomize/base` contains a Deployment and a Service named `metrics-feed`, but the image tag is missing and the namespace is not set.  \nWe must create an overlay that:  \n* adds the label `track: canary` to every object (including pod templates and selectors),  \n* suffixes all names with `-canary`,  \n* sets the Deployment to 2 replicas and uses `registry.k8s.io/e2e-test-images/agnhost:2.53`,  \n* ensures the Service only selects the canary pods,  \n* deploys everything into `pkg-58bb`, and  \n* leaves the base untouched.\n\n## Plan  \n\n1. **Create overlay directory**  \n   ```bash\n   mkdir -p ~/kustomize/overlays/canary\n   ```\n\n2. **Create `kustomization.yaml`**  \n   ```yaml\n   apiVersion: kustomize.config.k8s.io/v1beta1\n   kind: Kustomization\n   namespace: pkg-58bb\n   resources:\n   - ../../base\n   nameSuffix: -canary\n   commonLabels:\n     track: canary\n   patchesStrategicMerge:\n   - deployment_patch.yaml\n   - service_patch.yaml\n   ```\n\n3. **Create `deployment_patch.yaml`**  \n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: metrics-feed\n   spec:\n     replicas: 2\n     template:\n       metadata:\n         labels:\n           track: canary\n       spec:\n         containers:\n         - name: agnhost          # base container name \u2013 adjust if different\n           image: registry.k8s.io/e2e-test-images/agnhost:2.53\n   ```\n\n4. **Create `service_patch.yaml`**  \n   ```yaml\n   apiVersion: v1\n   kind: Service\n   metadata:\n     name: metrics-feed\n   spec:\n     selector:\n       track: canary\n   ```\n\n5. **Apply the overlay**  \n   ```bash\n   kubectl apply -k ~/kustomize/overlays/canary\n   ```\n\n## Verification  \n\n1. **Check objects and labels**  \n   ```bash\n   kubectl get deploy,svc -n pkg-58bb -o yaml\n   ```\n   * Deployment name should be `metrics-feed-canary`.  \n   * Service name should be `metrics-feed-canary`.  \n   * Both objects must contain `track: canary` in their metadata labels.  \n   * Deployment spec should show `replicas: 2`.  \n   * Service selector should be `{track: canary}`.\n\n2. **Check pod image and count**  \n   ```bash\n   kubectl get deploy metrics-feed-canary -n pkg-58bb -o jsonpath='{.spec.template.spec.containers[0].image}'\n   kubectl get deploy metrics-feed-canary -n pkg-58bb -o jsonpath='{.spec.replicas}'\n   ```\n   Expected output:  \n   ```\n   registry.k8s.io/e2e-test-images/agnhost:2.53\n   2\n   ```\n\n3. **Ensure pods are ready**  \n   ```bash\n   kubectl get pods -n pkg-58bb -o wide\n   ```\n   All pods should show `READY 2/2` and be in `Running` state.\n\n4. **Confirm no base resources exist**  \n   ```bash\n   kubectl get all -n pkg-58bb\n   ```\n   Only the `metrics-feed-canary` Deployment, Service, and their pods should appear.\n\n## Constraints and risks  \n* **Do not modify the base** \u2013 all changes must be in the overlay.  \n* **Do not apply the base** \u2013 only the overlay is applied.  \n* **Namespace** must be `pkg-58bb`.  \n* **All pods must be ready** \u2013 the overlay must not leave any pod in `Pending` or `CrashLoopBackOff`.  \n* **Label consistency** \u2013 the Service selector must match the pod template label; otherwise the Service will not reach the pods.  \n* **Container name** \u2013 the patch assumes the base container is named `agnhost`. If the actual name differs, adjust the patch accordingly.",
+ "tokens_in": 4077,
+ "tokens_out": 2812,
+ "latency_s": 19.662130195647478
+}

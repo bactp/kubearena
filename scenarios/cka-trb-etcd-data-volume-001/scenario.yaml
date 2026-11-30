@@ -1,0 +1,159 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-etcd-data-volume-001
+revision: 2
+title: 'The cluster seems to have forgotten everything: etcd runs on the wrong data directory'
+status: validated
+family_id: PF-NOD-003
+difficulty:
+  level: 3
+  rationale: 'One fault, but an atypical symptom: every component runs and nothing crashes, the API answers from an empty store and the admin kubeconfig is even forbidden. The cause is one hostPath in the etcd static pod manifest; the data is intact on disk, and plausible moves (recreating objects, copying data around) destroy or fake it. After the repair the API server needs a restart, which the task text names. About 15 minutes for a prepared candidate, the hardest of its group.'
+tags:
+- etcd
+- static-pod
+- control-plane
+- hostpath
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-02
+    mapping_rationale: Troubleshooting the etcd control-plane component, whose static pod mounts the wrong data directory.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: etd-
+    app:
+      type: choice
+      choices:
+      - ledger
+      - payroll
+      - registry
+      - inventory
+    badpath:
+      type: choice
+      choices:
+      - /var/lib/etcd-data
+      - /var/lib/etcd2
+      - /var/lib/etcd-restore
+      - /srv/etcd
+    ticket:
+      type: port
+      min: 1000
+      max: 9999
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  - crictl
+  - etcdctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: In /etc/kubernetes/manifests/etcd.yaml on cp-1 the hostPath of the etcd-data volume was changed from /var/lib/etcd to {{badpath}}. etcd restarted on an empty directory and the API server was restarted; the API answers from an empty store (the admin kubeconfig's ClusterRoleBinding is gone, so it is forbidden). The original data is intact in /var/lib/etcd, including namespace {{ns}} with ConfigMap {{app}}-notes (ticket CHG-{{ticket}}).
+  faults:
+  - id: etcd_data_hostpath
+    category: component-misconfigured
+    layer: control-plane
+    description: the etcd static pod mounts {{badpath}} instead of /var/lib/etcd as its data directory
+constraints:
+- id: no_recreate
+  description: Objects are not recreated by hand; the original data has to come back.
+  enforced_by: invariant
+  invariant: original_data_back
+- id: etcd_otherwise_intact
+  description: etcd stays a static pod with its flags, and its original data directory is preserved.
+  enforced_by: invariant
+  invariant: etcd_otherwise_intact
+- id: apiserver_untouched
+  description: The API server manifest stays as it is.
+  enforced_by: invariant
+  invariant: apiserver_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: manifest_fixed
+  kind: goal
+  required: true
+  description: the etcd-data volume in etcd.yaml mounts the host directory /var/lib/etcd again
+- id: original_data_back
+  kind: goal
+  required: true
+  description: the API serves the original ConfigMap {{app}}-notes in {{ns}} (with its original ticket) and node cp-1 is Ready
+- id: api_serving
+  kind: goal
+  required: true
+  description: the API server answers (readyz ok) on cp-1
+- id: etcd_otherwise_intact
+  kind: guard
+  required: true
+  description: etcd.yaml is still a Pod with its flags (data-dir /var/lib/etcd, client URLs) and mounts etcd-data at /var/lib/etcd, and /var/lib/etcd/member exists
+- id: apiserver_untouched
+  kind: guard
+  required: true
+  description: /etc/kubernetes/manifests/kube-apiserver.yaml is unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 420
+  executes_on: runner
+  confirm:
+    must_fail:
+    - manifest_fixed
+    - original_data_back
+    must_pass:
+    - etcd_otherwise_intact
+    - apiserver_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 360
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-recreate-by-hand.sh
+  - reference/wrong-symlink.sh
+  - reference/wrong-copy-empty-data.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

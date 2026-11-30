@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-hpa-spec-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15648,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \n- The `gateway` Deployment has no CPU requests (`resources: {}`), so the HPA cannot compute CPU utilization.  \n- No HorizontalPodAutoscaler exists for this Deployment.  \n- The Deployment currently runs 2 replicas, but the task requires a minimum of 3 replicas.\n\n## Plan  \n1. **Add a CPU request to the container** (100\u202fm is sufficient for the HPA to work).  \n   ```bash\n   kubectl patch deployment gateway -n scale-4768 --type merge -p \\\n   '{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"web\",\"resources\":{\"requests\":{\"cpu\":\"100m\"}}}]}}}}'\n   ```\n\n2. **Create the HPA** that targets the Deployment, with min\u202f3, max\u202f8 replicas, and a 65\u202f% CPU target.  \n   ```bash\n   cat <<EOF | kubectl apply -f -\n   apiVersion: autoscaling/v2\n   kind: HorizontalPodAutoscaler\n   metadata:\n     name: gateway\n     namespace: scale-4768\n   spec:\n     scaleTargetRef:\n       apiVersion: apps/v1\n       kind: Deployment\n       name: gateway\n     minReplicas: 3\n     maxReplicas: 8\n     metrics:\n     - type: Resource\n       resource:\n         name: cpu\n         target:\n           type: Utilization\n           averageUtilization: 65\n   EOF\n   ```\n\n## Verification  \n1. **Check the CPU request**  \n   ```bash\n   kubectl get deployment gateway -n scale-4768 -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}'\n   # Expected output: 100m\n   ```\n\n2. **Inspect the HPA**  \n   ```bash\n   kubectl get hpa gateway -n scale-4768 -o yaml\n   # Verify minReplicas: 3, maxReplicas: 8, target CPU utilization: 65\n   ```\n\n3. **Confirm replica count**  \n   ```bash\n   kubectl get deployment gateway -n scale-4768 -o jsonpath='{.status.replicas}'\n   # Should be \u22653 (the HPA enforces the minimum)\n   ```\n\n4. **Describe the HPA** (shows status even without metrics)  \n   ```bash\n   kubectl describe hpa gateway -n scale-4768\n   # Look for \"Target CPU utilization\" line showing 65%\n   ```\n\n## Constraints and risks  \n- Do **not** modify the container image, command, or other pod settings.  \n- Only add a CPU request; limits are optional and not required for the HPA.  \n- The HPA name may match the Deployment name; this is allowed.  \n- The cluster lacks a metrics pipeline, so the HPA will not report current CPU values, but it must still exist and enforce the replica bounds.  \n- Ensure the patch does not remove any existing annotations or labels.",
+ "tokens_in": 5207,
+ "tokens_out": 2028,
+ "latency_s": 14.162838998250663
+}

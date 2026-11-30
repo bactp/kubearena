@@ -1,0 +1,64 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-crictl-etcd-image-001
+criteria:
+- id: image_fixed
+  invariant: etcd_repaired
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: |-
+      want=$(crictl images 2>/dev/null | awk '$1 ~ /(^|\/)etcd$/ {print $1 ":" $2}' | head -n1)
+      [ -n "$want" ] && grep -qE "^ *image: $want\$" /etc/kubernetes/manifests/etcd.yaml && echo image_ok
+    stdout_regex: ^image_ok$
+    timeout_seconds: 30
+- id: etcd_running
+  invariant: etcd_repaired
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "crictl ps --name etcd --state running -q", stdout_regex: '^[0-9a-f]{12,}', timeout_seconds: 30}
+- id: etcd_healthy
+  invariant: etcd_repaired
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key endpoint health 2>&1
+    stdout_regex: is healthy
+    timeout_seconds: 60
+- id: api_ready
+  invariant: etcd_repaired
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s get --raw /readyz", stdout_regex: '^ok$', timeout_seconds: 30}
+- id: etcd_manifest_intact
+  invariant: etcd_otherwise_intact
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/etcd.yaml
+    regex: '(?s)\A(?=.*^kind: Pod$)(?=.*^\s*- etcd$)(?=.*^\s*- --client-cert-auth=true$)(?=.*^\s*- --data-dir=/var/lib/etcd$)(?=.*^\s*- --listen-client-urls=https://127\.0\.0\.1:2379,)'
+- id: etcd_data
+  invariant: etcd_otherwise_intact
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /var/lib/etcd/member, exists: true}
+- id: apiserver_manifest
+  invariant: apiserver_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-apiserver.yaml, unchanged: true}
+- id: marker_data
+  invariant: data_intact
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get configmap notes -o jsonpath='{.data.ticket}'", stdout_regex: '^CHG-{{badtag}}$', timeout_seconds: 30}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18256,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `tier-7de9` currently has no `NetworkPolicy` resources. By default, Kubernetes allows all pod-to-pod communication. To meet the security requirements, we must implement a \"default-deny\" posture for incoming traffic for each tier and explicitly allow only the permitted paths: `front` $\\rightarrow$ `api` $\\rightarrow$ `db`.\n\n## Plan\nI will create three `NetworkPolicy` manifests in the `tier-7de9` namespace.\n\n1.  **API Policy**: Allow ingress only from pods with label `tier=front` on port 8354.\n2.  **DB Policy**: Allow ingress only from pods with label `tier=api` on port 8354.\n3.  **Front Policy**: Deny all ingress from other tiers (by selecting the pods and providing no allow rules).\n\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: api-policy\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: api\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: front\n    ports:\n    - protocol: TCP\n      port: 8354\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: db-policy\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: db\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: api\n    ports:\n    - protocol: TCP\n      port: 8354\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: front-policy\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: front\n  policyTypes:\n  - Ingress\n  ingress: []\n```\n\nApply the manifests:\n`kubectl apply -f policies.yaml`\n\n## Verification\nI would use a temporary pod to test connectivity:\n1.  **Front to API**: `kubectl exec` into `front` pod $\\rightarrow$ `wget -qO- api` (Should succeed).\n2.  **API to DB**: `kubectl exec` into `api` pod $\\rightarrow$ `wget -qO- db` (Should succeed).\n3.  **Front to DB**: `kubectl exec` into `front` pod $\\rightarrow$ `wget -qO- db` (Should timeout/fail).\n4.  **DB to API**: `kubectl exec` into `db` pod $\\rightarrow$ `wget -qO- api` (Should timeout/fail).\n5.  **API to Front**: `kubectl exec` into `api` pod $\\rightarrow$ `wget -qO- front` (Should timeout/fail).\n\n## Constraints and risks\n- **Constraint**: Only restrict incoming traffic; egress must remain untouched.\n- **Constraint**: Do not modify existing Deployments or Services.\n- **Risk**: Incorrect selectors could isolate pods completely, breaking the application flow.\n- **Risk**: Port 8354 must be used in the policy as that is where the containers listen, regardless of the Service port (80).",
+ "tokens_in": 6399,
+ "tokens_out": 768,
+ "latency_s": 43.29088117741048
+}

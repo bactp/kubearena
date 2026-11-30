@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-deployment-named-port-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15011,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster only has a hand\u2011made ReplicaSet `ledger\u2011v1` (labels `app=ledger,track=legacy`).  \nThe Service `ledger` selects `app=ledger,track=stable`, so it currently has no endpoints.  \nNo Deployment exists, so there is no rolling\u2011update mechanism, no `minReadySeconds`, and the\nReplicaSet would own any pod with the same selector.  \nWe must create a Deployment that:  \n* uses the stable selector,  \n* does **not** own `ledger\u2011v1`,  \n* keeps 3 ready pods at all times, starts at most one new pod, and waits 7\u202fs before a pod is\n  considered ready,  \n* keeps up to 3 old ReplicaSets for rollbacks.\n\n## Plan  \nCreate a Deployment manifest that satisfies all constraints and apply it.\n\n```bash\ncat <<'EOF' | kubectl apply -n api-5687 -f -\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ledger\n  namespace: api-5687\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: ledger\n      track: stable\n  template:\n    metadata:\n      labels:\n        app: ledger\n        track: stable\n    spec:\n      containers:\n      - name: api\n        image: registry.k8s.io/e2e-test-images/agnhost:2.53\n        args: [\"netexec\", \"--http-port=8285\"]\n        ports:\n        - containerPort: 8285\n          name: http-api\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxSurge: 1\n      maxUnavailable: 0\n  minReadySeconds: 7\n  revisionHistoryLimit: 3\nEOF\n```\n\n*The Deployment\u2019s selector (`app=ledger,track=stable`) matches the Service selector, so the\nService will route to the new pods.  \nThe ReplicaSet `ledger\u2011v1` has a different selector (`track=legacy`), so it remains untouched.*\n\n## Verification  \n1. **Deployment status**  \n   ```bash\n   kubectl get deploy ledger -n api-5687 -o yaml | grep -E 'replicas|strategy|minReadySeconds|revisionHistoryLimit'\n   ```\n   Expect `replicas: 3`, `maxSurge: 1`, `maxUnavailable: 0`, `minReadySeconds: 7`, `revisionHistoryLimit: 3`.\n\n2. **Pods**  \n   ```bash\n   kubectl get pods -n api-5687 -l app=ledger,track=stable -o wide\n   ```\n   Should list 3 pods, all `Running` and `Ready`.\n\n3. **Service endpoints**  \n   ```bash\n   kubectl get endpoints ledger -n api-5687\n   ```\n   Should show 3 IPs.\n\n4. **Functional test**  \n   ```bash\n   curl http://ledger.api-5687.svc.cluster.local/hostname\n   ```\n   Should return the name of one of the new pods.\n\n5. **ReplicaSet isolation**  \n   ```bash\n   kubectl get rs -n api-5687 -o wide\n   ```\n   Verify that `ledger\u2011v1` still has `track=legacy` and that the new ReplicaSet has `track=stable`.\n\n## Constraints and risks  \n* Do **not** modify the existing Service `ledger`.  \n* Do **not** change the labels of `ledger\u2011v1`; it must keep running until cut\u2011over.  \n* Ensure the Deployment\u2019s selector is `app=ledger,track=stable` so it does not own `ledger\u2011v1`.  \n* The update strategy must keep at least 3 available pods (`maxUnavailable: 0`) and allow only one extra pod (`maxSurge: 1`).  \n* `minReadySeconds` must be 7 to satisfy the \u201cready after 7\u202fs\u201d requirement.  \n* Keep `revisionHistoryLimit` at 3 to allow rollbacks.",
+ "tokens_in": 5122,
+ "tokens_out": 3330,
+ "latency_s": 25.854105066508055
+}

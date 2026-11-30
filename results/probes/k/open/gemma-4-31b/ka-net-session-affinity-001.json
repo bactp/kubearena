@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-session-affinity-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19418,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `session` Service is currently a `ClusterIP` type with `sessionAffinity: None`. This causes two issues:\n1. **Lack of Stickiness**: Requests from the same client are distributed across all 3 replicas, causing users to lose their in-memory shopping carts.\n2. **No External Access**: The Service is not reachable from outside the cluster on port `31519`.\n\n## Plan\nI will update the `session` Service to use `NodePort` for external access and enable `ClientIP` session affinity with a specific timeout.\n\n1.  **Patch the Service**:\n    Update the `spec` to change the type to `NodePort`, set the `nodePort` to `31519`, set `sessionAffinity` to `ClientIP`, and set `sessionAffinityConfig.clientIP.timeoutSeconds` to `7200`.\n\n    ```bash\n    kubectl patch svc session -n cart-7ee9 --type='merge' -p '{\n      \"spec\": {\n        \"type\": \"NodePort\",\n        \"sessionAffinity\": \"ClientIP\",\n        \"sessionAffinityConfig\": {\n          \"clientIP\": {\n            \"timeoutSeconds\": 7200\n          }\n        },\n        \"ports\": [\n          {\n            \"port\": 80,\n            \"targetPort\": 8346,\n            \"nodePort\": 31519,\n            \"name\": \"http\"\n          }\n        ]\n      }\n    }'\n    ```\n\n## Verification\n1.  **Check Service Configuration**:\n    Run `kubectl get svc session -n cart-7ee9 -o yaml` and verify:\n    - `spec.type` is `NodePort`.\n    - `spec.ports[0].nodePort` is `31519`.\n    - `spec.sessionAffinity` is `ClientIP`.\n    - `spec.sessionAffinityConfig.clientIP.timeoutSeconds` is `7200`.\n2.  **Test External Connectivity**:\n    From the workstation, run `curl http://cp-1:31519/`. Multiple requests from the same IP should return the same hostname (pod name), confirming stickiness.\n\n## Constraints and risks\n- **ClusterIP Preservation**: The `patch` command ensures the existing `clusterIP` (10.108.181.32) is maintained.\n- **Application State**: No changes are made to the Deployment or Pods, preserving the 3 replicas.\n- **Port Conflict**: Assumes port `31519` is available on the node.",
+ "tokens_in": 6817,
+ "tokens_out": 588,
+ "latency_s": 34.947960826568305
+}

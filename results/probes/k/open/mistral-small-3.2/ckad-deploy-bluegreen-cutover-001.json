@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-cutover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18533,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that the `search-green` deployment is scaled to zero, and the `search` service is configured to route traffic to the `search-blue` deployment based on the selector `app=search,track=blue`. To switch production to the green release, we need to scale up the `search-green` deployment to 3 replicas and update the service selector to route traffic to the `search-green` deployment.\n\n## Plan\n1. Scale up the `search-green` deployment to 3 replicas:\n   ```sh\n   kubectl -n bg-58bb scale deployment search-green --replicas=3\n   ```\n2. Update the service selector to route traffic to the `search-green` deployment:\n   ```sh\n   kubectl -n bg-58bb patch service search -p '{\"spec\":{\"selector\":{\"app\":\"search\",\"track\":\"green\"}}}'\n   ```\n\n## Verification\n1. Verify that the `search-green` deployment has 3 ready replicas:\n   ```sh\n   kubectl -n bg-58bb get deployment search-green\n   ```\n   Expected output should show `READY` as `3/3`.\n2. Verify that the service selector has been updated to route traffic to the `search-green` deployment:\n   ```sh\n   kubectl -n bg-58bb get service search -o yaml\n   ```\n   The selector should be `app=search,track=green`.\n3. Verify that the service is routing traffic to the `search-green` pods:\n   ```sh\n   kubectl -n bg-58bb get endpoints search\n   ```\n   The endpoints should list the IPs of the `search-green` pods.\n\n## Constraints and risks\n- Keep `search-blue` deployed with 3 replicas so that you can roll back quickly.\n- Do not delete and re-create the Service.\n- Ensure that the `search-green` deployment is scaled up to 3 replicas before updating the service selector to avoid downtime.\n- Monitor the readiness probes of the `search-green` pods to ensure they are ready to serve traffic before updating the service selector.",
+ "tokens_in": 6277,
+ "tokens_out": 443,
+ "latency_s": 19.801523733884096
+}

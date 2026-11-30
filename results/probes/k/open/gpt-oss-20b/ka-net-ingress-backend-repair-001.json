@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-ingress-backend-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19139,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Ingress `portal` is not accepted by any controller because:  \n\n1. **IngressClass mismatch** \u2013 the Ingress declares `ingressClassName: shared-edge-legacy`, but the only IngressClass present is `shared-edge`.  \n2. **Wrong backend service** \u2013 the backend refers to a non\u2011existent service `portal-svc`. The correct service is `portal`.  \n3. **Port reference by number** \u2013 the backend uses `port.number: 80`. The task requires the port to be referenced by its **name** (`http`).  \n\nThese three issues prevent a controller of class `shared-edge` from reconciling the Ingress.\n\n## Plan  \nApply a JSON patch to the existing Ingress, keeping the host and path rule unchanged.\n\n```bash\n# 1. Patch the IngressClass name\nkubectl -n web-7ee9 patch ingress portal \\\n  --type=json \\\n  -p='[{\"op\":\"replace\",\"path\":\"/spec/ingressClassName\",\"value\":\"shared-edge\"}]'\n\n# 2. Patch the backend service name and port name\nkubectl -n web-7ee9 patch ingress portal \\\n  --type=json \\\n  -p='[{\"op\":\"replace\",\"path\":\"/spec/rules/0/http/paths/0/backend/service/name\",\"value\":\"portal\"},\n       {\"op\":\"replace\",\"path\":\"/spec/rules/0/http/paths/0/backend/service/port/name\",\"value\":\"http\"}]'\n```\n\n*The two patches are separate for clarity; they can be combined into a single patch if preferred.*\n\n## Verification  \n```bash\n# Inspect the updated Ingress\nkubectl -n web-7ee9 describe ingress portal\n```\n\nExpected output snippet:\n\n```\nIngress Class:    shared-edge\nRules:\n  Host                               Path  Backends\n  ----                               ----  --------\n  portal.web-7ee9.kubearena.example\n                                     /   portal:http\n```\n\nAdditionally, confirm the service exists:\n\n```bash\nkubectl -n web-7ee9 get svc portal -o jsonpath='{.spec.ports[0].name}'\n```\n\nShould return `http`.  \n\nIf the Ingress shows `shared-edge` as its class and the backend points to `portal:http`, the task is complete.\n\n## Constraints and risks  \n- **Do not delete or recreate** the Ingress; only patch it.  \n- **Keep host and path** exactly as `portal.web-7ee9.kubearena.example` and `/`.  \n- **Reference the Service port by name** (`http`), not by number.  \n- **Do not modify** the Service or Deployment.  \n- The patch commands are idempotent; running them again will have no adverse effect.",
+ "tokens_in": 6091,
+ "tokens_out": 878,
+ "latency_s": 7.238002994097769
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-rwop-rollout-hang-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21394,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the new pod `wiki-5f756bbcdb-p59b4` is stuck in the `Pending` state because the PersistentVolumeClaim (PVC) `wiki-data` is already being used by the existing pod `wiki-697f6dc97f-4gsmt`. The PVC has the `ReadWriteOncePod` access mode, which means it can only be mounted by one pod at a time. This is causing the new pod to fail scheduling, preventing the deployment from completing the update to release `7.2`.\n\n## Plan\n1. **Delete the old pod** to allow the new pod to use the PVC:\n   ```sh\n   kubectl -n rwop-58bb delete pod wiki-697f6dc97f-4gsmt\n   ```\n\n2. **Update the Deployment** to ensure future updates do not hang for the same reason. We will add a `preStop` hook to the existing pod to ensure it gracefully unmounts the PVC before the new pod is scheduled:\n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: wiki\n     namespace: rwop-58bb\n   spec:\n     replicas: 1\n     strategy:\n       rollingUpdate:\n         maxSurge: 1\n         maxUnavailable: 1\n       type: RollingUpdate\n     template:\n       metadata:\n         labels:\n           app: wiki\n       spec:\n         containers:\n         - name: web\n           image: busybox:1.36.1\n           command:\n           - sh\n           - -c\n           - '[ -f /data/index.html ] || echo ''wiki journal (new)'' > /data/index.html;\n             echo \"$RELEASE\" > /data/release.txt; exec httpd -f -p 8080 -h /data'\n           env:\n           - name: RELEASE\n             value: \"7.2\"\n           readinessProbe:\n             httpGet:\n               path: /index.html\n               port: 8080\n             periodSeconds: 3\n           volumeMounts:\n           - mountPath: /data\n             name: data\n           lifecycle:\n             preStop:\n               exec:\n                 command: [\"sh\", \"-c\", \"sleep 10\"]\n         volumes:\n         - name: data\n           persistentVolumeClaim:\n             claimName: wiki-data\n   ```\n\n3. **Apply the updated Deployment**:\n   ```sh\n   kubectl apply -f updated-deployment.yaml -n rwop-58bb\n   ```\n\n## Verification\n1. **Check the status of the new pod**:\n   ```sh\n   kubectl -n rwop-58bb get pods -l app=wiki -o wide\n   ```\n   Expected result:\n   ```sh\n   NAME                    READY   STATUS    RESTARTS   AGE   IP                NODE     NOMINATED NODE   READINESS GATES\n   wiki-5f756bbcdb-p59b4   1/1     Running   0          1m   192.168.193.138   cp-1     <none>           <none>\n   ```\n\n2. **Verify the application is serving release `7.2`**:\n   ```sh\n   kubectl -n rwop-58bb exec wiki-5f756bbcdb-p59b4 -- cat /data/release.txt\n   ```\n   Expected result:\n   ```sh\n   7.2\n   ```\n\n3. **Check the Deployment status**:\n   ```sh\n   kubectl -n rwop-58bb get deployment/wiki\n   ```\n   Expected result:\n   ```sh\n   NAME   READY   UP-TO-DATE   AVAILABLE   AGE\n   wiki   1/1     1            1           1m\n   ```\n\n## Constraints and risks\n- **Journal must not be mounted by two pods simultaneously**: The PVC `wiki-data` must remain in `ReadWriteOncePod` mode to prevent data corruption.\n- **Do not roll back**: The update to release `7.2` must be completed without reverting to the previous version.\n- **Keep 1 replica**: The Deployment must maintain exactly one replica at all times.\n- **No deletion or replacement of the PVC**: The PVC `wiki-data` must not be deleted, re-created, or replaced by another claim.\n- **Graceful unmounting**: The `preStop` hook ensures that the old pod gracefully unmounts the PVC before the new pod is scheduled, reducing the risk of data corruption or loss.",
+ "tokens_in": 7191,
+ "tokens_out": 992,
+ "latency_s": 70.37586413500685
+}

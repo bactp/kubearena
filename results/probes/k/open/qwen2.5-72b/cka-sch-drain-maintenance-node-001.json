@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-drain-maintenance-node-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19331,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe worker node `w-2` is marked for maintenance (`maintenance=scheduled`). To prepare it for servicing, we need to ensure that no new pods are scheduled onto it and that the existing non-DaemonSet pods are evicted. The `scraper` Deployment in namespace `mnt-58bb` has 4 replicas, 2 of which are running on `w-2`. We need to ensure that these pods are rescheduled to the remaining node `w-1` without scaling down the Deployment.\n\n## Plan\n1. **Mark the node as unschedulable**:\n   ```sh\n   kubectl cordon w-2\n   ```\n\n2. **Evict the non-DaemonSet pods**:\n   ```sh\n   kubectl drain w-2 --ignore-daemonsets --delete-emptydir-data\n   ```\n\n3. **Verify that the `scraper` Deployment has all replicas running on the remaining node**:\n   - Check the status of the `scraper` Deployment.\n   - Ensure that all pods are running and scheduled on `w-1`.\n\n## Verification\n1. **Check the node status**:\n   ```sh\n   kubectl get nodes\n   ```\n   Expected result:\n   ```sh\n   NAME   STATUS    ROLES           AGE   VERSION\n   cp-1   Ready     control-plane   74s   v1.35.9\n   w-1    Ready     <none>          63s   v1.35.9\n   w-2    Ready,SchedulingDisabled <none> 61s   v1.35.9\n   ```\n\n2. **Check the status of the `scraper` Deployment**:\n   ```sh\n   kubectl -n mnt-58bb get deployment scraper\n   ```\n   Expected result:\n   ```sh\n   NAME       READY   UP-TO-DATE   AVAILABLE   AGE\n   scraper    4/4     4            4           10s\n   ```\n\n3. **Check the pod distribution**:\n   ```sh\n   kubectl -n mnt-58bb get pods -o wide\n   ```\n   Expected result:\n   ```sh\n   NAME                      READY   STATUS    RESTARTS   AGE   IP                NODE   NOMINATED NODE   READINESS GATES\n   scraper-b66d87667-gdst6   1/1     Running   0          10s   192.168.184.198   w-1    <none>           <none>\n   scraper-b66d87667-xz5vm   1/1     Running   0          10s   192.168.184.197   w-1    <none>           <none>\n   scraper-b66d87667-7mf58   1/1     Running   0          10s   192.168.184.199   w-1    <none>           <none>\n   scraper-b66d87667-vs5pl   1/1     Running   0          10s   192.168.184.200   w-1    <none>           <none>\n   ```\n\n## Constraints and risks\n- **No new pods should be scheduled onto `w-2`**: Marking the node as unschedulable ensures this.\n- **Non-DaemonSet pods must be evicted**: Using `kubectl drain` with `--ignore-daemonsets` will evict the necessary pods.\n- **The `scraper` Deployment must still have all of its replicas running**: The `drain` command will ensure that the pods are rescheduled to the remaining node `w-1`.\n- **Do not scale the Deployment down**: The `drain` command will handle the rescheduling without scaling down the Deployment.\n- **Do not take any other node out of service**: Only `w-2` is being cordoned and drained.\n- **Ensure system DaemonSet pods remain on `w-2`**: The `--ignore-daemonsets` flag in the `drain` command will prevent these pods from being evicted.",
+ "tokens_in": 6956,
+ "tokens_out": 932,
+ "latency_s": 68.02907355199568
+}

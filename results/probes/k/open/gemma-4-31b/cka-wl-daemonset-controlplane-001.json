@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-daemonset-controlplane-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20423,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `auditd` DaemonSet is not running on the control-plane node `cp-1`. The node `cp-1` has a taint `node-role.kubernetes.io/control-plane:NoSchedule`, which prevents pods from being scheduled on it unless they have a matching toleration. The current DaemonSet specification lacks the necessary tolerations to bypass this taint.\n\n## Plan\nAdd a toleration to the `auditd` DaemonSet to allow it to run on the control-plane node.\n\n1. Create a patch file `patch.yaml`:\n```yaml\nspec:\n  template:\n    spec:\n      tolerations:\n      - key: \"node-role.kubernetes.io/control-plane\"\n        operator: \"Exists\"\n        effect: \"NoSchedule\"\n```\n2. Apply the patch to the DaemonSet:\n```bash\nkubectl patch ds auditd -n node-58bb --patch-file patch.yaml\n```\n\n## Verification\n1. Check the DaemonSet status to ensure the desired number of pods matches the number of nodes (2):\n```bash\nkubectl -n node-58bb get ds auditd\n```\nExpected output: `DESIRED` should be `2`.\n\n2. Verify that a pod is running on the control-plane node:\n```bash\nkubectl -n node-58bb get pods -o wide\n```\nExpected output: One pod should be assigned to node `cp-1` and another to `w-1`.\n\n## Constraints and risks\n- **Constraint**: Do not change the node's taints. The solution uses pod tolerations, leaving the node taints intact.\n- **Risk**: Applying a patch to a DaemonSet triggers a rolling update. Since this is a lightweight `busybox` agent, there is negligible risk to cluster stability.",
+ "tokens_in": 7119,
+ "tokens_out": 398,
+ "latency_s": 24.59017730038613
+}

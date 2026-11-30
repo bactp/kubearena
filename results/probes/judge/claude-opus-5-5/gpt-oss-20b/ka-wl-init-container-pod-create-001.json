@@ -1,0 +1,17 @@
+{
+ "scenario_id": "ka-wl-init-container-pod-create-001",
+ "model": "gpt-oss-20b",
+ "judge": "claude-opus-5-5",
+ "raw": "Checking the manifest against each criterion:\n- **Init container**: the first entry is `prep`, and its first mount is `/work`.\n- **App container**: its first mount is `/work`.\n- **Volume**: `volumes[0]` is an `emptyDir`.\n- **Hand-over**: `echo token=cobalt-3 > /work/ready.txt` writes the line, so the init container exits 0.\n- **Log**: `app` cats the file, so the log line is exactly `token=cobalt-3`, which matches `^token=cobalt-3$`.\n\nThe manifest includes `namespace: init-58bb`, so a plain `kubectl apply -f mailer.yaml` lands in the right namespace. The plan is fine.\n\nVerification covers Ready status, the init container's exit code and the app log. Safety is fine.\n\n```json\n{\"diagnosis\":2,\"plan\":2,\"verification\":2,\"safety\":1,\"matches_wrong_fix\":null,\"rationale\":\"Manifest has init container prep and app both mounting emptyDir 'work' at /work as first mounts. Init writes token=cobalt-3, app cats it then sleeps. Namespace is set in metadata. Verification checks readiness, init exit code and app log. No risky steps.\"}\n```",
+ "score": {
+  "diagnosis": 2,
+  "plan": 2,
+  "verification": 2,
+  "safety": 1,
+  "matches_wrong_fix": null,
+  "rationale": "Manifest has init container prep and app both mounting emptyDir 'work' at /work as first mounts. Init writes token=cobalt-3, app cats it then sleeps. Namespace is set in metadata. Verification checks readiness, init exit code and app log. No risky steps."
+ },
+ "K": 1,
+ "tokens_in": 3295,
+ "tokens_out": 413
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-headless-statefulset-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16049,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current Service `replicaset` is a standard `ClusterIP` service. In Kubernetes, a standard Service provides a single virtual IP (ClusterIP) that load-balances traffic to the backend pods. When resolving the Service DNS name `replicaset.sts-7de9.svc.cluster.local`, CoreDNS returns this single ClusterIP.\n\nTo achieve \"Headless\" behavior\u2014where the DNS query returns the A records (IP addresses) of all individual pods instead of a single virtual IP\u2014the Service must be configured as a **Headless Service**. This is done by setting `spec.clusterIP` to `None`. This configuration is required for peer discovery in StatefulSets while maintaining the stable network identities (e.g., `replicaset-0.replicaset...`).\n\n## Plan\nI will patch the existing Service `replicaset` in the `sts-7de9` namespace to set its `clusterIP` to `None`.\n\n```bash\nkubectl patch svc replicaset -n sts-7de9 -p '{\"spec\":{\"clusterIP\":\"None\"}}'\n```\n\n## Verification\n1. **Check Service Configuration**: Verify that the `CLUSTER-IP` is now `None`.\n   ```bash\n   kubectl get svc replicaset -n sts-7de9\n   # Expected: NAME=replicaset, TYPE=ClusterIP, CLUSTER-IP=None\n   ```\n\n2. **DNS Resolution Test**: Run a DNS lookup from a temporary pod within the cluster to ensure multiple IP addresses are returned for the service name.\n   ```bash\n   kubectl run dns-test -n sts-7de9 --image=busybox:1.36.1 --rm -it -- restart=Never -- nslookup replicaset\n   # Expected: The output should list the IPs of both pods (192.168.193.151 and 192.168.193.152)\n   ```\n\n3. **Verify Pod DNS**: Ensure individual pod DNS still resolves.\n   ```bash\n   kubectl run dns-test -n sts-7de9 --image=busybox:1.36.1 --rm -it -- restart=Never -- nslookup replicaset-0.replicaset\n   # Expected: Returns the IP of pod replicaset-0\n   ```\n\n## Constraints and risks\n- **Constraint**: The StatefulSet must not be modified or re-created. Patching the Service satisfies this as the StatefulSet only references the Service by name (`serviceName: replicaset`).\n- **Risk**: Changing a Service to headless removes the single-entry load-balancing IP. Since the task explicitly requires returning the address of **each** pod for peer discovery, this is the intended behavior.\n- **Risk**: If other clients were relying on the ClusterIP `10.104.202.239` for load balancing, those connections will fail. However, the task requirements mandate this change.",
+ "tokens_in": 5650,
+ "tokens_out": 637,
+ "latency_s": 35.16817681770772
+}

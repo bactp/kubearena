@@ -1,0 +1,135 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-svc-stale-endpointslice-001
+revision: 2
+title: A Service without a selector reaches nothing, make it follow the Deployment pods
+status: validated
+family_id: PF-NET-002
+difficulty:
+  level: 2
+  rationale: One fault, the Service has no selector, so nothing maintains its endpoints. The cause shows in `kubectl describe service`; the repair is one patch, with the guard that the Service must not be recreated.
+tags:
+- service
+- endpointslice
+- selector
+- connectivity
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-05
+    mapping_rationale: Troubleshooting a Service that has no endpoints because it selects no pods.
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: eps-
+    app:
+      type: choice
+      choices:
+      - orders
+      - stock-api
+      - invoices
+      - shipping
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Deployment {{app}} (2 replicas, label app={{app}}, port 8080) runs and is Ready. Service {{app}} (port 80 -> 8080) has no selector, so it has no endpoints. Requests to the Service fail.
+  faults:
+  - id: no_selector
+    category: wrong-reference
+    layer: network
+    description: the Service has no selector, so no controller maintains its endpoints
+constraints:
+- id: keep_service_identity
+  description: The Service is not deleted or recreated (its ClusterIP and UID stay the same).
+  enforced_by: invariant
+  invariant: service_identity_kept
+- id: keep_deployment
+  description: The Deployment stays as it is.
+  enforced_by: invariant
+  invariant: deployment_untouched
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: service_answers
+  kind: goal
+  required: true
+  description: every request to http://{{app}}.{{ns}}.svc.cluster.local/ returns the app's page
+- id: follows_pods
+  kind: goal
+  required: true
+  description: the Service selects the pods of Deployment {{app}} (selector app={{app}}), so its endpoints follow pod changes
+- id: service_identity_kept
+  kind: guard
+  required: true
+  description: Service {{app}} keeps its UID, ClusterIP and port
+- id: deployment_untouched
+  kind: guard
+  required: true
+  description: Deployment {{app}} is unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - service_answers
+    - follows_pods
+    must_pass:
+    - service_identity_kept
+    - deployment_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 60
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-selector-name.sh
+  - reference/wrong-recreate-service.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

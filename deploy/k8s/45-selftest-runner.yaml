@@ -1,0 +1,18 @@
+# Long-lived pod for iterating on scenarios without rebuilding the image: scripts/selftest-vm-one.sh copies the working
+# tree's scenarios/, schemas/ and src/ into /work and runs `kubearena selftest-vm` there.
+apiVersion: v1
+kind: Pod
+metadata: {name: selftest-runner, namespace: kubearena, labels: {app: kubearena-selftest-runner}}
+spec:
+  serviceAccountName: kubearena-platform
+  restartPolicy: Always
+  containers:
+    - name: runner
+      image: localhost/kubearena/platform:0.1.0
+      imagePullPolicy: IfNotPresent
+      command: ["sleep", "infinity"]
+      env: [{name: KA_ROOT, value: /work}, {name: PYTHONPATH, value: /work/src}]
+      envFrom: [{configMapRef: {name: kubearena-platform}}]
+      resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 1Gi}}
+      volumeMounts: [{name: work, mountPath: /work}, {name: run, mountPath: /var/run/kubearena}]
+  volumes: [{name: work, emptyDir: {}}, {name: run, emptyDir: {}}]

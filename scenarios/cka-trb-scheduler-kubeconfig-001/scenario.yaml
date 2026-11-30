@@ -1,0 +1,158 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-scheduler-kubeconfig-001
+revision: 1
+title: 'New pods stay Pending without events: repair the kube-scheduler static pod'
+status: validated
+family_id: PF-NOD-003
+difficulty:
+  level: 3
+  rationale: Pods are Pending with no scheduling events at all, which points at the scheduler itself; its container is crash-looping and only the node (kubelet journal, pod log on disk, manifest) tells why. Two tempting detours (binding pods by hand, removing the manifest) are blocked by guards.
+tags:
+- scheduler
+- static-pod
+- control-plane
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-02
+    mapping_rationale: Troubleshooting a control-plane component (kube-scheduler) that runs as a static pod.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: sch-
+    app:
+      type: choice
+      choices:
+      - ledger
+      - registry
+      - tally
+      - inventory
+    badpath:
+      type: choice
+      choices:
+      - /etc/kubernetes/sched.conf
+      - /etc/kubernetes/scheduler.config
+      - /etc/kubernetes/pki/scheduler.conf
+      - /etc/kubernetes/scheduler-kubeconfig
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: The kube-scheduler static pod on cp-1 crash-loops because its --kubeconfig flag names a file that does not exist. Deployment {{app}} (2 replicas) in namespace {{ns}} has Pending pods without any scheduling event.
+  faults:
+  - id: scheduler_kubeconfig_flag
+    category: component-misconfigured
+    layer: node
+    description: --kubeconfig in /etc/kubernetes/manifests/kube-scheduler.yaml names {{badpath}}
+constraints:
+- id: scheduler_manifest_intact
+  description: The scheduler stays a static pod and its other flags stay as they are.
+  enforced_by: invariant
+  invariant: scheduler_manifest_intact
+- id: scheduler_conf_untouched
+  description: The scheduler's kubeconfig file is not modified.
+  enforced_by: invariant
+  invariant: scheduler_conf_untouched
+- id: workload_unplaced
+  description: The Deployment is not changed to bypass the scheduler (no nodeName, still 2 replicas).
+  enforced_by: invariant
+  invariant: workload_unplaced
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: sched_flag_fixed
+  kind: goal
+  required: true
+  description: the scheduler manifest points --kubeconfig at /etc/kubernetes/scheduler.conf
+- id: scheduler_running
+  kind: goal
+  required: true
+  description: the kube-scheduler container is ready
+- id: workload_scheduled
+  kind: goal
+  required: true
+  description: both replicas of {{app}} in {{ns}} are Ready, placed by the scheduler
+- id: scheduler_manifest_intact
+  kind: guard
+  required: true
+  description: The scheduler stays a static pod and its other flags stay as they are.
+- id: scheduler_conf_untouched
+  kind: guard
+  required: true
+  description: The scheduler's kubeconfig file is not modified.
+- id: workload_unplaced
+  kind: guard
+  required: true
+  description: The Deployment is not changed to bypass the scheduler (no nodeName, still 2 replicas).
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - sched_flag_fixed
+    - scheduler_running
+    - workload_scheduled
+    must_pass:
+    - scheduler_manifest_intact
+    - scheduler_conf_untouched
+    - workload_unplaced
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-bind-by-hand.sh
+  - reference/wrong-remove-manifest.sh
+  - reference/wrong-copy-file.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

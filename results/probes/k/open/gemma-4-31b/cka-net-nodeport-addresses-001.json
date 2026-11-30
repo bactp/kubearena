@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-nodeport-addresses-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20511,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `kube-proxy` configuration contains a `nodePortAddresses` field set to `203.0.113.0/24`. When `nodePortAddresses` is specified, `kube-proxy` binds NodePort services only to the IP addresses within that range. \n\nThe node `cp-1` has an internal IP of `10.244.2.51` and no external IP assigned. Since `10.244.2.51` is not within the `203.0.113.0/24` range, the `docs` service is not listening on the node's actual IP address, making it unreachable from the workstation via `http://cp-1:32130/`.\n\n## Plan\n1. Edit the `kube-proxy` ConfigMap in the `kube-system` namespace to remove the `nodePortAddresses` restriction, allowing it to bind to all available interfaces (default behavior).\n2. Restart the `kube-proxy` pods to apply the configuration change.\n\n```bash\n# 1. Remove the nodePortAddresses restriction from the ConfigMap\nkubectl edit configmap kube-proxy -n kube-system\n# In the editor, find the 'nodePortAddresses:' section and remove the list:\n# Change:\n# nodePortAddresses:\n# - 203.0.113.0/24\n# To:\n# nodePortAddresses: []\n# (Or remove the key entirely)\n\n# 2. Restart kube-proxy pods to pick up the change\nkubectl rollout restart daemonset kube-proxy -n kube-system\n```\n\n## Verification\n1. Verify that the `kube-proxy` pods have been restarted and are running.\n   `kubectl get pods -n kube-system -l app=kube-proxy`\n2. Test connectivity from the workstation to the NodePort.\n   `curl -I http://cp-1:32130/`\n   Expected result: `HTTP/1.1 200 OK` and body containing `docs-ok`.\n\n## Constraints and risks\n- **Constraints**: The Service and Deployments remain unchanged. The `kube-proxy` DaemonSet is not deleted or edited; only its pods are restarted. The ConfigMap is edited but not deleted.\n- **Risks**: Restarting `kube-proxy` causes a momentary pause in updating iptables/ipvs rules, but existing connections are generally unaffected. Removing `nodePortAddresses` increases the attack surface by binding the port to all interfaces, but this is required to restore access via the node's primary IP.",
+ "tokens_in": 7045,
+ "tokens_out": 573,
+ "latency_s": 33.91753127705306
+}

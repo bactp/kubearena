@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-etcd-data-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18125,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe control\u2011plane static pods are running, but the API server reports \u201cforbidden\u201d for every resource and the node `cp\u20111` is not registered.  \nKubelet logs show \u201cno relationship found between node \u2018cp\u20111\u2019 and this object\u201d for all core objects, indicating that the node object is missing in etcd.  \nThe etcd static pod (`etcd.yaml`) mounts `/var/lib/etcd-restore` as its data directory, while the real cluster data lives in `/var/lib/etcd/member`.  \nDuring the maintenance the etcd pod was restarted with the wrong data directory, so it started with an empty database. All cluster state (RBAC, namespaces, ConfigMaps, node objects) was lost, leaving the API server unable to authorize the `kubernetes\u2011admin` user and the kubelet unable to watch resources.  \nThus the root cause is that etcd is pointing to an empty restore directory instead of the live data directory.\n\n## Plan  \n1. **Stop the etcd static pod** (so the data directory can be safely replaced).  \n   ```bash\n   sudo crictl stop etcd-cp-1\n   ```  \n2. **Copy the live etcd data** into the directory that the pod uses.  \n   ```bash\n   sudo rsync -a /var/lib/etcd/member/ /var/lib/etcd-restore/member/\n   ```  \n   Verify ownership (`root:root`) and permissions (`700` for directories, `600` for files).  \n3. **Restart the etcd pod** to load the restored data.  \n   ```bash\n   sudo crictl start etcd-cp-1\n   ```  \n4. **Verify etcd health** using the certificates in `/etc/kubernetes/pki/etcd`.  \n   ```bash\n   sudo etcdctl \\\n     --cacert /etc/kubernetes/pki/ca.crt \\\n     --cert /etc/kubernetes/pki/etcd/apiserver-etcd-client.crt \\\n     --key /etc/kubernetes/pki/etcd/apiserver-etcd-client.key \\\n     endpoint health\n   ```  \n5. **Restart the API\u2011server pod** so it reads the restored etcd state.  \n   ```bash\n   sudo crictl restart kube-apiserver-cp-1\n   ```  \n6. **Wait for the node to register**.  \n   ```bash\n   sudo kubectl --kubeconfig /etc/kubernetes/super-admin.conf get nodes\n   ```  \n   The output should show `cp-1` with status `Ready`.  \n7. **Confirm the namespace and ConfigMap** are back.  \n   ```bash\n   sudo kubectl --kubeconfig /etc/kubernetes/super-admin.conf get ns etd-7ee9\n   sudo kubectl --kubeconfig /etc/kubernetes/super-admin.conf get configmap inventory-notes -n etd-7ee9\n   ```  \n8. **Verify that the normal admin kubeconfig works**.  \n   ```bash\n   sudo kubectl --kubeconfig /etc/kubernetes/admin.conf get nodes\n   ```  \n\n## Verification  \n- `kubectl get nodes` (using `admin.conf`) returns the list of nodes with `cp-1` Ready.  \n- `kubectl get ns etd-7ee9` shows the namespace.  \n- `kubectl get configmap inventory-notes -n etd-7ee9` returns the ConfigMap data.  \n- `etcdctl endpoint health` reports `healthy`.  \n- Kubelet logs no longer contain \u201cno relationship found\u201d errors.  \n\n## Constraints and risks  \n- **Do not modify any static\u2011pod manifests**; only restart containers.  \n- **Do not recreate objects manually**; the restored etcd data must be used.  \n- Ensure the data copy preserves ownership and permissions; otherwise etcd will refuse to start.  \n- Restarting etcd and the API server may temporarily drop API availability; perform during a maintenance window.  \n- The super\u2011admin kubeconfig must be used for verification; the broken `admin.conf` will be restored automatically once etcd data is recovered.",
+ "tokens_in": 5886,
+ "tokens_out": 3277,
+ "latency_s": 23.10581788327545
+}

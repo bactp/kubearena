@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: {{app}}}
+  template:
+    metadata:
+      labels: {app: {{app}}}
+    spec:
+      securityContext: {runAsNonRoot: true}
+      containers:
+        - name: main
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "echo \"uid=$(id -u) gid=$(id -g) groups=$(id -G) datagid=$(stat -c %g /data)\"; exec sleep 86400"]
+          volumeMounts: [{name: scratch, mountPath: /data}]
+      volumes:
+        - {name: scratch, emptyDir: {}}

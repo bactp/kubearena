@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-trb-crictl-apiserver-crash-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22762,
+ "n_options": 4,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The provided cluster state shows that the `kube-apiserver` is in a `CrashLoopBackOff` state. The `crictl ps -a` output confirms that the most recent container attempt (Attempt 1) has exited.\n\nTo solve this, we need to:\n1. Identify the exit code and the missing file from the container's logs and status using `crictl`.\n2. Write these to `/home/ubuntu/apiserver-crash.txt`.\n3. Fix the configuration in the static pod manifest (`/etc/kubernetes/manifests/kube-apiserver.yaml`) without moving or copying files.\n\nScript B performs these steps:\n- It uses `crictl ps -a` to find the ID of the exited container.\n- It uses `crictl inspect` to extract the `exitCode`.\n- It uses `crictl logs` to find the absolute path of the file the process could not open (typically a certificate file in `/etc/kubernetes/pki/`).\n- It writes the required information to the text file.\n- It uses `sed` to correct the `--client-ca-file` path in the manifest from a non-existent or incorrect file (`cluster-clients.crt`) to the correct one (`ca.crt`), which is the standard practice for repairing this specific failure mode in Kubernetes control planes.\n- It waits for the API server to become healthy.\n\nScript A only writes to the file. Script C violates the requirement not to copy files. Script D provides hardcoded values that may not match the actual container state and does not perform the diagnostic step.\n\nB",
+ "tokens_in": 11768,
+ "tokens_out": 349,
+ "latency_s": 24.183321709744632,
+ "choice": "B",
+ "correct_choice": true
+}

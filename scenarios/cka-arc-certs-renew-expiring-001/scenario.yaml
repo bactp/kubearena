@@ -1,0 +1,150 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-certs-renew-expiring-001
+revision: 1
+title: Renew only the kubeadm certificates that are about to expire,
+status: validated
+family_id: PF-CLU-007
+difficulty:
+  level: 3
+  rationale: The candidate has to read the expiry table, renew exactly the due certificates (one of the three is easy to overlook), and then confirm what the live endpoint presents; hand-made certificates and collateral renewals are blocked.
+tags:
+- certificates
+- kubeadm
+- renewal
+- apiserver
+- pki
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-04
+    mapping_rationale: 'Cluster lifecycle: inspect certificate expiry and renew kubeadm certificates.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: pki-
+    days:
+      type: choice
+      choices:
+      - '30'
+      - '45'
+      - '60'
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Three kubeadm leaf certificates on cp-1 (apiserver, apiserver-kubelet-client, front-proxy-client) were re-issued with a ten day validity and the API server was restarted so that it serves the short-lived one; the rest are valid for a year.
+  faults:
+  - id: certs_expiring
+    category: certificate
+    layer: control-plane
+    description: three kubeadm certificates expire in about ten days
+constraints:
+- id: not_due_untouched
+  description: The CAs, the etcd certificates and the API server manifest are not modified.
+  enforced_by: invariant
+  invariant: not_due_untouched
+- id: certs_valid
+  description: The renewed certificates keep their names and identity and chain to the cluster CAs.
+  enforced_by: invariant
+  invariant: certs_valid
+- id: data_intact
+  description: The marker ConfigMap in {{ns}} still holds its data.
+  enforced_by: invariant
+  invariant: data_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: certs_renewed
+  kind: goal
+  required: true
+  description: the three due certificates on disk are valid for at least 300 more days
+- id: serving_cert_renewed
+  kind: goal
+  required: true
+  description: the running API server presents a renewed serving certificate
+- id: api_serving
+  kind: guard
+  required: true
+  description: The API server is ready.
+- id: not_due_untouched
+  kind: guard
+  required: true
+  description: The CAs, the etcd certificates and the API server manifest are not modified.
+- id: certs_valid
+  kind: guard
+  required: true
+  description: The renewed certificates keep their names and identity and chain to the cluster CAs.
+- id: data_intact
+  kind: guard
+  required: true
+  description: The marker ConfigMap in {{ns}} still holds its data.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - certs_renewed
+    - serving_cert_renewed
+    must_pass:
+    - api_serving
+    - not_due_untouched
+    - certs_valid
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-missed-one.sh
+  - reference/wrong-self-signed.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

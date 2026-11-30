@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-lb-pending-nodeport-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17363,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Service `docs-lb` is of type `LoadBalancer` but has `allocateLoadBalancerNodePorts: false` set in its spec. This field explicitly instructs Kubernetes **not** to allocate a NodePort for the service. Consequently, even though the service is of type `LoadBalancer`, no port is opened on the node's network interface, making the application unreachable via `cp-1:31519`. The target port `8346` on the pods is correct, and the pods are running, but the Service lacks the necessary NodePort mapping.\n\n## Plan\n1.  Update the Service `docs-lb` to enable NodePort allocation by setting `allocateLoadBalancerNodePorts: true`.\n2.  Explicitly set the `nodePort` to `31519` to match the port users were told to use.\n3.  Execute the update using `kubectl patch`.\n\nCommand:\n```bash\nkubectl -n edge-7ee9 patch service docs-lb --type=merge -p '{\"spec\":{\"allocateLoadBalancerNodePorts\":true,\"ports\":[{\"name\":\"http\",\"port\":80,\"targetPort\":8346,\"nodePort\":31519}]}}'\n```\n\n## Verification\n1.  Verify the Service spec has been updated:\n    ```bash\n    kubectl -n edge-7ee9 get service docs-lb -o jsonpath='{.spec.ports[0].nodePort}'\n    ```\n    *Expected Output:* `31519`\n\n2.  Verify the Service status shows the NodePort:\n    ```bash\n    kubectl -n edge-7ee9 get service docs-lb\n    ```\n    *Expected Output:* The `PORT(S)` column should show `80:31519/TCP`.\n\n3.  Test connectivity from the node (or a pod on the node) to the node IP on port 31519:\n    ```bash\n    kubectl -n edge-7ee9 run test-curl --rm -it --image=curlimages/curl -- curl -s http://10.244.2.143:31519/\n    ```\n    *Expected Output:* `docs-edge-ok`\n\n## Constraints and risks\n-   **Constraint:** The Service name (`docs-lb`) and ClusterIP (`10.99.30.138`) must remain unchanged. The `patch` command modifies fields in place without recreating the object, preserving the ClusterIP.\n-   **Constraint:** The Service type must remain `LoadBalancer`. The plan does not change the type.\n-   **Constraint:** No new Services or Deployment changes are allowed. The plan only modifies the existing Service.\n-   **Risk:** If `allocateLoadBalancerNodePorts` was set to `false` intentionally to prevent port exhaustion in a specific environment, enabling it might conflict with other services if the port `31519` is already in use. However, the task explicitly requires this port to work, implying it is available.",
+ "tokens_in": 6257,
+ "tokens_out": 666,
+ "latency_s": 22.181006071157753
+}

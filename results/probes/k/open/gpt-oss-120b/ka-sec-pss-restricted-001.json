@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-sec-pss-restricted-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22079,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `psa-58bb` namespace is locked to the **PodSecurity \u201crestricted\u201d** profile. Every pod created by the `ingest` Deployment is rejected because the pod\u2011spec lacks the required security settings:\n\n* `allowPrivilegeEscalation: false`  \n* `capabilities.drop: [\"ALL\"]`  \n* `runAsNonRoot: true` (and a non\u2011root UID)  \n* `seccompProfile.type: RuntimeDefault` (or `Localhost`)\n\nIn addition the Service `ingest` exposes port **80**, while the container runs the HTTP server on **8507**, so even if the pods started they would not be reachable through the Service.\n\n**## Plan**  \n\n1. **Add the required securityContext** to the pod and container and set a non\u2011root UID (e.g.\u202f1000).  \n2. **Expose the container port** (8507) and keep the readiness probe on that port.  \n3. **Patch the Service** so its `targetPort` matches the container port (8507).  \n\n```bash\n# 1. Apply a corrected Deployment manifest\ncat <<'EOF' | kubectl apply -f -\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ingest\n  namespace: psa-58bb\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: ingest\n  template:\n    metadata:\n      labels:\n        app: ingest\n    spec:\n      # pod\u2011level security (covers all containers)\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 1000\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        command:\n        - sh\n        - -c\n        - |\n          mkdir -p /tmp/w &&\n          echo restricted-ok > /tmp/w/index.html &&\n          echo ok > /tmp/w/healthz &&\n          exec httpd -f -p 8507 -h /tmp/w\n        ports:\n        - containerPort: 8507\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: 8507\n          initialDelaySeconds: 0\n          periodSeconds: 2\n        securityContext:\n          allowPrivilegeEscalation: false\n          capabilities:\n            drop: [\"ALL\"]\n          runAsNonRoot: true\n          runAsUser: 1000\n          seccompProfile:\n            type: RuntimeDefault\nEOF\n\n# 2. Patch the Service to forward port 80 \u2192 8507\nkubectl patch svc ingest -n psa-58bb -p '\nspec:\n  ports:\n  - port: 80\n    targetPort: 8507\n' \n```\n\n**## Verification**  \n\n```bash\n# Pods should be created and become Ready\nkubectl -n psa-58bb get pods -w\n# Expected: 2 pods, STATUS = Running, READY = 1/1\n\n# Verify the pod spec now contains the required security fields\nkubectl -n psa-58bb describe pod <any-ingest-pod> | grep -A5 \"Security Context\"\n\n# Test the Service\nPOD_IP=$(kubectl -n psa-58bb get pod -l app=ingest -o jsonpath='{.items[0].status.podIP}')\ncurl -s http://$POD_IP:8507/index.html   # should output \"restricted-ok\"\n\n# Or via the Service ClusterIP\nCLUSTER_IP=$(kubectl -n psa-58bb get svc ingest -o jsonpath='{.spec.clusterIP}')\ncurl -s http://$CLUSTER_IP:80/index.html   # should also output \"restricted-ok\"\n```\n\nSuccessful output of \u201crestricted\u2011ok\u201d, two Ready pods, and no further `FailedCreate` events confirm the task is complete.\n\n**## Constraints and Risks**  \n\n* **Do not modify** the namespace\u2019s PodSecurity labels \u2013 only the Deployment and Service are changed.  \n* The changes keep the original image (`busybox:1.36.1`) and command logic; only security settings and port mapping are added.  \n* Using UID\u202f1000 is safe because the busybox image runs as root by default; dropping privileges to a non\u2011root UID satisfies the policy without affecting the HTTP server.  \n* No other resources (NetworkPolicy, PVC, etc.) are touched, so existing cluster functionality remains unchanged.",
+ "tokens_in": 5970,
+ "tokens_out": 1493,
+ "latency_s": 19.763308963738382
+}

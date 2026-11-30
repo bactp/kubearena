@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-node-unschedulable-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23854,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe four `etl\u2011batch` pods cannot be placed because every node in the cluster is either\u202funschedulable or carries a\u202f`NoSchedule`\u202ftaint that the pods do not tolerate.\n\n| Node | Status | Reason for rejection |\n|------|--------|----------------------|\n| **w\u20111** | `Ready,SchedulingDisabled` | Has the built\u2011in taint `node.kubernetes.io/unschedulable:NoSchedule` (set when the node was cordoned) and a label `hold=cordon`. |\n| **w\u20112** | `Ready` | Holds a `NoSchedule` taint (left over from a previous operation). The pod events list \u201c2 node(s) had untolerated taint(s)\u201d. |\n| **cp\u20111** | `Ready` | Has the control\u2011plane taint `node-role.kubernetes.io/control-plane:NoSchedule` \u2013 this must stay. |\n\nBecause the Deployment has no tolerations, the pods are rejected on **w\u20111** (unschedulable) and **w\u20112** (taint). The only node that could accept them (cp\u20111) is intentionally tainted for control\u2011plane workloads, which we must keep.\n\n**Root cause:** both worker nodes are \u201cheld\u201d \u2013\u202fw\u20111 is cordoned, w\u20112 carries an unwanted `NoSchedule` taint.  \n\n---\n\n**## Plan**  \n\n1. **Uncordon w\u20111** (remove the unschedulable flag).  \n   ```bash\n   kubectl uncordon w-1\n   ```\n\n2. **Remove any non\u2011control\u2011plane NoSchedule taints from w\u20112** (if present).  \n   ```bash\n   # Show current taints (for verification)\n   kubectl get node w-2 -o jsonpath='{.spec.taints}'\n   # Delete the unwanted taint (replace <key> with the actual key, e.g. node.kubernetes.io/unschedulable)\n   kubectl taint node w-2 node.kubernetes.io/unschedulable-\n   # If other custom NoSchedule taints exist, delete them similarly, e.g.:\n   # kubectl taint node w-2 hold=cordon-\n   ```\n\n3. **(Optional sanity check)** Verify that both workers are now schedulable and have no `NoSchedule` taints except those that are intentional.  \n\nNo changes to the Deployment or the control\u2011plane node are required, satisfying the constraints.\n\n---\n\n**## Verification**  \n\n```bash\n# 1. Nodes should be Ready and schedulable\nkubectl get nodes\n# Expected output:\n# NAME   STATUS                     ROLES           AGE   VERSION   INTERNAL-IP   OS-IMAGE\n# cp-1   Ready                      control-plane   ...   ...       10.244.1.197  Ubuntu ...\n# w-1    Ready                      <none>          ...   ...       10.244.2.137  Ubuntu ...\n# w-2    Ready                      <none>          ...   ...       10.244.1.81   Ubuntu ...\n\n# 2. No unwanted NoSchedule taints on workers\nkubectl describe node w-1 | grep -i taint   # should show none\nkubectl describe node w-2 | grep -i taint   # should show none (only control\u2011plane taint on cp-1)\n\n# 3. Pods should schedule\nkubectl get pods -n cap-7ee9 -w\n# After a short period all four pods should show STATUS=Running and a NODE assigned (w-1 or w-2).\n\n# 4. Confirm Deployment is healthy\nkubectl get deployment etl-batch -n cap-7ee9\n# READY should be 4/4, AVAILABLE 4, and the condition Available = True.\n```\n\nSuccessful output of the above commands proves the workers are no longer held and the `etl\u2011batch` Deployment runs.\n\n---\n\n**## Constraints and risks**  \n\n- **Do not modify** the control\u2011plane node\u2019s taint `node-role.kubernetes.io/control-plane:NoSchedule`; it must remain to keep control\u2011plane workloads isolated.  \n- **Do not edit** the `etl\u2011batch` Deployment (no tolerations may be added).  \n- The only changes are to node scheduling state (uncordon) and removal of non\u2011essential `NoSchedule` taints on workers \u2013 safe operations that do not affect other workloads.  \n- Verify that no other system components rely on the removed taints before deletion (they are standard worker\u2011node taints, so no impact).  ",
+ "tokens_in": 7464,
+ "tokens_out": 2318,
+ "latency_s": 31.53994323220104
+}

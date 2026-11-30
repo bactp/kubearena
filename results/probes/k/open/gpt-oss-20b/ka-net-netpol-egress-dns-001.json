@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-egress-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16617,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `client-egress` NetworkPolicy only permits egress to **port\u202f8346/TCP** on pods with label `app=recipes`.  \nThe `recipes` Service, however, exposes **port\u202f80/TCP** (`ClusterIP: 10.108.80.91`).  \nBecause the policy does not allow traffic to port\u202f80, the client cannot reach the service by name.  \nThe policy correctly blocks access to the `metrics` Service (port\u202f8346) because it is not matched by the rule.\n\n## Plan  \n1. **Update the NetworkPolicy** to allow egress to port\u202f80/TCP on the `recipes` pods while keeping the existing selector and restriction to that pod set.  \n   ```yaml\n   apiVersion: networking.k8s.io/v1\n   kind: NetworkPolicy\n   metadata:\n     name: client-egress\n     namespace: egr-58bb\n   spec:\n     podSelector:\n       matchLabels:\n         app: client\n     policyTypes:\n     - Egress\n     egress:\n     - to:\n       - podSelector:\n           matchLabels:\n             app: recipes\n       ports:\n       - protocol: TCP\n         port: 80\n   ```\n   Apply it with `kubectl apply -f client-egress.yaml` (or patch the existing policy).\n\n2. **Verify DNS resolution** (optional, but good practice):\n   ```bash\n   kubectl exec -n egr-58bb client-844695685f-vjblq -- nslookup recipes\n   ```\n\n3. **Test connectivity to `recipes`**:\n   ```bash\n   kubectl exec -n egr-58bb client-844695685f-vjblq -- curl -s http://recipes/\n   ```\n\n4. **Confirm `metrics` remains blocked**:\n   ```bash\n   kubectl exec -n egr-58bb client-844695685f-vjblq -- curl -s http://metrics:8346/ || echo \"blocked\"\n   ```\n\n5. **Check policy status** (optional):\n   ```bash\n   kubectl describe networkpolicy -n egr-58bb client-egress\n   ```\n\n## Verification  \n- `curl http://recipes/` returns the expected page (`egress-ok`).\n- `curl http://metrics:8346/` fails or times out, confirming the policy still blocks it.\n- `nslookup recipes` resolves to the `recipes` Service IP (`10.108.80.91`).\n- `kubectl describe networkpolicy client-egress` shows the egress rule now permits port\u202f80/TCP to `app=recipes`.\n\n## Constraints and risks  \n- **Do not replace** the existing egress policy; only modify the port to 80.  \n- **Keep the restriction** to the `recipes` pod selector; no other pods should be reachable.  \n- **Do not allow** traffic to the `metrics` Service (port\u202f8346).  \n- The change is isolated to the NetworkPolicy; no other resources are affected.",
+ "tokens_in": 5258,
+ "tokens_out": 1394,
+ "latency_s": 10.182900235056877
+}

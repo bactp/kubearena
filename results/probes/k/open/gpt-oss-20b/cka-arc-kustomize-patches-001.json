@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kustomize-patches-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11466,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace **kz\u201158bb** exists but contains only a config\u2011map and the default service\u2011account \u2013 no Deployments or Service from the base are present.  \nThe base (`~/kustomize\u2011lab/base`) has not been applied, and no overlay has been created to extend it.  \nTherefore the required objects (Deployments, Service, labels, env\u2011vars, resources) are missing.\n\n## Plan  \n1. **Create overlay directory**  \n   ```bash\n   mkdir -p ~/kustomize-lab/overlays/staging/patches\n   ```\n\n2. **kustomization.yaml** \u2013 `~/kustomize-lab/overlays/staging/kustomization.yaml`  \n   ```yaml\n   apiVersion: kustomize.config.k8s.io/v1beta1\n   kind: Kustomization\n   namespace: kz-58bb\n   nameSuffix: -stg\n   commonLabels:\n     tier: staging\n   bases:\n   - ../../base\n   patchesStrategicMerge:\n   - patches/web-deployment.yaml\n   - patches/worker-deployment.yaml\n   ```\n\n3. **Patch for `reports-web`** \u2013 `~/kustomize-lab/overlays/staging/patches/web-deployment.yaml`  \n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: reports-web\n   spec:\n     template:\n       metadata:\n         labels:\n           tier: staging\n   ```\n\n4. **Patch for `reports-worker`** \u2013 `~/kustomize-lab/overlays/staging/patches/worker-deployment.yaml`  \n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: reports-worker\n   spec:\n     template:\n       metadata:\n         labels:\n           tier: staging\n       spec:\n         containers:\n         - name: reports-worker   # assumes container name matches deployment name\n           env:\n           - name: MODE\n             value: batch\n           resources:\n             requests:\n               memory: 32Mi\n             limits:\n               memory: 64Mi\n   ```\n\n5. **Deploy the overlay**  \n   ```bash\n   kubectl apply -k ~/kustomize-lab/overlays/staging\n   ```\n\n## Verification  \n1. **Check objects**  \n   ```bash\n   kubectl get deploy,svc,po -n kz-58bb\n   ```\n   *Expect: `reports-web-stg`, `reports-worker-stg` Deployments; `reports-web-stg` Service; pods running.*\n\n2. **Verify labels**  \n   ```bash\n   kubectl get deploy -n kz-58bb -o yaml | grep -A3 'metadata:'\n   ```\n   *Each Deployment and its pod template should contain `tier: staging`.*\n\n3. **Verify worker env & resources**  \n   ```bash\n   kubectl get deploy reports-worker-stg -n kz-58bb -o yaml | grep -A10 'containers'\n   ```\n   *Should show `env: - name: MODE value: batch` and `resources: requests: memory: 32Mi limits: memory: 64Mi`.*\n\n4. **Verify web container unchanged**  \n   ```bash\n   kubectl get deploy reports-web-stg -n kz-58bb -o yaml | grep -A10 'containers'\n   ```\n   *No `MODE` env or memory limits should be present.*\n\n5. **Service endpoint**  \n   ```bash\n   kubectl get endpoints reports-web-stg -n kz-58bb\n   ```\n   *Should list the pod IP(s) and show `ready` status.*\n\n6. **Selector integrity**  \n   ```bash\n   kubectl get svc reports-web-stg -n kz-58bb -o yaml | grep -A3 'selector'\n   ```\n   *Selector should match the original base selector (unchanged).*\n\nIf all checks pass, the overlay has been applied correctly and the task is complete.\n\n## Constraints and risks  \n- **Do not modify** the base files or apply the base directly.  \n- **Namespace** must be `kz-58bb`; all objects must get the `-stg` suffix.  \n- **Labels**: `tier=staging` must be on every object and pod template, **not** on selectors.  \n- **Only the worker Deployment** receives the `MODE=batch` env and memory limits; the web Deployment must remain identical to the base.  \n- Patches rely on the container name `reports-worker`; if the base uses a different name, adjust the patch accordingly.  \n- Ensure the overlay\u2019s `kustomization.yaml` references the correct relative path to the base (`../../base`).",
+ "tokens_in": 4026,
+ "tokens_out": 2718,
+ "latency_s": 22.39048834517598
+}

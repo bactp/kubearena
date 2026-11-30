@@ -1,0 +1,251 @@
+{
+  "run": {
+    "id": "r_f879adc0",
+    "name": "forge mistral-small-3.2 t2 ha-1",
+    "status": "done",
+    "labels": {
+      "agent": "model",
+      "model": "mistral-small-3.2",
+      "harness": "h0-tools",
+      "prompt": "api-p1-tools",
+      "obs_chars": 3000
+    },
+    "config": {
+      "max_steps": 30,
+      "task_seconds": 1500,
+      "max_checks": 0,
+      "exec_timeout": 60,
+      "isolation": "fresh",
+      "check_feedback": "full"
+    },
+    "created_at": "2026-11-14T04:23:03Z",
+    "finished_at": "2026-11-14T04:33:16Z",
+    "progress": {
+      "total": 2,
+      "done": 2,
+      "passed": 2,
+      "failed": 0,
+      "invalid": 0
+    }
+  },
+  "summary": {
+    "overall": {
+      "n": 2,
+      "pass": 2,
+      "pass_rate": 1.0
+    },
+    "invalid": 0,
+    "by_domain": {
+      "cluster-architecture": {
+        "n": 2,
+        "pass": 2,
+        "pass_rate": 1.0
+      }
+    },
+    "by_difficulty": {
+      "2": {
+        "n": 1,
+        "pass": 1,
+        "pass_rate": 1.0
+      },
+      "3": {
+        "n": 1,
+        "pass": 1,
+        "pass_rate": 1.0
+      }
+    },
+    "termination": {
+      "submitted": 2
+    },
+    "mean_steps": 9.0,
+    "mean_seconds": 69.2
+  },
+  "items": [
+    {
+      "index": 0,
+      "scenario_id": "cka-arc-ha-lb-backends-001",
+      "seed": 20261012,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d8fc11c0",
+      "started_at": "2026-11-14T04:27:04Z",
+      "ended_at": "2026-11-14T04:27:39Z",
+      "steps": 9,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 35.0,
+      "claim": "The load balancer has been repaired, and the control planes cp-1 and cp-3 are now correctly listed and serving traffic.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "endpoint_serves",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ for i in 1 2 3 4 5 6; do kubectl --server https://k8s-api:6443 --reque: exit=0"
+          },
+          {
+            "id": "backends_correct",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ for n in cp-1 cp-2 cp-3; do ip=$(awk -v n=$n '$2==n{print $1; exit}' /: exit=0"
+          },
+          {
+            "id": "haproxy_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "haproxy.service on base: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "haproxy_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "haproxy.service on base: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "report",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ grep -oE 'cp-[0-9]' /home/ubuntu/reachable.txt | sort -u | tr '\\n' ' ': exit=0"
+          },
+          {
+            "id": "cp2_stays_down",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-2:/etc/kubernetes/manifests/kube-apiserver.yaml is absent (want absent)"
+          },
+          {
+            "id": "cp2_manifest_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-2:/root/maintenance/kube-apiserver.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "kubeconfig_uses_endpoint",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ grep -E '^\\s*server:' /home/ubuntu/.kube/config: exit=0"
+          },
+          {
+            "id": "cp1_apiserver_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/kube-apiserver.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "cp3_apiserver_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-3:/etc/kubernetes/manifests/kube-apiserver.yaml mode=600 owner=root:root"
+          }
+        ],
+        "required_passed": 10,
+        "required_total": 10,
+        "checked_at": "2026-11-14T04:27:39Z",
+        "seconds": 4.4
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 10,
+        "tokens_in": 28744,
+        "tokens_out": 656,
+        "model_seconds": 25.8,
+        "malformed": 0,
+        "tool_calls": 10,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 1,
+      "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+      "seed": 20261012,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_c083d7ff",
+      "started_at": "2026-11-14T04:31:32Z",
+      "ended_at": "2026-11-14T04:33:16Z",
+      "steps": 9,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 103.5,
+      "claim": "The cluster now has three etcd members and three API servers, and the workload `search` in namespace `ha-0205` is still running.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "cp3_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "cp3_role",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "etcd_three_members",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ etcdctl --endpoints https://127.0.0.1:2379 --cacert /etc/kubernetes/pk: exit=0"
+          },
+          {
+            "id": "cp3_apiserver",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-3$ curl -sk --max-time 5 https://127.0.0.1:6443/readyz: exit=0"
+          },
+          {
+            "id": "cp3_kubelet_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on cp-3: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "workload_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "tokens",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubeadm token list: exit=0"
+          },
+          {
+            "id": "ca_crt",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/ca.crt mode=644 owner=root:root"
+          },
+          {
+            "id": "etcd_ca",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/etcd/ca.crt mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 9,
+        "required_total": 9,
+        "checked_at": "2026-11-14T04:33:16Z",
+        "seconds": 3.9
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 10,
+        "tokens_in": 37909,
+        "tokens_out": 1410,
+        "model_seconds": 51.5,
+        "malformed": 0,
+        "tool_calls": 10,
+        "ended": "submit"
+      }
+    }
+  ]
+}

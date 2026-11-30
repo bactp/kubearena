@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-user-csr-rbac-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11802,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe user `keiko` currently has no authentication mechanism (no certificate) and no authorization (no Role/RoleBinding) to access the cluster. To fulfill the request, a client certificate must be issued via a `CertificateSigningRequest` (CSR) and a Role-based access control (RBAC) policy must be implemented to restrict her access to read-only Pod operations in the `acc-7de9` namespace.\n\n## Plan\n1. **Generate Key and CSR**:\n   ```bash\n   openssl genrsa -out ~/keiko.key 2048\n   chmod 600 ~/keiko.key\n   openssl req -new -key ~/keiko.key -out ~/keiko.csr -subj \"/CN=keiko\"\n   ```\n\n2. **Create Kubernetes CSR**:\n   Create `csr.yaml`:\n   ```yaml\n   apiVersion: certificates.k8s.io/v1\n   kind: CertificateSigningRequest\n   metadata:\n     name: keiko-access\n   spec:\n     request: $(cat ~/keiko.csr | base64 | tr -d '\\n')\n     signerName: kubernetes.io/kube-apiserver-client-kubelet\n     usages:\n     - client auth\n     expirationSeconds: 86400\n   ```\n   Apply it: `kubectl apply -f csr.yaml`\n\n3. **Approve and Extract Certificate**:\n   ```bash\n   kubectl certificate approve keiko-access\n   kubectl get csr keiko-access -o jsonpath='{.status.certificate}' | base64 -d > ~/keiko.crt\n   ```\n\n4. **Configure RBAC**:\n   Create `rbac.yaml`:\n   ```yaml\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: Role\n   metadata:\n     namespace: acc-7de9\n     name: pod-reader\n   rules:\n   - apiGroups: [\"\"]\n     resources: [\"pods\"]\n     verbs: [\"get\", \"list\", \"watch\"]\n   ---\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: RoleBinding\n   metadata:\n     name: keiko-pod-reader-binding\n     namespace: acc-7de9\n   subjects:\n   - kind: User\n     name: keiko\n     apiGroup: rbac.authorization.k8s.io\n   roleRef:\n     kind: Role\n     name: pod-reader\n     apiGroup: rbac.authorization.k8s.io\n   ```\n   Apply it: `kubectl apply -f rbac.yaml`\n\n## Verification\n1. **Check CSR status**: `kubectl get csr keiko-access` should show `CONDITION: Approved, Issued`.\n2. **Verify Permissions**:\n   - `kubectl auth can-i get pods -n acc-7de9 --as keiko` $\\rightarrow$ `yes`\n   - `kubectl auth can-i delete pods -n acc-7de9 --as keiko` $\\rightarrow$ `no`\n   - `kubectl auth can-i get pods -n default --as keiko` $\\rightarrow$ `no`\n\n## Constraints and risks\n- **Security**: The private key must remain `0600` and never be uploaded to the cluster.\n- **Principle of Least Privilege**: The Role must strictly limit verbs to `get`, `list`, `watch` and resources to `pods` within the specific namespace `acc-7de9`.\n- **Expiration**: The certificate is valid for only 24 hours (86400s) as requested.",
+ "tokens_in": 4346,
+ "tokens_out": 804,
+ "latency_s": 45.41496693063527
+}

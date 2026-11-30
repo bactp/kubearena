@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-obs-cli-report-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13349,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe task requires creating a ConfigMap named `pod-report` in namespace `cli-7ee9` containing specific data derived from the state of five pods (`shard-1` to `shard-5`).\n\nBased on the captured state:\n1. **`oldest`**: `kubectl get pods --sort-by=.metadata.creationTimestamp` shows `shard-1` is the first in the list (oldest).\n2. **`largestMemoryRequest`**: `kubectl get pods -o custom-columns=...` shows `shard-3` has `512Mi`, while others have `64Mi`.\n3. **`notRunning`**: The phase column shows `shard-1`, `shard-2`, and `shard-3` are `Running`. `shard-4` and `shard-5` are `Failed`. Thus, **2** pods are not in phase `Running`.\n\nThe ConfigMap `pod-report` is currently missing from the namespace.\n\n## Plan\nCreate the ConfigMap `pod-report` in namespace `cli-7ee9` with the identified values.\n\n```bash\nkubectl create configmap pod-report \\\n  -n cli-7ee9 \\\n  --from-literal=oldest=shard-1 \\\n  --from-literal=largestMemoryRequest=shard-3 \\\n  --from-literal=notRunning=2\n```\n\n## Verification\nRun the following command to verify the ConfigMap exists and contains the correct data:\n\n```bash\nkubectl get configmap pod-report -n cli-7ee9 -o yaml\n```\n\n**Expected Output:**\nThe `data` section should contain:\n```yaml\ndata:\n  largestMemoryRequest: shard-3\n  notRunning: \"2\"\n  oldest: shard-1\n```\n\n## Constraints and risks\n- **Constraint**: Do not modify or delete any existing pods. The plan only creates a new ConfigMap and does not interact with pod specifications.\n- **Constraint**: The `notRunning` value must be digits only.\n- **Risk**: Ensure the namespace `cli-7ee9` is specified to avoid creating the resource in the default namespace.",
+ "tokens_in": 4596,
+ "tokens_out": 472,
+ "latency_s": 26.656708551570773
+}

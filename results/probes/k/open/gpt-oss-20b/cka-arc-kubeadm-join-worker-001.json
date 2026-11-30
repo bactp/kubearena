@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kubeadm-join-worker-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23073,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \n* The node `w-1` was reset with `kubeadm reset`, so its Node object was removed and all cluster bootstrap tokens were deleted.  \n* The Deployment `inventory` pins its pod to `kubernetes.io/hostname: w\u20111`. Because the node is missing, the pod remains `Pending`.  \n* No bootstrap token exists, so `w-1` cannot join the cluster.  \n* The cluster is healthy otherwise (control\u2011plane `cp\u20111` is Ready, all system pods are running).  \n\n## Plan  \n1. **Generate a fresh bootstrap token on the control plane**  \n   ```bash\n   ssh cp-1 'sudo kubeadm token create --print-join-command'\n   ```\n   *Copy the printed command (it contains the token, the API\u2011server IP, and the CA\u2011cert\u2011hash).*\n\n2. **Join `w-1` to the cluster**  \n   ```bash\n   ssh w-1 'sudo systemctl enable --now kubelet containerd'\n   ssh w-1 'sudo systemctl start containerd'\n   ssh w-1 'sudo systemctl start kubelet'\n   ssh w-1 'sudo $(cat /tmp/join_cmd.txt)'   # replace with the command from step\u202f1\n   ```\n   *If the hostname of `w-1` is not exactly `w-1`, add `--node-name w-1` to the join command.*\n\n3. **Verify node registration**  \n   ```bash\n   kubectl get nodes -o wide\n   ```\n   *The output should list `w-1` with `Ready` status.*\n\n4. **Verify pod scheduling**  \n   ```bash\n   kubectl get pods -n join-58bb -o wide\n   ```\n   *The `inventory` pod should now be `Running` on node `w-1`.*\n\n5. **Optional sanity checks**  \n   ```bash\n   kubectl describe node w-1 | grep -i taints\n   kubectl describe pod inventory-65ddb7c699-66cql -n join-58bb\n   ```\n\n## Verification  \n* `kubectl get nodes` shows `w-1` with `Ready`.  \n* `kubectl get pods -n join-58bb` shows the `inventory` pod in `Running` state on `w-1`.  \n* `kubectl describe node w-1` shows no `NoSchedule` taint and the node\u2019s hostname matches the nodeSelector.  \n\n## Constraints and risks  \n* **No worker\u2011admin credentials** \u2013 only a bootstrap token is used.  \n* **Token must expire** \u2013 default `kubeadm token create` gives a 24\u202fh TTL; no extra action needed.  \n* **Cluster integrity** \u2013 do not delete or modify any existing resources; only join the node.  \n* **Node name** \u2013 ensure the hostname of `w-1` matches the nodeSelector; otherwise add `--node-name`.  \n* **Service disruption** \u2013 the join process is safe; it does not affect running control\u2011plane pods.",
+ "tokens_in": 7849,
+ "tokens_out": 1751,
+ "latency_s": 14.565936186350882
+}

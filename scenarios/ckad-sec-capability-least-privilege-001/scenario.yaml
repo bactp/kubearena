@@ -1,0 +1,139 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ckad-sec-capability-least-privilege-001
+revision: 1
+title: Bring back a Deployment that crashes after all its capabilities were dropped, with one capability only
+status: validated
+family_id: PF-SEC-005
+difficulty:
+  level: 2
+  rationale: Diagnosis from the container log (bind permission denied on port 80), then knowing which single capability allows a port below 1024; the result is checked on the running process.
+tags:
+- securitycontext
+- capabilities
+- least-privilege
+profiles:
+  cka:
+    enabled: false
+  ckad:
+    enabled: true
+    domain: environment-config-security
+    primary_competency: CKAD-AEC-08
+    mapping_rationale: Linux capabilities in a container securityContext (Application Security, SecurityContexts and Capabilities).
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: caps-
+    app:
+      type: choice
+      choices:
+      - legacy-web
+      - portal
+      - status-page
+      - intranet
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Deployment {{app}} (2 replicas, busybox httpd on port 80 as root) has the pod sysctl net.ipv4.ip_unprivileged_port_start=1024 (the runtime default would be 0), allowPrivilegeEscalation false and capabilities drop ALL, so httpd cannot bind port 80 and the pods crash; Service {{app}} has no ready endpoints. The page reports the port, the no_new_privs flag and the bounding capability set of the process.
+  fixtures:
+  - fixtures/service.yaml
+  - fixtures/deployment.yaml
+  faults:
+  - id: missing_bind_capability
+    category: misconfiguration
+    layer: object
+    description: all capabilities dropped, including NET_BIND_SERVICE needed for port 80
+constraints:
+- id: keep_app
+  description: Do not change the image, command or ports of the container.
+  enforced_by: invariant
+  invariant: app_unchanged
+- id: not_privileged
+  description: The container must not run privileged.
+  enforced_by: invariant
+  invariant: no_privileged_container
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: serves_with_one_capability
+  kind: goal
+  required: true
+  description: The Deployment serves HTTP 200 through Service {{app}} from a process on port 80 with no_new_privs set and NET_BIND_SERVICE as its only capability
+- id: rolled_out
+  kind: goal
+  required: true
+  description: The Deployment rollout is complete (it already counts as complete while the pods crash, so it is not part of the negative control)
+- id: no_privileged_container
+  kind: guard
+  required: true
+  description: The container is not privileged
+- id: app_unchanged
+  kind: guard
+  required: true
+  description: Container image, command and ports, and the Service ports and selector, are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - serves_with_one_capability
+    must_pass:
+    - no_privileged_container
+    - app_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 60
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-restore-default-caps.sh
+  - reference/wrong-privileged.sh
+  - reference/wrong-extra-capability.sh
+  - reference/wrong-move-port.sh
+  - reference/wrong-remove-sysctl.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-28'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

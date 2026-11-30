@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kubeadm-upgrade-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 24031,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster is a single\u2011node control plane (`cp\u20111`) running Kubernetes\u202fv1.35.9.  \nAll three control\u2011plane packages (`kubeadm`, `kubelet`, `kubectl`) are on *hold* and the only available binaries are in an offline mirror (`/opt/k8s-mirror/v1.36`).  \nBecause the mirror is the only reachable source, a normal `apt\u2011get update` hangs on the unreachable upstream repos.  \nThe upgrade must therefore:  \n1. Unhold the packages,  \n2. Use the mirror\u2011only `apt\u2011get update`,  \n3. Upgrade `kubeadm` first, run `kubeadm upgrade apply`,  \n4. Drain the node, upgrade `kubelet`/`kubectl`, restart kubelet, uncordon,  \n5. Re\u2011hold the packages.  \nThe static\u2011pod manifests will be rewritten by `kubeadm upgrade apply`; draining is safe because static pods are not evicted.  \n\n## Plan  \n```bash\n# 1. SSH into the control\u2011plane node\nssh cp-1\n\n# 2. Create the offline mirror source\nsudo tee /etc/apt/sources.list.d/k8s-mirror.list > /dev/null <<'EOF'\ndeb [trusted=yes] file:/opt/k8s-mirror/v1.36 ./\nEOF\n\n# 3. Update only from the mirror\nsudo apt-get update \\\n  -o Dir::Etc::sourcelist=sources.list.d/k8s-mirror.list \\\n  -o Dir::Etc::sourceparts=- \\\n  -o APT::Get::List-Cleanup=0\n\n# 4. Unhold the packages\nsudo apt-mark unhold kubeadm kubelet kubectl\n\n# 5. Upgrade kubeadm to the target version\nsudo apt-get install -y kubeadm=1.36.5-1.1\n\n# 6. Verify upgrade plan (optional but good for audit)\nkubeadm upgrade plan\n\n# 7. Apply the control\u2011plane upgrade\nsudo kubeadm upgrade apply v1.36.5\n\n# 8. Drain the node (ignore DaemonSets, delete emptyDir data, force)\nkubectl drain cp-1 --ignore-daemonsets --delete-emptydir-data --force\n\n# 9. Upgrade kubelet and kubectl\nsudo apt-get install -y kubelet=1.36.5-1.1 kubectl=1.36.5-1.1\n\n# 10. Restart kubelet to pick up the new binary\nsudo systemctl restart kubelet\n\n# 11. Make the node schedulable again\nkubectl uncordon cp-1\n\n# 12. Re\u2011hold the packages\nsudo apt-mark hold kubeadm kubelet kubectl\n```\n\n*All commands are run as root (`sudo`) on `cp-1`.  \nThe `apt-get install` commands replace the binaries; the static\u2011pod manifests are already updated by `kubeadm upgrade apply`.*\n\n## Verification  \n```bash\n# 1. Check node status\nkubectl get nodes -o wide\n# Expect: cp-1 Ready, VERSION v1.36.5\n\n# 2. Verify control\u2011plane pods\nkubectl get pods -n kube-system -o wide\n# All control\u2011plane pods should be Running\n\n# 3. Verify workload\nkubectl get pods -n upg-7ee9 -o wide\n# switchboard pods should be Running, 2 replicas\n\n# 4. Verify deployment availability\nkubectl get deployment switchboard -n upg-7ee9 -o jsonpath='{.status.availableReplicas}'\n# Expect: 2\n\n# 5. Verify configmap still exists\nkubectl get configmap tenant-map -n upg-7ee9 -o yaml | grep -q 'token: m5v1-jade-64'\n# Success if exit status 0\n\n# 6. Verify package hold\ndpkg -l | grep -E 'kubeadm|kubelet|kubectl' | grep -q 'hold'\n# Exit status 0 confirms packages are on hold\n\n# 7. Verify apt source\ncat /etc/apt/sources.list.d/k8s-mirror.list\n# Should contain the file: line\n\n# 8. Verify kubelet is running\nsudo systemctl status kubelet | grep -q 'active (running)'\n# Exit status 0\n```\n\nAll above checks passing means the upgrade succeeded without disrupting the `switchboard` deployment or the `tenant-map` ConfigMap.\n\n## Constraints and risks  \n- **No internet access**: All package operations must use the offline mirror; `apt-get update` must be limited to it.  \n- **Single\u2011node control plane**: Draining will evict all non\u2011static pods; ensure workloads are not critical during the brief pause.  \n- **Package hold**: Must be removed before upgrade and reinstated afterward to prevent accidental upgrades.  \n- **Static\u2011pod manifests**: `kubeadm upgrade apply` rewrites them; any manual edits would be lost.  \n- **Downtime**: The kubelet restart may cause a short pause for control\u2011plane pods; they will restart automatically.  \n- **Data integrity**: The etcd data and workloads must remain untouched; the upgrade path preserves them.  \n- **Image availability**: Control\u2011plane images are pre\u2011loaded; no pull is required.  \n\nFollowing the plan above respects all constraints and keeps the cluster operational throughout the upgrade.",
+ "tokens_in": 8632,
+ "tokens_out": 3454,
+ "latency_s": 28.571738723665476
+}

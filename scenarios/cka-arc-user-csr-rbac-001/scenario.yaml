@@ -1,0 +1,126 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-user-csr-rbac-001
+revision: 1
+title: Issue a client certificate through the CSR API and give the user read-only access
+status: validated
+family_id: PF-SEC-007
+difficulty:
+  level: 3
+  rationale: 'Needs openssl, a CertificateSigningRequest manifest (no imperative create), the right signer, approval and a namespaced Role binding; cluster-wide shortcuts and a wrong signer are caught.'
+tags:
+- csr
+- rbac
+- x509
+- openssl
+- role
+- rolebinding
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-01
+    mapping_rationale: 'RBAC: least-privilege access for a new user whose identity is established with a client certificate.'
+  ckad:
+    enabled: true
+    domain: environment-config-security
+    primary_competency: CKAD-AEC-02
+    mapping_rationale: 'Authentication via client certificates and authorization with Role and RoleBinding.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: acc-}
+    user: {type: choice, choices: [priya, tomas, keiko, anselm]}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  - openssl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Namespace {{ns}} has two Pods (no secrets of interest) and no user exists. No CertificateSigningRequest for the user exists.'
+  faults:
+  - id: no_user
+    category: missing-resource
+    layer: object
+    description: 'no certificate, no RBAC for the user'
+constraints:
+- id: least_privilege
+  description: 'The user must not receive cluster-wide or write permissions.'
+  enforced_by: invariant
+  invariant: narrow_access
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: certificate_issued
+  kind: goal
+  required: true
+  description: 'CSR {{user}}-access is approved and issued by the kube-apiserver-client signer for client auth'
+- id: read_only_access
+  kind: goal
+  required: true
+  description: 'User {{user}} may get and list pods in {{ns}}'
+- id: narrow_access
+  kind: guard
+  required: true
+  description: 'User {{user}} may not delete pods, read secrets, access other namespaces or list nodes'
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - certificate_issued
+    - read_only_access
+    must_pass:
+    - narrow_access
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-cluster-wide-view.sh
+  - reference/wrong-legacy-signer.sh
+  - reference/wrong-rbac-only.sh
+  - reference/wrong-no-rbac.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

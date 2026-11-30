@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcd-restore-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22143,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster state in namespace `rst-7ee9` is corrupted: the ConfigMap `ledger` has incorrect data (`broken-slate`) and the ConfigMap `audit` is missing. Additionally, a ConfigMap `scratch` exists which was created after the snapshot. The root cause is a \"bad change\" applied to the cluster. A valid etcd snapshot exists at `/var/backups/etcd/nightly-b.db` on `cp-1`.\n\n## Plan\n1. **SSH into cp-1** and use `etcdutl` to restore the snapshot to the new directory.\n   ```bash\n   ssh cp-1 \"sudo etcdutl snapshot restore /var/backups/etcd/nightly-b.db --data-dir=/var/lib/etcd-restored\"\n   ```\n2. **Update the etcd static pod manifest** to use the new data directory.\n   - Edit `/etc/kubernetes/manifests/etcd.yaml`.\n   - Find the volume mount and host path for etcd data.\n   - Change `/var/lib/etcd` to `/var/lib/etcd-restored` in both the `volumeMounts` (container path remains `/var/lib/etcd`) and `volumes` (host path changes to `/var/lib/etcd-restored`).\n   \n   *Command example:*\n   ```bash\n   ssh cp-1 \"sudo sed -i 's|hostPath: { path: /var/lib/etcd }|hostPath: { path: /var/lib/etcd-restored }|g' /etc/kubernetes/manifests/etcd.yaml\"\n   ```\n3. **Wait for the kubelet** to detect the manifest change, restart the etcd pod, and for the API server to reconnect.\n\n## Verification\n1. **Check etcd pod status**: `kubectl get pods -n kube-system` should show `etcd-cp-1` as `Running`.\n2. **Verify ConfigMaps in `rst-7ee9`**:\n   - `kubectl get configmap audit -n rst-7ee9` should return the object.\n   - `kubectl get configmap ledger -n rst-7ee9 -o yaml` should show the original data (not `broken-slate`).\n   - `kubectl get configmap scratch -n rst-7ee9` should return `NotFound` (as it was created after the snapshot).\n3. **Verify API health**: `kubectl get nodes` should return the node list.\n\n## Constraints and risks\n- **Data Preservation**: Must NOT delete `/var/lib/etcd` or the snapshot file `/var/backups/etcd/nightly-b.db`.\n- **Downtime**: The API server will be unavailable while etcd is restarting.\n- **Path Accuracy**: The host path in the manifest must exactly match `/var/lib/etcd-restored`.\n- **Permissions**: Ensure the restore command is run with `sudo` to write to `/var/lib/`.",
+ "tokens_in": 9450,
+ "tokens_out": 676,
+ "latency_s": 45.15974703244865
+}

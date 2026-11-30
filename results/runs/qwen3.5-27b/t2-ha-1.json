@@ -1,0 +1,250 @@
+{
+  "run": {
+    "id": "r_b01b0199",
+    "name": "forge qwen3.5-27b t2 ha-1",
+    "status": "done",
+    "labels": {
+      "agent": "model",
+      "model": "qwen3.5-27b",
+      "harness": "h0",
+      "prompt": "api-p1",
+      "obs_chars": 3000
+    },
+    "config": {
+      "max_steps": 30,
+      "task_seconds": 1500,
+      "max_checks": 0,
+      "exec_timeout": 60,
+      "isolation": "fresh",
+      "check_feedback": "full"
+    },
+    "created_at": "2026-10-29T01:53:37Z",
+    "finished_at": "2026-10-29T02:08:35Z",
+    "progress": {
+      "total": 2,
+      "done": 2,
+      "passed": 1,
+      "failed": 1,
+      "invalid": 0
+    }
+  },
+  "summary": {
+    "overall": {
+      "n": 2,
+      "pass": 1,
+      "pass_rate": 0.5
+    },
+    "invalid": 0,
+    "by_domain": {
+      "cluster-architecture": {
+        "n": 2,
+        "pass": 1,
+        "pass_rate": 0.5
+      }
+    },
+    "by_difficulty": {
+      "2": {
+        "n": 1,
+        "pass": 1,
+        "pass_rate": 1.0
+      },
+      "3": {
+        "n": 1,
+        "pass": 0,
+        "pass_rate": 0.0
+      }
+    },
+    "termination": {
+      "submitted": 1,
+      "budget_steps": 1
+    },
+    "mean_steps": 23.5,
+    "mean_seconds": 178.2
+  },
+  "items": [
+    {
+      "index": 0,
+      "scenario_id": "cka-arc-ha-lb-backends-001",
+      "seed": 20261012,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_037da8e9",
+      "started_at": "2026-10-29T01:57:48Z",
+      "ended_at": "2026-10-29T01:58:36Z",
+      "steps": 17,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 48.0,
+      "claim": "The HAProxy load balancer has been fixed with correct IP addresses for all three control planes (cp-1, cp-2, cp-3), haproxy is running and enabled, and the reachable control planes (cp-1 and cp-3) have been written to /home/ubuntu/reachable.txt.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "endpoint_serves",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ for i in 1 2 3 4 5 6; do kubectl --server https://k8s-api:6443 --reque: exit=0"
+          },
+          {
+            "id": "backends_correct",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ for n in cp-1 cp-2 cp-3; do ip=$(awk -v n=$n '$2==n{print $1; exit}' /: exit=0"
+          },
+          {
+            "id": "haproxy_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "haproxy.service on base: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "haproxy_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "haproxy.service on base: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "report",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ grep -oE 'cp-[0-9]' /home/ubuntu/reachable.txt | sort -u | tr '\\n' ' ': exit=0"
+          },
+          {
+            "id": "cp2_stays_down",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-2:/etc/kubernetes/manifests/kube-apiserver.yaml is absent (want absent)"
+          },
+          {
+            "id": "cp2_manifest_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-2:/root/maintenance/kube-apiserver.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "kubeconfig_uses_endpoint",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ grep -E '^\\s*server:' /home/ubuntu/.kube/config: exit=0"
+          },
+          {
+            "id": "cp1_apiserver_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/kube-apiserver.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "cp3_apiserver_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-3:/etc/kubernetes/manifests/kube-apiserver.yaml mode=600 owner=root:root"
+          }
+        ],
+        "required_passed": 10,
+        "required_total": 10,
+        "checked_at": "2026-10-29T01:58:36Z",
+        "seconds": 2.8
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 18,
+        "tokens_in": 38764,
+        "tokens_out": 1109,
+        "model_seconds": 31.4,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 1,
+      "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+      "seed": 20261012,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_6c23c3c3",
+      "started_at": "2026-10-29T02:03:26Z",
+      "ended_at": "2026-10-29T02:08:35Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 308.5,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "cp3_ready",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=1 (exit 1 != 0; stdout lacks /^True\\s*$/) last: Error from server (NotFound): nodes \"cp-3\" not found"
+          },
+          {
+            "id": "cp3_role",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0 (stdout lacks /(?m)^node/cp-3$/) last: node/cp-2"
+          },
+          {
+            "id": "etcd_three_members",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ etcdctl --endpoints https://127.0.0.1:2379 --cacert /etc/kubernetes/pk: exit=0 (stdout lacks /^cp-1 cp-2 cp-3 $/) last: cp-1 cp-2"
+          },
+          {
+            "id": "cp3_apiserver",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-3$ curl -sk --max-time 5 https://127.0.0.1:6443/readyz: exit=7 (exit 7 != 0; stdout lacks /^ok$/)"
+          },
+          {
+            "id": "cp3_kubelet_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on cp-3: active=inactive enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "workload_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "tokens",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubeadm token list: exit=0"
+          },
+          {
+            "id": "ca_crt",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/ca.crt mode=644 owner=root:root"
+          },
+          {
+            "id": "etcd_ca",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/etcd/ca.crt mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 9,
+        "checked_at": "2026-10-29T02:08:35Z",
+        "seconds": 243.4
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 271751,
+        "tokens_out": 760,
+        "model_seconds": 36.5,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    }
+  ]
+}

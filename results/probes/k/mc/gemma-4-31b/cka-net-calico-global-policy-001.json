@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-net-calico-global-policy-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18992,
+ "n_options": 4,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The issue is caused by the `GlobalNetworkPolicy` named `isolate-guests`. Looking at its specification:\n\n```yaml\nspec:\n  ingress:\n  - action: Deny\n    source:\n      namespaceSelector: kubernetes.io/metadata.name starts with 'shop-58bb'\n  - action: Allow\n  selector: projectcalico.org/namespace == 'shop-58bb'\n```\n\nThis policy applies to all pods in the `shop-58bb` namespace (including the `reviews` pod). The first rule explicitly **denies** all ingress traffic from any namespace whose name starts with `shop-58bb`. This includes `shop-58bb` itself (blocking the `frontend` pod) and `shop-58bb-batch` (blocking the `reports` pod), as well as `shop-58bb-guest`.\n\nThe requirement is to block only pods in namespaces ending in `-guest` from accessing `shop-58bb`, while allowing all others.\n\n- **Script A** deletes the policy, which would allow the `visitor` pod in `shop-58bb-guest` to connect, violating the rule.\n- **Script B** changes the `namespaceSelector` to `kubernetes.io/metadata.name ends with '-guest'`. This correctly targets only the guest namespaces for the `Deny` action, while the subsequent `Allow` rule permits all other traffic.\n- **Script C** creates a standard Kubernetes `NetworkPolicy`. However, Calico `GlobalNetworkPolicies` are processed and can override or coexist with standard policies; more importantly, the task requires correcting the existing configuration object in place.\n- **Script D** attempts a complex selector that is not standard for the `namespaceSelector` field in this context and doesn't address the `-guest` requirement as cleanly as Script B.\n\nScript B correctly modifies the existing `GlobalNetworkPolicy` to align with the network team's rule.\n\nFinal Answer: B",
+ "tokens_in": 6839,
+ "tokens_out": 424,
+ "latency_s": 29.662168913520873,
+ "choice": "B",
+ "correct_choice": true
+}

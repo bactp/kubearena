@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-pdb-protect-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17364,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `indexer` Deployment has 4 replicas, but there is no PodDisruptionBudget (PDB) in the `ha-58bb` namespace.  \nWithout a PDB, voluntary evictions (e.g., during node maintenance) can remove any number of pods, potentially taking all 4 pods down.  \nThe task requires that at most one pod may be evicted at a time, so a PDB with `maxUnavailable: 1` (or `minAvailable: 3`) is needed.\n\n## Plan  \n1. **Create a PDB manifest** that selects the `indexer` pods and allows only one pod to be unavailable.  \n2. **Apply the manifest** to the cluster.  \n\n```yaml\n# indexer-pdb.yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: indexer-pdb\n  namespace: ha-58bb\nspec:\n  maxUnavailable: 1\n  selector:\n    matchLabels:\n      component: indexer\n```\n\n```bash\n# Apply the PDB\nkubectl apply -f indexer-pdb.yaml\n```\n\n## Verification  \n1. **Check the PDB exists and is correctly configured**  \n```bash\nkubectl get pdb indexer-pdb -n ha-58bb -o yaml\n```\nExpected output should show `maxUnavailable: 1` and the selector `component: indexer`.\n\n2. **Simulate a voluntary eviction** (optional)  \n```bash\nkubectl drain cp-1 --ignore-daemonsets --delete-emptydir-data --force\n```\nThe drain should succeed but only evict one `indexer` pod; the other three should remain available.  \n3. **Confirm pod availability**  \n```bash\nkubectl get pods -n ha-58bb -l component=indexer\n```\nAll 4 pods should be in `Running` state, with at most one pod in `Terminating` during the drain.\n\n## Constraints and risks  \n- **Do not modify the Deployment**; only add the PDB.  \n- The PDB must be in the same namespace (`ha-58bb`) and match pods via `component=indexer`.  \n- Ensure `maxUnavailable: 1` (or `minAvailable: 3`) is used; a stricter setting would block necessary evictions.  \n- The cluster currently has only one node; the PDB will still enforce the rule but may prevent draining that node if all pods are on it.  \n- No other PDBs or admission controllers should conflict with this PDB.",
+ "tokens_in": 5656,
+ "tokens_out": 793,
+ "latency_s": 7.118168417364359
+}

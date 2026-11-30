@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-egress-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16617,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the NetworkPolicy configuration for the `client` pods. The policy currently allows egress traffic only to the `recipes` pods on port 8346/TCP, but the `recipes` Service is configured to listen on port 80/TCP. This mismatch causes the `client` pods to fail when trying to connect to the `recipes` Service by name, as the NetworkPolicy does not permit traffic on the correct port.\n\n## Plan\n1. **Update the NetworkPolicy**: Modify the `client-egress` NetworkPolicy to allow egress traffic to the `recipes` Service on port 80/TCP.\n2. **Ensure DNS Resolution**: Verify that DNS resolution is working correctly within the namespace.\n\n### Step 1: Update the NetworkPolicy\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: client-egress\n  namespace: egr-58bb\nspec:\n  podSelector:\n    matchLabels:\n      app: client\n  policyTypes:\n  - Egress\n  egress:\n  - to:\n    - podSelector:\n        matchLabels:\n          app: recipes\n    ports:\n    - protocol: TCP\n      port: 80\n  - to:\n    - podSelector:\n        matchLabels:\n          app: metrics\n    ports:\n    - protocol: TCP\n      port: 8346\n```\n\n### Step 2: Ensure DNS Resolution\nNo action is required here as the CoreDNS configuration appears to be standard and should resolve service names within the namespace correctly.\n\n## Verification\n1. **Check the updated NetworkPolicy**:\n   ```sh\n   kubectl -n egr-58bb describe networkpolicy client-egress\n   ```\n   Expected output:\n   ```\n   Name:         client-egress\n   Namespace:    egr-58bb\n   Created on:   2026-11-11 08:22:22 +0000 UTC\n   Labels:       <none>\n   Annotations:  <none>\n   Spec:\n     PodSelector:     app=client\n     Not affecting ingress traffic\n     Allowing egress traffic:\n       To Port: 80/TCP\n       To:\n         PodSelector: app=recipes\n       To Port: 8346/TCP\n       To:\n         PodSelector: app=metrics\n     Policy Types: Egress\n   ```\n\n2. **Test connectivity from a `client` pod to the `recipes` Service**:\n   ```sh\n   kubectl -n egr-58bb exec -it client-844695685f-vjblq -- wget -O- http://recipes/\n   ```\n   Expected output:\n   ```\n   Connecting to recipes (10.108.80.91:80)\n   egress-ok\n   ```\n\n3. **Test connectivity from a `client` pod to the `metrics` Service**:\n   ```sh\n   kubectl -n egr-58bb exec -it client-844695685f-vjblq -- wget -O- http://metrics/\n   ```\n   Expected output:\n   ```\n   Connecting to metrics (10.104.180.23:80)\n   wget: bad address 'metrics'\n   ```\n\n## Constraints and risks\n- **Constraints**:\n  - The `client` pods must remain unable to reach the `metrics` Service.\n  - The egress policy must be kept and not replaced with an allow-all rule.\n- **Risks**:\n  - Modifying the NetworkPolicy could potentially introduce unintended access if not done carefully.\n  - Ensure that the `metrics` Service remains unreachable by the `client` pods after the update.\n  - Any changes should be tested thoroughly to avoid disrupting other services or pods.",
+ "tokens_in": 5774,
+ "tokens_out": 834,
+ "latency_s": 59.987130304005404
+}

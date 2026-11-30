@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-two-layer-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13372,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe CoreDNS `ConfigMap` is mis\u2011configured:\n\n* The `kubernetes` plugin is set to use **cluster.lcl** instead of the cluster\u2019s real domain **cluster.local**.  \n* The `cache` block explicitly disables resolution for `cluster.local`.  \n* Because of these two issues CoreDNS cannot answer queries for `kubernetes.default.svc.cluster.local`, causing the readiness probes to fail and all in\u2011cluster DNS lookups to error.\n\nThe CoreDNS pods are running, but they are serving a wrong configuration.\n\n## Plan  \n1. **Create a corrected Corefile** (save as `coredns-corrected.yaml`):\n\n```yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\ndata:\n  Corefile: |\n    .:53 {\n        errors\n        health {\n           lameduck 5s\n        }\n        ready\n        kubernetes cluster.local in-addr.arpa ip6.arpa {\n           pods insecure\n           fallthrough in-addr.arpa ip6.arpa\n           ttl 30\n        }\n        prometheus :9153\n        forward . /etc/resolv.conf {\n           max_concurrent 1000\n        }\n        cache 30\n        loop\n        reload\n        loadbalance\n    }\n```\n\n2. **Apply the patch**:\n\n```bash\nkubectl apply -f coredns-corrected.yaml\n```\n\n3. **Restart CoreDNS** to load the new config:\n\n```bash\nkubectl rollout restart deployment coredns -n kube-system\n```\n\n4. **Wait for pods to become ready**:\n\n```bash\nkubectl wait --for=condition=ready pod -l k8s-app=coredns -n kube-system --timeout=120s\n```\n\n5. **Verify DNS resolution** from the existing test pod:\n\n```bash\nkubectl exec -n dns-7de9 probe -- nslookup kubernetes.default.svc.cluster.local\n```\n\n6. **Confirm forwarding still works**:\n\n```bash\nkubectl exec -n dns-7de9 probe -- nslookup google.com\n```\n\n7. **Check that the kube\u2011dns Service is unchanged**:\n\n```bash\nkubectl get svc kube-dns -n kube-system -o yaml\n```\n\n## Verification  \n* `kubectl get pods -n kube-system -l k8s-app=coredns` \u2013 both pods show **Ready**.  \n* `kubectl exec -n dns-7de9 probe -- nslookup kubernetes.default.svc.cluster.local` \u2013 returns the kube\u2011dns ClusterIP (e.g., 10.96.0.10).  \n* `kubectl exec -n dns-7de9 probe -- nslookup google.com` \u2013 returns an external IP, proving the forward plugin still works.  \n* `kubectl get configmap coredns -n kube-system -o yaml | grep -A2 kubernetes` \u2013 shows `kubernetes cluster.local`.  \n* No `Unhealthy` events for CoreDNS pods in `kubectl get events -A`.\n\n## Constraints and risks  \n* **Do not delete or recreate** the `kube-dns` Service; only patch the ConfigMap and restart pods.  \n* Preserve the forward plugin (`forward . /etc/resolv.conf`) to keep external name resolution.  \n* Remove the `disable` lines from the `cache` block; they must not block `cluster.local`.  \n* Avoid altering other CoreDNS plugins or settings.  \n* Ensure the cluster domain remains `cluster.local` (or adjust the Corefile if the cluster uses a different domain).",
+ "tokens_in": 4498,
+ "tokens_out": 2795,
+ "latency_s": 19.22385424748063
+}

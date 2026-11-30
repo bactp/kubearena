@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ka-job-native-sidecar-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13629,
+ "n_options": 4,
+ "correct": "C",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The task requires fixing a CronJob where a sidecar container (`shipper`) prevents the Job from completing because it never exits. The requirement is to ensure the Job completes once the `main` container is done, while keeping the `shipper` as a sidecar (not deleting it or moving it to an init container).\n\nIn Kubernetes (prior to the native SidecarContainers feature in v1.29+), a common pattern to solve this is using a shared volume. The main container creates a \"done\" file upon completion, and the sidecar container polls for that file and exits once it is found.\n\n- **Script A** deletes the `shipper` container, which violates the requirement \"do not just delete it\".\n- **Script B** does not fix the CronJob; the Job will never complete.\n- **Script C** moves the `shipper` to `initContainers`. Init containers run *before* the main container, not alongside it, violating the requirement that it \"has to stay up while `main` works\".\n- **Script D** implements the shared volume pattern:\n    1. Adds an `emptyDir` volume named `done`.\n    2. Modifies the `main` container to `touch /done/main` when finished.\n    3. Modifies the `shipper` container to wait for the existence of `/done/main` and then exit.\n    4. Creates the `check-1` Job and waits for its completion.\n\nThis correctly ensures the sidecar runs during the main process and exits immediately after, allowing the Job to reach a `Complete` state.\n\nFinal Answer: D",
+ "tokens_in": 5572,
+ "tokens_out": 345,
+ "latency_s": 25.93738581147045,
+ "choice": "D",
+ "correct_choice": false
+}

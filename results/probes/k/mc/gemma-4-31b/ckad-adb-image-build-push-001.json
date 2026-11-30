@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ckad-adb-image-build-push-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16285,
+ "n_options": 4,
+ "correct": "D",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The correct script is **D**.\n\n**Analysis:**\n1.  **Containerfile Requirements:**\n    *   **Base Image:** `docker.io/library/busybox:1.36.1` (Correct in all scripts).\n    *   **Executable:** `serve.sh` must be present and executable. All scripts copy it to `/usr/local/bin/serve.sh` and `chmod 0755` it.\n    *   **Environment Variable:** `APP_VERSION=r42` must be set in the image. Scripts A, C, and D do this via `ENV`. Script B tries to set it via `kubectl set env`, which violates the requirement \"set in the image itself, not in Kubernetes\".\n    *   **User ID:** Must run as user `2000` by default in the image. Scripts A, C, and D do this via `USER 2000`. Script B tries to set it via a Kubernetes patch, which violates the requirement.\n    *   **Default Start:** `CMD [\"serve.sh\"]` is correct.\n\n2.  **Build and Push Requirements:**\n    *   **Tag:** Must be `base:5000/quill:2.0.1`. Script A uses `latest`. Script C fails to push the image to the registry. Script D uses the correct tag.\n    *   **Push:** The image must be pushed to `base:5000`. Script C misses the `podman push` command.\n\n3.  **Kubernetes Deployment:**\n    *   The Deployment is already configured to use `base:5000/quill:2.0.1`.\n    *   Since the pods are currently in `ImagePullBackOff`, once the image is pushed to the registry, they will eventually pull it. However, `kubectl rollout restart` (used in Script D) ensures the pods attempt to pull the new image immediately.\n\n**Comparison:**\n*   **A:** Wrong tag (`latest`) and modifies the Deployment image.\n*   **B:** Sets ENV and USER in Kubernetes instead of the image.\n*   **C:** Fails to push the image to the registry.\n*   **D:** Correctly configures the `Containerfile`, builds with the correct tag, pushes to the registry, and restarts the deployment to trigger the pull.",
+ "tokens_in": 7108,
+ "tokens_out": 511,
+ "latency_s": 45.13905797060579,
+ "choice": "D",
+ "correct_choice": true
+}

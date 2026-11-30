@@ -1,0 +1,67 @@
+# Placeholders (__PUBLIC_URL__, __AUTH_URL__, __IMAGE__, __ADMIN_USERS__) are filled in by scripts/deploy.sh.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: kubearena-platform-data, namespace: kubearena}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-1r
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: kubearena-platform, namespace: kubearena}
+data:
+  KA_PROVIDER: kubevirt
+  KA_GOLDEN_IMAGE: __GOLDEN_IMAGE__
+  KA_PLATFORM_NAMESPACE: kubearena
+  KA_CATALOG_FILE: /catalog/available.txt
+  KA_OIDC_ISSUER: __AUTH_URL__/realms/kubearena
+  KA_OIDC_CLIENT_ID: kubearena-web
+  KA_OIDC_REDIRECT_URI: __PUBLIC_URL__/auth/callback
+  KA_ADMIN_USERS: __ADMIN_USERS__
+  KA_OIDC_ADMIN_ROLE: kubearena-admin
+  KA_MAX_SESSIONS: "__MAX_SESSIONS__"
+  KA_WARM_POOL_SIZE: "1"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kubearena-platform, namespace: kubearena, labels: {app: kubearena-platform}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: kubearena-platform}}
+  template:
+    metadata: {labels: {app: kubearena-platform}}
+    spec:
+      serviceAccountName: kubearena-platform
+      securityContext: {fsGroup: 10001}
+      containers:
+        - name: api
+          image: __IMAGE__
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: kubearena-platform}
+            - secretRef: {name: kubearena-platform-secret}
+          ports: [{containerPort: 8000}]
+          readinessProbe: {httpGet: {path: /readyz, port: 8000}, periodSeconds: 10, timeoutSeconds: 10, failureThreshold: 6}
+          livenessProbe: {httpGet: {path: /healthz, port: 8000}, periodSeconds: 20, timeoutSeconds: 10, failureThreshold: 6}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: work, mountPath: /var/run/kubearena}
+            - {name: catalog, mountPath: /catalog, readOnly: true}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: kubearena-platform-data}
+        - name: work
+          emptyDir: {}
+        - name: catalog
+          configMap: {name: kubearena-catalog}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kubearena-platform, namespace: kubearena}
+spec:
+  type: NodePort
+  selector: {app: kubearena-platform}
+  ports: [{port: 8000, targetPort: 8000, nodePort: 30800}]

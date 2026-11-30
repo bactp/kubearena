@@ -1,0 +1,4 @@
+# Hints
+1. Run `podman build -t test .` in `~/{{app}}` and read the errors one by one: there is no internet, so the base image must be one that `podman images` already lists, and `COPY` needs a file that exists in the build directory. Then try the image with `podman run --rm -p 8080:8080 test` and look for a permission error.
+2. `ls -l ~/{{app}}/serve.sh`: the script is not executable. You may not edit it, but `chmod` on the file or a `RUN chmod` in the Containerfile fixes the mode. `ENV` and `USER` instructions bake the version and the user into the image; `podman image inspect` shows them under `Config`.
+3. Tag the image with the registry name (`podman build -t base:5000/{{app}}:{{tag}} .` or `podman tag`), `podman push` it, and check `curl http://base:5000/v2/{{app}}/tags/list`. The Deployment already points at that reference; if its pods stay in ImagePullBackOff, `kubectl -n {{ns}} rollout restart deployment/{{app}}`.

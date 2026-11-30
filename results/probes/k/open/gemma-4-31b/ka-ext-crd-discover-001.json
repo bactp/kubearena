@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-ext-crd-discover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13817,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe platform team installed a custom extension API. Based on the `kubectl get crd` and `kubectl api-resources` output, the custom resource is `Flange` (short name `flg`) belonging to the API group `depot.kubearena.example`. \n\nIn the namespace `ext-5687`, there are 4 `Flange` objects. According to the output of `kubectl -n ext-5687 get flg -o custom-columns=NAME:.metadata.name,PHASE:.spec.phase`, two objects (`item-1` and `item-2`) have `spec.phase` set to `Ready`.\n\nThe required `ext-inventory` ConfigMap is currently missing from the `ext-5687` namespace.\n\n## Plan\nCreate the `ext-inventory` ConfigMap in namespace `ext-5687` with the discovered metadata.\n\n```yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: ext-inventory\n  namespace: ext-5687\ndata:\n  kind: Flange\n  apiGroup: depot.kubearena.example\n  shortName: flg\n  ready: \"2\"\n```\n\nCommand:\n`kubectl apply -f inventory.yaml`\n\n## Verification\nRun the following command to verify the ConfigMap exists and contains the correct data:\n`kubectl get configmap ext-inventory -n ext-5687 -o yaml`\n\nExpected output:\n- `kind`: Flange\n- `apiGroup`: depot.kubearena.example\n- `shortName`: flg\n- `ready`: \"2\"\n\n## Constraints and risks\n- **Constraint**: Do not modify or delete any existing `Flange` custom resources.\n- **Constraint**: The ConfigMap must be placed specifically in namespace `ext-5687`.\n- **Risk**: Ensure the `ready` count is a string in the ConfigMap data, as Kubernetes ConfigMap values must be strings.",
+ "tokens_in": 5406,
+ "tokens_out": 434,
+ "latency_s": 23.361288398504257
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-res-requests-qos-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15870,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `alerts-worker` pods are currently in the `BestEffort` QoS class. This is because the container definition in the Deployment lacks both `requests` and `limits` for CPU and memory. In Kubernetes, a pod is only classified as `Guaranteed` if every container has both `requests` and `limits` set, and for each resource, the request value must equal the limit value. Currently, the `resources` field is empty (`resources: {}`).\n\n## Plan\nUpdate the `alerts-worker` Deployment to add CPU and memory requests and limits that are equal for the `worker` container. This will force the QoS class to `Guaranteed`.\n\nExecute the following command to patch the deployment:\n\n```bash\nkubectl -n cap-58bb patch deployment alerts-worker --type=merge -p '{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"worker\",\"resources\":{\"requests\":{\"cpu\":\"100m\",\"memory\":\"128Mi\"},\"limits\":{\"cpu\":\"100m\",\"memory\":\"128Mi\"}}}]}}}}'\n```\n\n*Note: The specific values (100m CPU, 128Mi memory) are arbitrary but must be equal for requests and limits to achieve Guaranteed QoS. The image and replica count remain unchanged.*\n\n## Verification\n1. Wait for the rollout to complete:\n   ```bash\n   kubectl -n cap-58bb rollout status deployment alerts-worker\n   ```\n2. Verify the QoS class of the new pods:\n   ```bash\n   kubectl -n cap-58bb get pods -l role=worker -o jsonpath={.items[*].status.qosClass}\n   ```\n   **Expected Output:** `Guaranteed Guaranteed`\n\n3. Confirm the resource specifications in the pod spec:\n   ```bash\n   kubectl -n cap-58bb get pod -l role=worker -o jsonpath='{.items[0].spec.containers[0].resources}'\n   ```\n   **Expected Output:** Should show matching `requests` and `limits` for cpu and memory.\n\n## Constraints and risks\n- **Replicas:** The patch command does not modify the `replicas` field, ensuring the count remains at 2.\n- **Image:** The patch targets only the `resources` field of the container, preserving the `busybox:1.36.1` image.\n- **Scheduling:** No `nodeName`, `nodeSelector`, or `affinity` rules are added, satisfying the constraint against pinning pods to nodes.\n- **Risk:** If the node `cp-1` does not have sufficient allocatable resources (CPU/Memory) to satisfy the new requests, the new pods might fail to schedule. However, given the small resource values chosen (100m/128Mi) and the single-node cluster state, this is unlikely to be an issue. The rolling update strategy ensures availability during the transition.",
+ "tokens_in": 5771,
+ "tokens_out": 631,
+ "latency_s": 16.85817810986191
+}

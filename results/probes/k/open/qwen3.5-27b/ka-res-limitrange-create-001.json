@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-res-limitrange-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 14897,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `renderer` Deployment in namespace `lim-58bb` has containers with empty `resources` blocks. Kubernetes does not apply default resource requests/limits automatically unless a `LimitRange` object exists in the namespace. Currently, no `LimitRange` is present in `lim-58bb`, so the running pods have no resource constraints, violating the team policy.\n\n## Plan\n1. Create a `LimitRange` manifest named `default-resources` in the `lim-58bb` namespace.\n2. Configure the `LimitRange` to apply defaults to containers without explicit resources:\n   - `requests.cpu`: `50m`, `requests.memory`: `32Mi`\n   - `limits.cpu`: `200m`, `limits.memory`: `128Mi`\n   - Set `max.cpu` to `500m` to enforce the hard cap.\n3. Apply the manifest: `kubectl apply -f limitrange.yaml -n lim-58bb`.\n4. Delete the existing `renderer` pods to force the Deployment to recreate them with the new defaults applied by the `LimitRange`.\n   - Command: `kubectl delete pods -n lim-58bb -l app=renderer`.\n\n**Manifest (`limitrange.yaml`):**\n```yaml\napiVersion: v1\nkind: LimitRange\nmetadata:\n  name: default-resources\n  namespace: lim-58bb\nspec:\n  limits:\n  - default:\n      cpu: 200m\n      memory: 128Mi\n    defaultRequest:\n      cpu: 50m\n      memory: 32Mi\n    max:\n      cpu: 500m\n    type: Container\n```\n\n## Verification\n1. Verify the `LimitRange` exists:\n   `kubectl get limitrange -n lim-58bb`\n2. Verify the pods have been recreated and carry the resources:\n   `kubectl get pods -n lim-58bb -o jsonpath='{.items[*].spec.containers[*].resources}'`\n   Expected output should show `requests` (cpu: 50m, memory: 32Mi) and `limits` (cpu: 200m, memory: 128Mi) for the `main` container.\n3. Confirm the Deployment spec remains unchanged (no resources defined in the template):\n   `kubectl get deploy renderer -n lim-58bb -o jsonpath='{.spec.template.spec.containers[0].resources}'`\n   Expected output: `{}`.\n\n## Constraints and risks\n- **Do not modify the Deployment**: The task explicitly forbids adding resources to the Deployment spec. The solution must rely solely on the namespace-level `LimitRange`.\n- **Pod disruption**: Deleting pods to apply defaults will cause a brief restart of the `renderer` service. Since the image is `busybox` running `sleep`, this is low risk, but it is a necessary step because `LimitRange` defaults only apply to *newly created* pods, not existing ones.\n- **Hard limit enforcement**: The `max` field in the `LimitRange` ensures no container can be scheduled with a CPU limit > `500m`, satisfying the policy constraint.",
+ "tokens_in": 5295,
+ "tokens_out": 703,
+ "latency_s": 21.683850651606917
+}

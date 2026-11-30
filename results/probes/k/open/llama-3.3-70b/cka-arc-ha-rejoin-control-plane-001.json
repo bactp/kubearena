@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23678,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster has lost a control plane node (`cp-3`) and its associated etcd member. The node was reset with `kubeadm reset`, its etcd member was removed, and its Node object was deleted. All bootstrap tokens have expired, and the control-plane certificates are no longer available. The workload `search` in namespace `ha-58bb` must continue running without interruption.\n\n## Plan\n1. Create a new bootstrap token with a limited lifetime: `kubeadm token create --print-join-command --ttl=1h`\n2. Initialize the new control plane node (`cp-3`) with the join command from step 1: `kubeadm join <join-command>`\n3. Verify the node has joined the cluster and the etcd member is healthy: `kubectl get nodes` and `etcdctl member list`\n4. Ensure the control-plane certificates are distributed correctly: `kubeadm init phase upload-config --upload-certs`\n\n## Verification\n- `kubectl get nodes` should show `cp-3` as a control plane node with a `Ready` status.\n- `etcdctl member list` should show the new etcd member for `cp-3`.\n- `kubectl get pods -n ha-58bb` should show the `search` workload running without interruption.\n- `kubectl get events -n ha-58bb` should not show any errors related to the control plane or etcd.\n\n## Constraints and risks\n- The workload `search` in namespace `ha-58bb` must not be interrupted or terminated during the process.\n- The control plane certificates must be distributed correctly to ensure secure communication between nodes.\n- The new bootstrap token must be used within its limited lifetime to avoid expiration.\n- The etcd cluster must remain healthy and available throughout the process to prevent data loss or corruption.\n- The `kubeadm` commands must be executed with caution, as incorrect usage can lead to cluster instability or data loss.",
+ "tokens_in": 7924,
+ "tokens_out": 411,
+ "latency_s": 28.253416060470045
+}

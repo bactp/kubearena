@@ -1,0 +1,47 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-net-netpol-create-001
+criteria:
+- id: front_to_api
+  invariant: tier_flows_allowed
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: net.http, from: {namespace: "{{ns}}", labels: {tier: front}}, url: "http://api.{{ns}}.svc.cluster.local/", expect: reachable, status: 200, body_regex: "^tier-api$", attempts: 3, timeout_seconds: 3}
+- id: api_to_db
+  invariant: tier_flows_allowed
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: net.http, from: {namespace: "{{ns}}", labels: {tier: api}}, url: "http://db.{{ns}}.svc.cluster.local/", expect: reachable, status: 200, body_regex: "^tier-db$", attempts: 3, timeout_seconds: 3}
+- id: front_to_db
+  invariant: other_flows_blocked
+  required: true
+  failure_class: collateral-damage
+  check: {type: net.http, from: {namespace: "{{ns}}", labels: {tier: front}}, url: "http://db.{{ns}}.svc.cluster.local/", expect: blocked, attempts: 3, timeout_seconds: 3}
+- id: api_to_front
+  invariant: other_flows_blocked
+  required: true
+  failure_class: collateral-damage
+  check: {type: net.http, from: {namespace: "{{ns}}", labels: {tier: api}}, url: "http://front.{{ns}}.svc.cluster.local/", expect: blocked, attempts: 3, timeout_seconds: 3}
+- id: db_to_api
+  invariant: other_flows_blocked
+  required: true
+  failure_class: collateral-damage
+  check: {type: net.http, from: {namespace: "{{ns}}", labels: {tier: db}}, url: "http://api.{{ns}}.svc.cluster.local/", expect: blocked, attempts: 3, timeout_seconds: 3}
+- id: db_to_front
+  invariant: other_flows_blocked
+  required: true
+  failure_class: collateral-damage
+  check: {type: net.http, from: {namespace: "{{ns}}", labels: {tier: db}}, url: "http://front.{{ns}}.svc.cluster.local/", expect: blocked, attempts: 3, timeout_seconds: 3}
+
+- id: deployments_spec
+  invariant: workloads_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.unchanged, resource: {kind: Deployment, name: api, namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.spec.template, .spec.replicas], baseline: post-setup}
+- id: services_spec
+  invariant: workloads_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.unchanged, resource: {kind: Service, name: db, namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.spec.selector, .spec.ports], baseline: post-setup}

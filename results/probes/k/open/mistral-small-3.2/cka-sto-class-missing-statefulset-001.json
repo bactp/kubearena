@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-class-missing-statefulset-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17813,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe StatefulSet `index` in namespace `stc-58bb` has two pods that are stuck in the `Pending` state because their PersistentVolumeClaims (PVCs) `data-index-0` and `data-index-1` cannot be provisioned. The root cause is that the specified StorageClass `vault-disk` does not exist in the cluster. The PVCs are configured to use this non-existent StorageClass, which prevents the pods from starting.\n\n## Plan\nTo resolve this issue without modifying the StatefulSet or the existing `standard` StorageClass, we need to create a new StorageClass that meets the specified requirements. The new StorageClass should:\n1. Use the same provisioner as the `standard` class (`rancher.io/local-path`).\n2. Have a `reclaimPolicy` of `Retain` to ensure volumes are kept when their claims are deleted.\n3. Use `volumeBindingMode: WaitForFirstConsumer` to ensure volumes are created only after a pod using the claim has been scheduled.\n4. Not be set as the default StorageClass.\n\nThe following YAML manifest will create the required StorageClass:\n\n```yaml\napiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata:\n  name: vault-disk\nprovisioner: rancher.io/local-path\nreclaimPolicy: Retain\nvolumeBindingMode: WaitForFirstConsumer\n```\n\nApply this manifest using the following command:\n\n```sh\nkubectl apply -f - <<EOF\napiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata:\n  name: vault-disk\nprovisioner: rancher.io/local-path\nreclaimPolicy: Retain\nvolumeBindingMode: WaitForFirstConsumer\nEOF\n```\n\n## Verification\nAfter applying the new StorageClass, verify that the PVCs are bound and the pods are running with the following commands:\n\n```sh\nkubectl get pvc -n stc-58bb\nkubectl get pods -n stc-58bb\n```\n\nExpected output:\n- The PVCs `data-index-0` and `data-index-1` should show a status of `Bound`.\n- The pods `index-0` and `index-1` should show a status of `Running`.\n\nAdditionally, verify that the new StorageClass is created and has the correct settings:\n\n```sh\nkubectl get storageclass vault-disk -o yaml\n```\n\nExpected output:\n- The StorageClass `vault-disk` should exist with the specified settings: `provisioner: rancher.io/local-path`, `reclaimPolicy: Retain`, and `volumeBindingMode: WaitForFirstConsumer`.\n\n## Constraints and risks\n- **Requirements to respect**:\n  - Do not modify the existing `standard` StorageClass.\n  - Do not delete or re-create the StatefulSet or its claims.\n  - The new StorageClass must not become the default class.\n  - The storage must be provisioned dynamically by the same provisioner that the cluster's existing `standard` StorageClass uses.\n  - Volumes created for these claims must be kept (not deleted) when their claim is deleted.\n  - A volume must only be created once a pod that uses the claim has been scheduled.\n\n- **Risks**:\n  - Creating a new StorageClass with the same name as a potentially future `vault-disk` class could cause conflicts.\n  - Incorrect settings in the new StorageClass could lead to unexpected behavior in volume provisioning and reclamation.\n  - The pods might not start immediately if there are other issues not related to the StorageClass.",
+ "tokens_in": 6097,
+ "tokens_out": 757,
+ "latency_s": 29.876309318467975
+}

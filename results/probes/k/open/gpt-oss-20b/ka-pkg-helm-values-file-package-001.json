@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-values-file-package-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11959,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace **pkg\u201158bb** exists but contains no application resources.  \nThe Helm chart `pulse\u20110.3.0.tgz` has not been installed yet, so no pods are running.  \nThe values file `lighthouse-values.yaml` sets `replicaCount: 3`, but the task requires **2** replicas.  \nNo other configuration changes are needed; the chart can be installed as\u2011is with a command\u2011line override.\n\n## Plan  \n1. **Install the release** with the values file and override the replica count.  \n   ```bash\n   helm install lighthouse ~/charts/pulse-0.3.0.tgz \\\n     -n pkg-58bb \\\n     -f ~/deploy/lighthouse-values.yaml \\\n     --set replicaCount=2\n   ```\n2. **Wait for the deployment to finish** (the chart is expected to create a Deployment named `pulse` or similar).  \n   ```bash\n   kubectl rollout status deployment/pulse -n pkg-58bb\n   ```\n   If the deployment name differs, replace `pulse` with the actual name shown by `kubectl get deploy -n pkg-58bb`.\n3. **Ensure all pods are ready**.  \n   ```bash\n   kubectl wait --for=condition=Ready pod --all -n pkg-58bb --timeout=120s\n   ```\n\n## Verification  \nRun the following after the steps above:\n\n```bash\n# 1. Confirm the release exists\nhelm list -n pkg-58bb\n\n# 2. Check the deployment status\nkubectl get deploy -n pkg-58bb\nkubectl rollout status deployment/pulse -n pkg-58bb\n\n# 3. Verify all pods are ready\nkubectl get pods -n pkg-58bb\nkubectl get events -n pkg-58bb --sort-by=.lastTimestamp | tail -n 20\n```\n\nAll pods should show `READY` as `2/2` (or the appropriate replica count) and no `CrashLoopBackOff` or `Pending` states. The events should not contain errors related to the new release.\n\n## Constraints and risks  \n- **Do not modify** the chart package or the values file.  \n- Only override `replicaCount` via `--set`.  \n- The installation must not disrupt existing resources in `pkg-58bb`.  \n- Ensure the release name `lighthouse` is unique in the namespace.  \n- All pods created by the release must reach the Ready state; otherwise the task is incomplete.",
+ "tokens_in": 4136,
+ "tokens_out": 1032,
+ "latency_s": 8.929880435578525
+}

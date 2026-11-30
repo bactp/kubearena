@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-class-missing-statefulset-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17813,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe pods `index-0` and `index-1` are in `Pending` state because their associated PersistentVolumeClaims (`data-index-0` and `data-index-1`) cannot be provisioned. The root cause is that the PVCs request a `StorageClass` named `vault-disk`, which does not exist in the cluster.\n\n## Plan\nCreate a new `StorageClass` named `vault-disk` that meets the specified requirements:\n1. **Provisioner**: Use `rancher.io/local-path` (same as the `standard` class).\n2. **Reclaim Policy**: Set to `Retain` (volumes kept when claim is deleted).\n3. **Volume Binding Mode**: Set to `WaitForFirstConsumer` (volume created only after pod scheduling).\n4. **Default**: Ensure it is not the default class (do not add the `is-default-class` annotation).\n\n**Manifest:**\n```yaml\napiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata:\n  name: vault-disk\nprovisioner: rancher.io/local-path\nreclaimPolicy: Retain\nvolumeBindingMode: WaitForFirstConsumer\n```\n\n**Command:**\n`kubectl apply -f storageclass-vault-disk.yaml`\n\n## Verification\n1. Check that the `StorageClass` exists:\n   `kubectl get sc vault-disk`\n2. Verify the pods have transitioned from `Pending` to `Running`:\n   `kubectl get pods -n stc-58bb`\n3. Verify the PVCs are now `Bound`:\n   `kubectl get pvc -n stc-58bb`\n4. Confirm `standard` remains the only default class:\n   `kubectl get sc` (Check that only `standard` has `(default)` next to its name).\n\n## Constraints and risks\n- **No modification to StatefulSet**: The fix is applied at the infrastructure level (StorageClass), leaving the STS and PVCs untouched.\n- **No modification to `standard` class**: The existing default class remains unchanged.\n- **Dynamic Provisioning**: The `rancher.io/local-path` provisioner is used to ensure compatibility.\n- **Data Persistence**: `reclaimPolicy: Retain` ensures volumes are not deleted upon PVC deletion.\n- **Scheduling**: `volumeBindingMode: WaitForFirstConsumer` ensures the volume is created on the node where the pod is scheduled.",
+ "tokens_in": 6087,
+ "tokens_out": 531,
+ "latency_s": 30.317011704668403
+}

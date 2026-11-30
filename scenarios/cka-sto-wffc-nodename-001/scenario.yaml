@@ -1,0 +1,152 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-sto-wffc-nodename-001
+revision: 1
+title: 'A claim waits for its first consumer although a pod uses it: dynamic provisioning and a pod placed by nodeName'
+status: validated
+family_id: PF-STO-001
+difficulty:
+  level: 2
+  rationale: The claim's event says it waits for a first consumer while a pod that uses it exists; the link between WaitForFirstConsumer binding and the scheduler (which nodeName bypasses) has to be understood, and annotating the claim by hand is a tempting hack.
+tags:
+- storageclass
+- dynamic-provisioning
+- volume-binding-mode
+- pvc
+- nodename
+profiles:
+  cka:
+    enabled: true
+    domain: storage
+    primary_competency: CKA-STO-01
+    mapping_rationale: Dynamic provisioning with a StorageClass whose volumeBindingMode is WaitForFirstConsumer.
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: wfc-
+    app:
+      type: choice
+      choices:
+      - notes
+      - uploads
+      - reports
+      - snapshots
+    size:
+      type: choice
+      choices:
+      - 512Mi
+      - 1Gi
+      - 2Gi
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: PVC {{app}}-data ({{size}}, RWO, class standard = local-path, WaitForFirstConsumer) is Pending. Deployment {{app}} (1 replica) mounts it and pins its pod with spec.nodeName cp-1, so the scheduler never sees the pod and never selects a node for the claim; the pod waits for its volume. Service {{app}} has no endpoints.
+  faults:
+  - id: nodename_bypasses_scheduler
+    category: scheduling-constraint
+    layer: storage
+    description: spec.nodeName skips the scheduler, which is what triggers binding and provisioning for a WaitForFirstConsumer class
+constraints:
+- id: provisioned_by_class
+  description: The volume is provisioned by StorageClass standard; no PersistentVolume is created by hand and the claim is not annotated by hand.
+  enforced_by: invariant
+  invariant: claim_provisioned
+- id: stays_on_cp1
+  description: The pod stays pinned to node cp-1.
+  enforced_by: invariant
+  invariant: pinned_via_scheduler
+- id: keep_rest
+  description: The container, its volume and the Service stay as they are.
+  enforced_by: invariant
+  invariant: workload_otherwise_intact
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: claim_provisioned
+  kind: goal
+  required: true
+  description: PVC {{app}}-data is Bound (provisioned by StorageClass standard)
+- id: pinned_via_scheduler
+  kind: goal
+  required: true
+  description: the pod template has no nodeName and still pins the pod to cp-1 (node selector or node affinity)
+- id: app_serves
+  kind: goal
+  required: true
+  description: Deployment {{app}} is rolled out and the Service returns the page stored on the volume
+- id: claim_spec_kept
+  kind: guard
+  required: true
+  description: PVC {{app}}-data keeps class standard and its size {{size}}
+- id: workload_otherwise_intact
+  kind: guard
+  required: true
+  description: the container spec, the volume list and the Service are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - claim_provisioned
+    - pinned_via_scheduler
+    - app_serves
+    must_pass:
+    - claim_spec_kept
+    - workload_otherwise_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-annotate-claim.sh
+  - reference/wrong-drop-pin.sh
+  - reference/wrong-emptydir.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

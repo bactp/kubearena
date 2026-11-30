@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-sec-pss-restricted-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22079,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `ingest` Deployment creates pods that violate the namespace\u2019s **PodSecurity\u202frestricted** profile.  \nThe pod template lacks a `securityContext` that satisfies the following restrictions:\n\n* `allowPrivilegeEscalation: false`  \n* `capabilities.drop: [\"ALL\"]`  \n* `runAsNonRoot: true` (and a non\u2011root UID)  \n* `seccompProfile.type: RuntimeDefault`  \n\nAdditionally, the Service exposes port\u202f80 but the container listens on port\u202f8507, so the Service cannot reach the pod.  \n\n## Plan  \n1. **Add a compliant securityContext to the container**  \n   ```bash\n   kubectl -n psa-58bb patch deployment ingest --type=json \\\n     -p='[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/securityContext\",\"value\":{\"allowPrivilegeEscalation\":false,\"capabilities\":{\"drop\":[\"ALL\"]},\"runAsNonRoot\":true,\"runAsUser\":1000,\"seccompProfile\":{\"type\":\"RuntimeDefault\"}}}]'\n   ```\n\n2. **Expose the container port** (needed for the Service to target it)  \n   ```bash\n   kubectl -n psa-58bb patch deployment ingest --type=json \\\n     -p='[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/ports\",\"value\":[{\"containerPort\":8507}]}]'\n   ```\n\n3. **Adjust the Service to forward to the correct target port**  \n   ```bash\n   kubectl -n psa-58bb patch service ingest --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/ports/0/targetPort\",\"value\":8507}]'\n   ```\n\n4. **Wait for the ReplicaSet to create the pods**  \n   ```bash\n   kubectl -n psa-58bb rollout status deployment/ingest\n   ```\n\n5. **Verify the pods are running and ready**  \n   ```bash\n   kubectl -n psa-58bb get pods -l app=ingest -o wide\n   ```\n\n6. **Confirm the Service is reachable**  \n   ```bash\n   # Get the ClusterIP\n   svc_ip=$(kubectl -n psa-58bb get svc ingest -o jsonpath='{.spec.clusterIP}')\n   # Test from within the cluster (e.g., via a temporary busybox pod)\n   kubectl run -i --tty --rm --restart=Never --image=busybox --namespace=psa-58bb test-pod -- sh -c \"wget -qO- http://$svc_ip\"\n   ```\n\n## Verification  \n* `kubectl -n psa-58bb get pods -l app=ingest` shows **2** pods with `STATUS READY` `1/1`.  \n* `kubectl -n psa-58bb describe pod <pod>` shows no PodSecurity violations.  \n* The temporary test pod\u2019s `wget` command returns the content of `/tmp/w/index.html` (`restricted-ok`).  \n* `kubectl -n psa-58bb get svc ingest` shows `PORT(S)` `80/TCP` with `targetPort: 8507`.  \n\n## Constraints and risks  \n* **Namespace labels must remain unchanged** \u2013 we only patch the Deployment and Service.  \n* Adding `runAsUser: 1000` assumes the busybox image can run as that UID; if it fails, adjust to a UID that exists in the image.  \n* The patch operations use JSON patch; if the paths already exist, the `add` operation will error \u2013 in that case use `replace`.  \n* No other resources (RBAC, NetworkPolicy, etc.) are modified, so cluster security posture is preserved.",
+ "tokens_in": 5970,
+ "tokens_out": 2223,
+ "latency_s": 18.32774944230914
+}

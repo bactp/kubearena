@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-sec-capability-least-privilege-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17958,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `intranet` pods are crashing with the error `httpd: bind: Permission denied`. The application is attempting to bind to port 80, which is a privileged port (below 1024). \n\nIn Linux, binding to privileged ports requires the `CAP_NET_BIND_SERVICE` capability. The current security configuration drops all capabilities (`capabilities: {drop: [\"ALL\"]}`) and sets the sysctl `net.ipv4.ip_unprivileged_port_start` to `1024`, which explicitly prevents non-privileged users/processes from binding to port 80.\n\n## Plan\nI will patch the `intranet` Deployment to add the `NET_BIND_SERVICE` capability while keeping all other capabilities dropped.\n\n1. Apply a patch to the Deployment `intranet` in namespace `caps-58bb` to add `NET_BIND_SERVICE` to the `capabilities.add` list of the `web` container.\n\n```bash\nkubectl patch deployment intranet -n caps-58bb --type='json' -p='[\n  {\"op\": \"add\", \"path\": \"/spec/template/spec/containers/0/securityContext/capabilities/add\", \"value\": [\"NET_BIND_SERVICE\"]}\n]'\n```\n\n## Verification\n1. Check the pod status to ensure they are `Running` and `Ready`:\n   `kubectl get pods -n caps-58bb`\n   *Expected: Pods should be in Running state with 1/1 READY.*\n\n2. Verify the service is answering on port 80:\n   `kubectl exec -n caps-58bb deployment/intranet -- wget -qO- http://localhost:80/healthz`\n   *Expected: Output should be \"ok\".*\n\n3. Verify the security context remains hardened:\n   `kubectl get deployment intranet -n caps-58bb -o yaml`\n   *Expected: `allowPrivilegeEscalation: false`, `capabilities: {drop: [\"ALL\"], add: [\"NET_BIND_SERVICE\"]}`.*\n\n## Constraints and risks\n- **Least Privilege**: Only `NET_BIND_SERVICE` is added; all other capabilities remain dropped.\n- **No Configuration Changes**: The container image, command, ports, and Service remain unchanged.\n- **Security**: `allowPrivilegeEscalation` remains `false` and the container is not privileged.\n- **Risk**: Patching the deployment triggers a rolling update, causing a brief period of pod replacement, but since the current pods are crashing, this is the required path to recovery.",
+ "tokens_in": 6659,
+ "tokens_out": 561,
+ "latency_s": 32.5336675113067
+}

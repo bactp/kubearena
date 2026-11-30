@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-service-endpoint-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19118,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `basket` Service is not routing traffic to the `basket` pods because of a selector mismatch.\n- The Service `basket` has the selector `tier: frontend`.\n- The pods created by the `basket` Deployment have the labels `app: basket` and `tier: web`.\n\nBecause the Service selector does not match any pod labels, the Service has no endpoints, making the application unreachable.\n\n## Plan\nUpdate the Service selector to match the labels on the pods. I will change `tier: frontend` to `tier: web`.\n\n```bash\nkubectl patch svc basket -n shop-58bb -p '{\"spec\":{\"selector\":{\"tier\":\"web\"}}}'\n```\n\n## Verification\n1. Check that the Service now has active endpoints:\n   ```bash\n   kubectl get endpoints basket -n shop-58bb\n   ```\n   *Expected result: The endpoints list should contain the IPs of the 3 basket pods.*\n\n2. Test connectivity from a temporary pod inside the cluster:\n   ```bash\n   kubectl run curl-test --image=curlimages/curl -n shop-58bb --rm -it -- restart=Never -- curl -v http://basket.shop-58bb.svc.cluster.local/healthz\n   ```\n   *Expected result: HTTP 200 OK response.*\n\n## Constraints and risks\n- **Constraints**: The Deployment pod template remains unchanged. The Service name and ClusterIP are preserved.\n- **Risks**: Patching the selector is a safe operation; however, if other pods in the namespace also had the label `tier: web` but were not part of the basket application, they would incorrectly receive traffic. Based on the captured state, only the basket pods have this label.",
+ "tokens_in": 7047,
+ "tokens_out": 377,
+ "latency_s": 23.320472240447998
+}

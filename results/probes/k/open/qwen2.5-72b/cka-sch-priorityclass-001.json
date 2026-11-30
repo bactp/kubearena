@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-priorityclass-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15621,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `reconciler` Deployment in the `prio-58bb` namespace does not currently use a PriorityClass, which means it is scheduled with the default priority. This can lead to the Deployment being preempted by other workloads if the cluster is under resource pressure. To ensure that the `reconciler` Deployment is favored by the scheduler, we need to create a PriorityClass with a high value and update the Deployment to use this PriorityClass.\n\n## Plan\n1. **Create the PriorityClass**:\n   - Create a YAML manifest for the PriorityClass named `tier-one` with a value of `500000`.\n   - Apply the PriorityClass to the cluster.\n\n2. **Update the Deployment to Use the PriorityClass**:\n   - Modify the `reconciler` Deployment YAML to include the `priorityClassName: tier-one` field in the pod specification.\n   - Apply the updated Deployment to the cluster.\n\n### Commands and Manifests\n#### Step 1: Create the PriorityClass\n```yaml\napiVersion: scheduling.k8s.io/v1\nkind: PriorityClass\nmetadata:\n  name: tier-one\nvalue: 500000\nglobalDefault: false\ndescription: \"This priority class is used for business critical workloads.\"\n```\nApply the PriorityClass:\n```sh\nkubectl apply -f tier-one-priorityclass.yaml\n```\n\n#### Step 2: Update the Deployment\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: reconciler\n  namespace: prio-58bb\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: reconciler\n  template:\n    metadata:\n      labels:\n        app: reconciler\n    spec:\n      priorityClassName: tier-one\n      containers:\n      - command:\n        - sh\n        - -c\n        - mkdir -p /tmp/w && echo ok > /tmp/w/index.html && exec httpd -f -p 8346 -h /tmp/w\n        image: busybox:1.36.1\n        imagePullPolicy: IfNotPresent\n        name: web\n        readinessProbe:\n          failureThreshold: 3\n          periodSeconds: 2\n          successThreshold: 1\n          tcpSocket:\n            port: 8346\n          timeoutSeconds: 1\n        resources: {}\n        terminationMessagePath: /dev/termination-log\n        terminationMessagePolicy: File\n      dnsPolicy: ClusterFirst\n      restartPolicy: Always\n      schedulerName: default-scheduler\n      securityContext: {}\n      terminationGracePeriodSeconds: 30\n```\nApply the updated Deployment:\n```sh\nkubectl apply -f reconciler-deployment.yaml\n```\n\n## Verification\n1. **Check the PriorityClass**:\n   - Verify that the `tier-one` PriorityClass has been created.\n   ```sh\n   kubectl get priorityclass tier-one\n   ```\n   Expected output:\n   ```yaml\n   NAME: tier-one\n   VALUE: 500000\n   GLOBALDEFAULT: false\n   DESCRIPTION: This priority class is used for business critical workloads.\n   ```\n\n2. **Check the Deployment**:\n   - Verify that the `reconciler` Deployment is using the `tier-one` PriorityClass.\n   ```sh\n   kubectl get deployment reconciler -n prio-58bb -o yaml\n   ```\n   Expected output:\n   ```yaml\n   ...\n   spec:\n     template:\n       spec:\n         priorityClassName: tier-one\n   ...\n   ```\n\n3. **Check the Pods**:\n   - Verify that the pods created by the `reconciler` Deployment are using the `tier-one` PriorityClass.\n   ```sh\n   kubectl get pods -n prio-58bb -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.spec.priorityClassName}{\"\\n\"}{end}'\n   ```\n   Expected output:\n   ```\n   reconciler-6776847748-jg8lw   tier-one\n   reconciler-6776847748-ldgth   tier-one\n   ```\n\n## Constraints and risks\n- **Constraints**:\n  - The `tier-one` PriorityClass must have a value of `500000`.\n  - The `tier-one` PriorityClass must not become the default priority for other pods in the cluster (`globalDefault: false`).\n  - The `reconciler` Deployment must be updated to use the `tier-one` PriorityClass without disrupting its operation.\n\n- **Risks**:\n  - Applying the PriorityClass and updating the Deployment could cause a brief disruption if the Deployment is rolled out.\n  - Ensure that the PriorityClass value is appropriate and does not conflict with existing PriorityClasses in the cluster.\n  - Verify that the updated Deployment does not introduce any unintended side effects, such as incorrect pod configurations or resource limits.",
+ "tokens_in": 5596,
+ "tokens_out": 1052,
+ "latency_s": 70.76804996999999
+}

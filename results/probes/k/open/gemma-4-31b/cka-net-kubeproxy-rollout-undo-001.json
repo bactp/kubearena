@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-kubeproxy-rollout-undo-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19628,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `orders-api` Service is not responding because `kube-proxy` is not running on the node. `kube-proxy` is responsible for managing the network rules (iptables/IPVS) that route traffic from a Service's ClusterIP to the backend Pods.\n\nThe `kube-proxy` pod in the `kube-system` namespace is in `ErrImagePull` status. The DaemonSet is configured to use a broken image: `registry.k8s.io/kube-proxy:v1.35.99-broken`. Because the proxy is missing, the ClusterIP `10.103.216.217` is not being routed to the pod endpoint `192.168.193.134:8507`, causing requests to hang and time out.\n\n## Plan\nI will roll back the `kube-proxy` DaemonSet to the previous working revision (Revision 1) to restore the correct image.\n\n1. Roll back the `kube-proxy` DaemonSet:\n   ```bash\n   kubectl rollout undo daemonset/kube-proxy -n kube-system\n   ```\n\n## Verification\n1. Check the status of the `kube-proxy` pod to ensure it is `Running`:\n   ```bash\n   kubectl -n kube-system get pods -l k8s-app=kube-proxy\n   ```\n   *Expected result: Pod status is `Running` and `READY` is `1/1`.*\n\n2. Verify the image has been corrected:\n   ```bash\n   kubectl -n kube-system get ds kube-proxy -o jsonpath='{.spec.template.spec.containers[0].image}'\n   ```\n   *Expected result: An image tag that does not contain `-broken`.*\n\n3. Test connectivity to the service from a probe pod:\n   ```bash\n   kubectl exec -n ka-probe probe -- wget -qO- http://orders-api.kp-58bb.svc.cluster.local/\n   ```\n   *Expected result: Output `kp-ok`.*\n\n## Constraints and risks\n- **Constraint**: Do not delete the component or its configuration objects. Using `rollout undo` modifies the existing DaemonSet rather than deleting it.\n- **Risk**: Rolling back to an unknown previous version could theoretically introduce a version mismatch, but since the current version is explicitly labeled as \"broken\" and the cluster was previously functional, this is the safest path to restoration.",
+ "tokens_in": 6857,
+ "tokens_out": 543,
+ "latency_s": 31.36877398006618
+}

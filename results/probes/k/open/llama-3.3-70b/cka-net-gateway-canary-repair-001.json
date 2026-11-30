@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-gateway-canary-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23273,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Gateway `shared` in namespace `gateway-infra` is not admitting the HTTPRoute `profile` from namespace `team-5687` because the Gateway's listener is configured to only allow routes from the same namespace (`allowedRoutes.namespaces.from: Same`). The `profile` team's namespace does not have the required label `gateway-access=shared` to allow routes to be admitted by the Gateway.\n\n## Plan\n1. Add the label `gateway-access=shared` to the `team-5687` namespace.\n2. Update the Gateway `shared` to allow routes from namespaces with the label `gateway-access=shared`.\n\n## Verification\n1. Run `kubectl get namespace team-5687 -o yaml` to verify the label `gateway-access=shared` is added.\n2. Run `kubectl get gateway shared -n gateway-infra -o yaml` to verify the updated `allowedRoutes` configuration.\n3. Run `curl -H 'Host: profile.svc.corp.test' http://cp-1:30080/` to verify the canary release is working as expected.\n\n## Constraints and risks\nThe task requires respecting the following constraints:\n- The Gateway must admit routes only from namespaces that carry the label `gateway-access=shared`.\n- The listener's name, port, protocol, and hostname must not be changed.\n- The HTTPRoute, Services, and Deployments must not be modified.\nRisks:\n- Modifying the Gateway's configuration may affect other routes or services relying on it.\n- Adding the label to the `team-5687` namespace may have unintended consequences if not properly tested.",
+ "tokens_in": 7062,
+ "tokens_out": 334,
+ "latency_s": 23.898643758147955
+}

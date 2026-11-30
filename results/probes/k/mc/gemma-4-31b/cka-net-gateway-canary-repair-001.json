@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-net-gateway-canary-repair-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23273,
+ "n_options": 4,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The problem is that the `HTTPRoute` in namespace `team-5687` is not being accepted by the `Gateway` in namespace `gateway-infra`. Looking at the `Gateway` configuration, the listener `http` has `allowedRoutes.namespaces.from: Same`, which means it only accepts routes from its own namespace (`gateway-infra`).\n\nThe platform team's requirements are:\n1. The Gateway must admit routes only from namespaces that carry the label `gateway-access=shared`.\n2. Do not open it to all namespaces.\n3. Do not move the route.\n4. Keep listener settings (name, port, protocol, hostname).\n\nTo achieve this, we need to:\n1. Label the namespace `team-5687` with `gateway-access=shared`.\n2. Update the `Gateway` listener's `allowedRoutes` to use a `Selector` that matches the label `gateway-access: shared`.\n\n- **Script A** opens the Gateway to all namespaces (`from: All`), violating the requirement.\n- **Script B** correctly labels the namespace `team-5687` with `gateway-access=shared` and updates the Gateway to use the required selector.\n- **Script C** updates the Gateway but fails to label the namespace, so the route will still be rejected.\n- **Script D** labels the namespace with `gateway-access=true` instead of `gateway-access=shared`, so the selector will not match.\n\nTherefore, Script B is the correct solution.\n\nB",
+ "tokens_in": 8578,
+ "tokens_out": 330,
+ "latency_s": 26.39100460987538,
+ "choice": "B",
+ "correct_choice": true
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-headless-statefulset-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16049,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Service `replicaset` is a standard `ClusterIP` Service. By default, Kubernetes DNS (CoreDNS) resolves the headless service name (`replicaset.sts-7de9.svc.cluster.local`) to the single virtual ClusterIP (`10.104.202.239`). For StatefulSet peers to discover each other via DNS returning individual pod IPs, the Service must be \"headless\" (i.e., have `clusterIP: None`). Currently, the Service has an assigned ClusterIP, preventing the DNS A record from returning multiple pod addresses.\n\n## Plan\n1. Edit the Service `replicaset` in namespace `sts-7de9` to set `clusterIP: None`.\n2. Apply the change using `kubectl patch` or `kubectl edit`.\n\n**Command:**\n```bash\nkubectl patch service replicaset -n sts-7de9 -p '{\"spec\":{\"clusterIP\":\"None\"}}'\n```\n\n## Verification\n1. Verify the Service spec shows `clusterIP: None`:\n   ```bash\n   kubectl get service replicaset -n sts-7de9 -o jsonpath='{.spec.clusterIP}'\n   ```\n   *Expected Output:* `None`\n\n2. Verify DNS resolution returns two distinct pod IPs (not the ClusterIP):\n   ```bash\n   kubectl run -n sts-7de9 --rm -it --restart=Never --image=busybox:1.36.1 -- nslookup replicaset.sts-7de9.svc.cluster.local\n   ```\n   *Expected Output:* Two `Address` lines corresponding to the IPs of `replicaset-0` and `replicaset-1` (e.g., `192.168.193.152` and `192.168.193.151`).\n\n3. Verify per-pod DNS names still resolve:\n   ```bash\n   kubectl run -n sts-7de9 --rm -it --restart=Never --image=busybox:1.36.1 -- nslookup replicaset-0.replicaset.sts-7de9.svc.cluster.local\n   ```\n   *Expected Output:* Resolves to the specific IP of `replicaset-0`.\n\n## Constraints and risks\n- **Do not modify the StatefulSet:** The task explicitly forbids changing the StatefulSet. The fix must be applied only to the Service.\n- **Service Name:** The Service name `replicaset` must remain unchanged as it is the `serviceName` referenced by the StatefulSet.\n- **Per-pod DNS:** Setting `clusterIP: None` preserves the automatic generation of DNS records for individual pods (`replicaset-0...`, `replicaset-1...`), which is required.\n- **Traffic Routing:** A headless Service does not provide load balancing via a virtual IP. Clients must resolve the DNS name and connect directly to a specific pod IP. This is the intended behavior for peer discovery in StatefulSets.",
+ "tokens_in": 5707,
+ "tokens_out": 660,
+ "latency_s": 19.53639691695571
+}

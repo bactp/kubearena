@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-ippool-encap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20373,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nCross\u2011node pod traffic is broken. Pods on the same node (worker \u2192 shipping) work, but a pod on `cp\u20111` cannot reach the pod on `w\u20111`.  \n\n* Calico is the CNI. The IPPool `default-ipv4-ippool` is configured with  \n\n```yaml\nipipMode: Never\nvxlanMode: Never\n```\n\n* The underlying VM network *only* delivers packets addressed to a node\u2019s own IP and drops IP\u2011in\u2011IP (protocol\u202f4). Therefore plain L3 routing of the pod CIDR (192.168.0.0/16) between nodes is impossible. Calico must therefore encapsulate inter\u2011node traffic.  \n\n* Because both IPIP and VXLAN are disabled, Calico does not create any tunnel, BGP never establishes (see the readiness\u2011probe warnings \u201cBGP not established \u2026\u201d), and packets destined for a remote pod are sent directly on the underlying network where they are dropped.  \n\n**Root cause:** the IPPool disables all tunnel modes, leaving no mechanism for inter\u2011node pod communication on a network that cannot route pod CIDRs.\n\n---\n\n**## Plan**  \n\n1. **Enable VXLAN encapsulation** (the only tunnel the underlying network will allow).  \n   ```bash\n   kubectl patch ippool default-ipv4-ippool \\\n     -p '{\"spec\":{\"vxlanMode\":\"Always\"}}' \\\n     --type=merge\n   ```\n   * `vxlanMode: Always` forces Calico to encapsulate all inter\u2011node pod traffic in VXLAN (UDP).  \n   * `ipipMode` stays `Never` (IP\u2011in\u2011IP is still dropped, but we no longer need it).  \n   * No change to CIDR, NAT, or allowedUses, satisfying the \u201cdo not add/delete pools\u201d rule.\n\n2. **Force Calico nodes to reload the new configuration** (the patch triggers a rolling restart of the `calico-node` DaemonSet pods automatically). No manual edit of the DaemonSet is required.\n\n3 (optional). **Verify that the `calico-node` pods become Ready** after the reload. If they stay unready, inspect their logs, but in a normal setup they will report BGP established and Felix ready.\n\n---\n\n**## Verification**  \n\n1. **Check Calico node status** (after a few seconds):\n   ```bash\n   kubectl -n kube-system get pods -l k8s-app=calico-node -o wide\n   kubectl -n kube-system logs -l k8s-app=calico-node -c calico-node --tail=20\n   ```\n   * Expect `Ready` condition true and no \u201cBGP not established\u201d warnings.\n\n2. **Test cross\u2011node connectivity** from the `checkout` pod (on `cp\u20111`):\n   ```bash\n   POD_IP=$(kubectl -n shop-58bb get pod checkout-7748fdcd89-ct8bb -o jsonpath='{.status.podIP}')\n   SHIPPING_IP=$(kubectl -n shop-58bb get pod shipping-78cd679fdc-4lb7c -o jsonpath='{.status.podIP}')\n   kubectl -n shop-58bb exec checkout-7748fdcd89-ct8bb -- ping -c3 $SHIPPING_IP\n   kubectl -n shop-58bb exec checkout-7748fdcd89-ct8bb -- wget -qO- http://$SHIPPING_IP:8346\n   ```\n   * Both commands should succeed (ping replies, HTTP returns the `shipping-ok` page).\n\n3. **Confirm Service routing**:\n   ```bash\n   kubectl -n shop-58bb exec checkout-7748fdcd89-ct8bb -- wget -qO- http://10.96.226.80\n   ```\n   * Should return the same page, proving that the ClusterIP service now reaches the remote pod.\n\nIf all the above succeed, inter\u2011node pod communication is restored.\n\n---\n\n**## Constraints and Risks**  \n\n* **Do not create or delete IPPools** \u2013 we only patch the existing one.  \n* **Do not modify the Calico DaemonSet** \u2013 the patch triggers the DaemonSet to roll the pods automatically.  \n* **Do not change the pod CIDR (192.168.0.0/16) or NAT settings** \u2013 the patch leaves them untouched.  \n* **Do not alter Deployments or Services** \u2013 they remain as\u2011is.  \n\nRisk is minimal: enabling VXLAN is the recommended way to run Calico on networks that cannot route pod CIDRs. Existing pods will keep their IPs; only the encapsulation method changes, which is transparent to workloads.",
+ "tokens_in": 6177,
+ "tokens_out": 2230,
+ "latency_s": 24.88607722427696
+}

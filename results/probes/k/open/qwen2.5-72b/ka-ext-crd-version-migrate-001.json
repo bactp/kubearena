@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-ext-crd-version-migrate-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13842,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the `tickets.nimbus.kubearena.example` CustomResourceDefinition (CRD) shows that `v1alpha1` is set as the storage version and is served, while `v1` is served but not the storage version. This means that any new or existing `Ticket` resources are stored in the `v1alpha1` format, which is being retired. To retire `v1alpha1` and ensure that `v1` becomes the storage version, we need to update the CRD to set `v1` as the storage version and mark `v1alpha1` as not served. However, this change must be done carefully to avoid losing the existing `Ticket` resources in the `ops-58bb` namespace.\n\n## Plan\n1. **Patch the CRD to set `v1` as the storage version and mark `v1alpha1` as not served:**\n   ```yaml\n   kubectl patch crd tickets.nimbus.kubearena.example --type=merge -p='\n   {\n     \"spec\": {\n       \"versions\": [\n         {\n           \"name\": \"v1alpha1\",\n           \"served\": false,\n           \"storage\": false\n         },\n         {\n           \"name\": \"v1\",\n           \"served\": true,\n           \"storage\": true\n         }\n       ]\n     }\n   }'\n   ```\n\n2. **Verify that the CRD has been updated correctly:**\n   ```sh\n   kubectl get crd tickets.nimbus.kubearena.example -o yaml\n   ```\n\n3. **Ensure that the existing `Ticket` resources in the `ops-58bb` namespace are still present:**\n   ```sh\n   kubectl get tickets -n ops-58bb\n   ```\n\n## Verification\n1. **Check the CRD to confirm the changes:**\n   ```sh\n   kubectl get crd tickets.nimbus.kubearena.example -o yaml\n   ```\n   The output should show:\n   ```yaml\n   spec:\n     versions:\n     - name: v1alpha1\n       served: false\n       storage: false\n     - name: v1\n       served: true\n       storage: true\n   ```\n\n2. **List the existing `Ticket` resources in the `ops-58bb` namespace:**\n   ```sh\n   kubectl get tickets -n ops-58bb\n   ```\n   The output should show the five existing `Ticket` resources:\n   ```sh\n   NAME      AGE\n   ticket-1   <some-age>\n   ticket-2   <some-age>\n   ticket-3   <some-age>\n   ticket-4   <some-age>\n   ticket-5   <some-age>\n   ```\n\n## Constraints and risks\n- **Do not delete and re-create the CRD:** This constraint ensures that the existing `Ticket` resources are not lost during the update process.\n- **Ensure `v1` is the storage version and remains served:** This is necessary to maintain the integrity and availability of the `Ticket` resources.\n- **Mark `v1alpha1` as not served and not the storage version:** This will retire the `v1alpha1` version without affecting the existing resources.\n- **Preserve existing `Ticket` resources in the `ops-58bb` namespace:** The update must not result in the deletion or corruption of the existing `Ticket` resources.\n- **Risk of downtime or resource loss:** If the CRD update is not performed correctly, it could lead to downtime or loss of the existing `Ticket` resources. Therefore, the update must be done with caution and verified thoroughly.",
+ "tokens_in": 5030,
+ "tokens_out": 768,
+ "latency_s": 53.06557243499992
+}

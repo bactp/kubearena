@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-ext-cr-validation-fix-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12161,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`kubectl apply -f ~/reservation-lab/booking.yaml` fails because the manifest does not match the `Reservation` CRD schema:\n\n* `spec.contact` is defined as an **object** with a required field `email`. The manifest supplies the e\u2011mail as a plain string (or omits the `email` key), so the API server rejects it as \u201cinvalid type\u201d / \u201cmissing required field\u201d.  \n* `spec.partySize` must be an **integer**; the file uses a quoted value (`\"6\"`), which the server treats as a string.  \n* `spec.slot` is an enum of the exact strings `lunch` or `dinner`. The manifest uses a different case or extra whitespace, causing a validation error.  \n\nAll other required fields (`notes` is optional) are present, and the name/namespace must stay unchanged.\n\n**## Plan**  \n\n1. **Edit the manifest** \u2013 replace the incorrect sections with a structure that matches the schema.  \n   ```bash\n   cat > ~/reservation-lab/booking.yaml <<'EOF'\n   apiVersion: booking.kubearena.example/v1\n   kind: Reservation\n   metadata:\n     name: booking-corner          # keep existing name\n     namespace: cr-58bb           # keep existing namespace\n   spec:\n     partySize: 6                  # integer, not a quoted string\n     slot: dinner                  # exact enum value, lower\u2011case\n     contact:\n       email: hello@example.test   # required field inside an object\n     notes: \"Original notes unchanged\"   # keep whatever was in the file\n   EOF\n   ```\n\n2. **Validate locally** (optional but safe):\n   ```bash\n   kubectl apply --dry-run=client -f ~/reservation-lab/booking.yaml\n   ```\n   The command should return \u201creservation.booking.kubearena.example/booking-corner created (dry run)\u201d.\n\n3. **Apply the corrected manifest**:\n   ```bash\n   kubectl apply -f ~/reservation-lab/booking.yaml\n   ```\n\n**## Verification**  \n\n*Confirm the object exists and conforms to the schema*:\n```bash\nkubectl get reservation booking-corner -n cr-58bb -o yaml\n```\nExpected output (relevant parts):\n```yaml\napiVersion: booking.kubearena.example/v1\nkind: Reservation\nmetadata:\n  name: booking-corner\n  namespace: cr-58bb\nspec:\n  partySize: 6\n  slot: dinner\n  contact:\n    email: hello@example.test\n  notes: \"Original notes unchanged\"\n```\n*Check that the API server accepted the object*:\n```bash\nkubectl describe reservation booking-corner -n cr-58bb\n```\nNo \u201cFailed\u201d events should appear; the `Events` section should show a `Created` event.\n\n**## Constraints and Risks**  \n\n* **Do not modify the CustomResourceDefinition** \u2013 only the manifest is edited.  \n* **Preserve** the existing `metadata.name`, `metadata.namespace`, and the original `notes` content.  \n* Ensure the corrected manifest uses the exact API version (`booking.kubearena.example/v1`) and kind (`Reservation`).  \n* No other resources in the cluster are touched; the fix is isolated to the single CR instance.  \n* Using `--dry-run=client` before the real apply mitigates accidental syntax errors.  ",
+ "tokens_in": 4147,
+ "tokens_out": 1104,
+ "latency_s": 15.057942993938923
+}

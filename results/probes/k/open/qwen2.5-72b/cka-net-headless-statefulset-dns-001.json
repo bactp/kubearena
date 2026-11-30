@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-headless-statefulset-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16049,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the configuration of the Service `replicaset` in the `sts-7de9` namespace. The Service is currently of type `ClusterIP`, which provides a single virtual IP for the StatefulSet's Pods. This is not suitable for peer discovery in a StatefulSet, where each Pod should be individually addressable by DNS. To achieve this, the Service should be of type `Headless` (i.e., without a cluster IP).\n\n## Plan\n1. **Modify the Service to be Headless:**\n   - Edit the Service manifest to change the type to `Headless`.\n   - Apply the modified Service manifest.\n\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: replicaset\n  namespace: sts-7de9\nspec:\n  clusterIP: None\n  ports:\n  - port: 80\n    protocol: TCP\n    targetPort: 8354\n  selector:\n    app: replicaset\n  sessionAffinity: None\n```\n\n2. **Apply the modified Service:**\n   - Use `kubectl apply` to update the Service.\n\n```sh\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: Service\nmetadata:\n  name: replicaset\n  namespace: sts-7de9\nspec:\n  clusterIP: None\n  ports:\n  - port: 80\n    protocol: TCP\n    targetPort: 8354\n  selector:\n    app: replicaset\n  sessionAffinity: None\nEOF\n```\n\n## Verification\n1. **Check the Service Type:**\n   - Verify that the Service type has been changed to `Headless`.\n\n```sh\nkubectl -n sts-7de9 get service replicaset -o jsonpath='{.spec.type}'\n```\n   - Expected result: `None`\n\n2. **Resolve DNS for the StatefulSet:**\n   - Check that DNS resolution for `replicaset.sts-7de9.svc.cluster.local` returns the addresses of both Pods.\n\n```sh\nkubectl -n sts-7de9 exec -it replicaset-0 -- nslookup replicaset.sts-7de9.svc.cluster.local\n```\n   - Expected result: Two A records, one for each Pod (e.g., `192.168.193.152` and `192.168.193.151`).\n\n3. **Verify Individual Pod DNS Names:**\n   - Ensure that the individual Pod DNS names resolve correctly.\n\n```sh\nkubectl -n sts-7de9 exec -it replicaset-0 -- nslookup replicaset-0.replicaset.sts-7de9.svc.cluster.local\nkubectl -n sts-7de9 exec -it replicaset-0 -- nslookup replicaset-1.replicaset.sts-7de9.svc.cluster.local\n```\n   - Expected results: Each command should return the correct IP address for the respective Pod.\n\n## Constraints and risks\n- **Constraints:**\n  - The StatefulSet `replicaset` must remain unchanged.\n  - The per-pod DNS names `replicaset-0.replicaset.sts-7de9.svc.cluster.local` and `replicaset-1.replicaset.sts-7de9.svc.cluster.local` must continue to resolve correctly.\n  - The Service must be modified to ensure that `replicaset.sts-7de9.svc.cluster.local` resolves to the addresses of all replicas.\n\n- **Risks:**\n  - Changing the Service type to `Headless` will remove the single virtual IP provided by the `ClusterIP` Service. Any existing applications or services that rely on this virtual IP will need to be updated to use the headless Service's DNS names.\n  - Ensure that the readiness probes and any other network configurations are compatible with the headless Service setup.",
+ "tokens_in": 5617,
+ "tokens_out": 833,
+ "latency_s": 58.965809383000305
+}

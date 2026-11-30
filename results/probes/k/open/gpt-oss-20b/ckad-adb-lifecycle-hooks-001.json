@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-lifecycle-hooks-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19823,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe current `welcome` Deployment only runs `httpd` with the default BusyBox image.  \n* No environment variables are defined, so the pod cannot inject `BANNER` or its own name.  \n* No lifecycle hooks exist, so the page is never written to `/srv/www/index.html`.  \n* `terminationGracePeriodSeconds` is 30\u202fs, but the task requires a 45\u202fs shutdown window.  \n* The Deployment spec is otherwise correct (2 replicas, command/args, emptyDir volume).  \n\nThus the service continues to return 404 and the pod will terminate too quickly.\n\n## Plan  \nApply a merge\u2011patch that:\n\n1. Adds the required environment variables.  \n2. Adds `postStart` and `preStop` hooks that write the page and wait 15\u202fs.  \n3. Increases `terminationGracePeriodSeconds` to 45\u202fs.  \n4. Leaves `command`, `args`, `volumeMounts`, and `replicas` untouched.\n\n```bash\nkubectl -n hook-4768 patch deployment welcome --type=merge -p '\nspec:\n  template:\n    spec:\n      terminationGracePeriodSeconds: 45\n      containers:\n      - name: web\n        env:\n        - name: BANNER\n          value: cedar-5\n        - name: POD_NAME\n          valueFrom:\n            fieldRef:\n              fieldPath: metadata.name\n        lifecycle:\n          postStart:\n            exec:\n              command: [\"/bin/sh\", \"-c\", \"echo \\\"$BANNER served by $POD_NAME\\\" > /srv/www/index.html\"]\n          preStop:\n            exec:\n              command: [\"/bin/sh\", \"-c\", \"sleep 15\"]\n'\n```\n\n*The patch keeps the existing `command: [\"httpd\"]`, `args: [\"-f\",\"-p\",\"8056\",\"-h\",\"/srv/www\"]`, and the `emptyDir` volume named `content`.*\n\n## Verification  \n1. **Check the Deployment spec**  \n   ```bash\n   kubectl -n hook-4768 get deployment welcome -o yaml | grep -A5 'env\\|lifecycle\\|terminationGracePeriodSeconds'\n   ```\n   Expected output shows the two env vars, the lifecycle hooks, and `terminationGracePeriodSeconds: 45`.\n\n2. **Verify the page is served**  \n   ```bash\n   curl -s http://welcome.hook-4768.svc.cluster.local/ | head -n 1\n   ```\n   Expected: `cedar-5 served by welcome-<hash>-<pod-id>`\n\n3. **Confirm the file exists in the pod**  \n   ```bash\n   POD=$(kubectl -n hook-4768 get pod -l app=welcome -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n hook-4768 exec $POD -- cat /srv/www/index.html\n   ```\n   Expected content matches the curl output.\n\n4. **Check graceful shutdown**  \n   ```bash\n   kubectl -n hook-4768 delete pod $POD\n   kubectl -n hook-4768 get pod $POD -w\n   ```\n   The pod should stay in `Terminating` for ~15\u202fs (preStop sleep) and then terminate within 45\u202fs total.\n\n## Constraints and risks  \n* **Do not delete or recreate the Deployment** \u2013 only patch it.  \n* **Keep 2 replicas** \u2013 the patch does not alter `replicas`.  \n* **Preserve command, args, and volume** \u2013 the patch leaves them unchanged.  \n* **Avoid breaking the Service** \u2013 the selector and port mapping remain the same.  \n* **Ensure the pod\u2019s termination grace period is 45\u202fs** \u2013 otherwise the preStop hook may be cut off.  \n\nFollowing the plan will satisfy all task requirements while maintaining cluster stability.",
+ "tokens_in": 6534,
+ "tokens_out": 1769,
+ "latency_s": 14.942871760576963
+}

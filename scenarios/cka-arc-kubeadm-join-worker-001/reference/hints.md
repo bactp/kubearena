@@ -1,0 +1,4 @@
+# Hints
+1. Joining a node needs three things: the API endpoint, a bootstrap token and a way to trust the control plane (the hash of the cluster CA's public key). `kubeadm token create --help` and `kubeadm token list` on `cp-1` show what exists; the cluster has no usable token now.
+2. `kubeadm token create --print-join-command` on `cp-1` prints the complete `kubeadm join ...` line, including the CA hash. Run that line with sudo on `w-1` (add `--node-name w-1` if the name would differ from the Node that was removed). Prefer a token with a lifetime (`--ttl`).
+3. After the join, the kubelet on `w-1` needs a minute to register; watch `kubectl get nodes -w`. If the join complains about leftovers, read the preflight message: `kubeadm reset` leaves the machine clean. The pod of the Deployment starts on its own once the node is Ready.

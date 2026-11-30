@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-endpointslice-external-backend-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17718,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Service `billing\u2011legacy` is a manual Service (no selector) that forwards to the hand\u2011written EndpointSlice.  \nThe EndpointSlice contains the address **10.244.2.228** (the workstation) and port **8603** \u2013 the same port the legacy server now listens on.  \nHowever, the pod network (`192.168.193.0/24`) cannot reach the workstation\u2019s IP directly; the traffic is dropped by the node\u2019s firewall, so requests to `billing\u2011legacy` fail.  \nThe Service itself is correct; the problem is the lack of a reachable endpoint inside the cluster.\n\n## Plan  \n1. **Create a lightweight proxy pod** that forwards traffic from the cluster to the workstation.  \n   ```yaml\n   apiVersion: v1\n   kind: Pod\n   metadata:\n     name: billing-legacy-proxy\n     namespace: erp-58bb\n   spec:\n     containers:\n     - name: proxy\n       image: alpine:latest\n       command: [\"sh\",\"-c\",\"apk add --no-cache socat && socat TCP-LISTEN:8603,fork TCP:10.244.2.228:8603\"]\n       ports:\n       - containerPort: 8603\n     restartPolicy: Always\n   ```\n   `kubectl apply -f -`\n\n2. **Wait for the pod to be running**  \n   ```bash\n   kubectl wait --for=condition=Ready pod/billing-legacy-proxy -n erp-58bb\n   ```\n\n3. **Get the pod\u2019s IP**  \n   ```bash\n   POD_IP=$(kubectl get pod billing-legacy-proxy -n erp-58bb -o jsonpath='{.status.podIP}')\n   ```\n\n4. **Patch the existing EndpointSlice** to point to the proxy pod instead of the workstation.  \n   ```bash\n   kubectl patch endpointslice billing-legacy-legacy -n erp-58bb --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/endpoints/0/addresses\",\"value\":[\"'\"$POD_IP\"'\"]}]'\n   ```\n\n   (The port remains 8603, so no change is needed.)\n\n5. **Verify connectivity**  \n   ```bash\n   kubectl exec reports-75b78dbc8b-sxgh9 -n erp-58bb -- \\\n     curl -s -o /dev/null -w \"%{http_code}\\n\" http://billing-legacy.erp-58bb.svc.cluster.local/\n   ```\n\n   A `200` (or the expected status code) confirms success.\n\n## Verification  \n- `kubectl get endpointslices -n erp-58bb` should show the address now equal to the proxy pod IP.  \n- `kubectl exec reports-75b78dbc8b-sxgh9 -n erp-58bb -- curl -s http://billing-legacy.erp-58bb.svc.cluster.local/` returns the expected response.  \n- `kubectl exec billing-legacy-proxy -n erp-58bb -- curl -s http://10.244.2.228:8603/` should also succeed, proving the proxy forwards correctly.\n\n## Constraints and risks  \n- **Service must remain unchanged**: we only modify its hand\u2011written endpoints.  \n- **No copy of the legacy server** is deployed inside the cluster; only a lightweight proxy is added.  \n- The proxy pod must be in the same namespace (`erp-58bb`) so the Service can reach it.  \n- The EndpointSlice name (`billing-legacy-legacy`) and port configuration must stay the same.  \n- The proxy must be reachable from the node network; using `alpine` with `socat` keeps the image minimal.  \n- If the workstation\u2019s IP changes, the EndpointSlice must be updated again.",
+ "tokens_in": 5843,
+ "tokens_out": 3025,
+ "latency_s": 24.780054257251322
+}

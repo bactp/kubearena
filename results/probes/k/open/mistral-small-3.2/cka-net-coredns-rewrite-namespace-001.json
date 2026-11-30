@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-rewrite-namespace-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15090,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the DNS queries for services in the `search` namespace are failing because the namespace has been deleted. The applications are still trying to resolve service names like `http://refunds.search.svc.cluster.local/` and `http://gateway.search/`, which no longer exist. The CoreDNS configuration does not currently have any rules to handle these queries and redirect them to the new `search-v2` namespace.\n\n## Plan\nTo resolve this issue, we need to update the CoreDNS ConfigMap to include a rewrite rule that redirects any query for `<service>.search.svc.cluster.local` to the corresponding service in the `search-v2` namespace. This can be achieved by adding a `rewrite` plugin rule in the Corefile.\n\n1. **Edit the CoreDNS ConfigMap**:\n   Add the `rewrite` plugin rule to the Corefile in the `kube-system` namespace. The rule should match any query ending with `.search.svc.cluster.local` and rewrite it to the corresponding service in the `search-v2` namespace.\n\n```yaml\napiVersion: v1\ndata:\n  Corefile: |\n    .:53 {\n        errors\n        health {\n           lameduck 5s\n        }\n        ready\n        kubernetes cluster.local in-addr.arpa ip6.arpa {\n           pods insecure\n           fallthrough in-addr.arpa ip6.arpa\n           ttl 30\n           rewrite name regex (.*)\\.search\\.svc\\.cluster\\.local ${1}.search-v2.svc.cluster.local answer name ${1}.search.svc.cluster.local\n        }\n        prometheus :9153\n        forward . /etc/resolv.conf {\n           max_concurrent 1000\n        }\n        cache 30 {\n           disable success cluster.local\n           disable denial cluster.local\n        }\n        loop\n        reload\n        loadbalance\n    }\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\n```\n\n2. **Apply the updated ConfigMap**:\n   Use `kubectl apply -f` to update the CoreDNS ConfigMap with the new configuration.\n\n```sh\nkubectl apply -f updated-coredns-configmap.yaml\n```\n\n## Verification\nTo verify that the changes are working correctly, you can perform the following steps:\n\n1. **Check CoreDNS Pods Logs**:\n   Verify that the CoreDNS pods are running without errors and that the new configuration has been loaded.\n\n```sh\nkubectl logs -n kube-system -l k8s-app=kube-dns\n```\n\n2. **Test DNS Resolution**:\n   From within a pod in the `apps-7de9` namespace, test the DNS resolution for services in the `search` namespace to ensure they are correctly redirected to the `search-v2` namespace.\n\n```sh\nkubectl run -it --rm --restart=Never busybox --image=busybox:1.36.1 -- nslookup refunds.search.svc.cluster.local\nkubectl run -it --rm --restart=Never busybox --image=busybox:1.36.1 -- nslookup gateway.search.svc.cluster.local\n```\n\nThe output should show the IP addresses of the services in the `search-v2` namespace.\n\n## Constraints and risks\n- **Do not re-create namespace `search`**: The task explicitly states that the `search` namespace should not be recreated. The solution must work without this namespace.\n- **Do not change the applications**: The applications should not be modified to use different DNS settings or `/etc/hosts` entries. The solution must be implemented at the DNS level.\n- **Everything that resolves today must keep resolving**: The solution must ensure that all existing DNS resolutions continue to work as before, including names in the `search-v2` namespace and `kubernetes.default.svc.cluster.local`.\n- **Forwarding of other names to `/etc/resolv.conf`**: The forwarding configuration for other names must remain unchanged.\n\nThe main risk is that the rewrite rule might not correctly handle all edge cases or might interfere with other DNS resolutions. It is important to test thoroughly to ensure that all expected DNS queries are resolved correctly.",
+ "tokens_in": 5872,
+ "tokens_out": 882,
+ "latency_s": 33.98298360873014
+}

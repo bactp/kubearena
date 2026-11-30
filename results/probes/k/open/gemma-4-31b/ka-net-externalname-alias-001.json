@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-externalname-alias-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 14596,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe application in namespace `alias-58bb` needs to access the `geo` service in namespace `alias-58bb-data` using the local DNS name `data-api`. Currently, no such service exists in the `alias-58bb` namespace. To achieve this without duplicating pods or endpoints, a Kubernetes Service of type `ExternalName` should be used. This type of service acts as a DNS alias, redirecting requests to the fully qualified domain name (FQDN) of the target service.\n\nThe target FQDN is `geo.alias-58bb-data.svc.cluster.local`.\n\n## Plan\nCreate a Service named `data-api` in the `alias-58bb` namespace with `type: ExternalName` pointing to the `geo` service in the `alias-58bb-data` namespace.\n\n**Manifest:**\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: data-api\n  namespace: alias-58bb\nspec:\n  type: ExternalName\n  externalName: geo.alias-58bb-data.svc.cluster.local\n```\n\n**Command:**\n`kubectl apply -f service-externalname.yaml`\n\n## Verification\n1. Verify the service exists in the correct namespace:\n   `kubectl get svc data-api -n alias-58bb`\n   *Expected: A service of type ExternalName.*\n\n2. Test DNS resolution from a pod in the `alias-58bb` namespace:\n   `kubectl exec -n alias-58bb deployment/client -- nslookup data-api`\n   *Expected: The output should show a CNAME record pointing to `geo.alias-58bb-data.svc.cluster.local`.*\n\n3. Test connectivity:\n   `kubectl exec -n alias-58bb deployment/client -- wget -qO- http://data-api/`\n   *Expected: A successful response from the geo service.*\n\n## Constraints and risks\n- **Constraint:** Must not create copies of pods or endpoints. `ExternalName` satisfies this as it only creates a DNS CNAME record.\n- **Constraint:** Must not change anything in `alias-58bb-data`. This plan only modifies `alias-58bb`.\n- **Risk:** If the target service `geo` in `alias-58bb-data` is deleted or renamed, the `data-api` alias will break.\n- **Risk:** `ExternalName` services return a CNAME record. Some legacy clients that do not support CNAMEs for internal traffic might fail, though standard HTTP clients (like the one implied by `http://data-api/`) handle this correctly.",
+ "tokens_in": 5375,
+ "tokens_out": 590,
+ "latency_s": 34.381840059533715
+}

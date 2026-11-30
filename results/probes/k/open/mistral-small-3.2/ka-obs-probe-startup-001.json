@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-obs-probe-startup-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23499,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `importer` Deployment pods are restarting because the readiness probe is failing before the application is ready to serve traffic. The application needs about 25 seconds to start listening, but the readiness probe starts immediately (delay=0s) and fails after 3 consecutive failures (failureThreshold=3) with a period of 2 seconds (periodSeconds=2). This causes the pod to be marked as not ready and eventually leads to a restart due to the liveness probe failing.\n\n## Plan\nTo fix this, we need to adjust the readiness probe to account for the application's startup time. We will increase the initial delay of the readiness probe to at least 25 seconds to ensure the application is ready before the probe starts checking.\n\n1. Update the `importer` Deployment to set the `initialDelaySeconds` of the readiness probe to 25.\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: importer\n  namespace: probe-7ee9\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: importer\n  template:\n    metadata:\n      labels:\n        app: importer\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"sleep 25; mkdir -p /tmp/w; echo ok > /tmp/w/healthz; echo started > /tmp/w/index.html; exec httpd -f -p 8346 -h /tmp/w\"]\n        livenessProbe:\n          httpGet:\n            path: /healthz\n            port: 8346\n          initialDelaySeconds: 2\n          periodSeconds: 3\n          timeoutSeconds: 1\n          failureThreshold: 2\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: 8346\n          initialDelaySeconds: 25\n          periodSeconds: 2\n          timeoutSeconds: 1\n          failureThreshold: 3\n```\n\n## Verification\nAfter updating the Deployment, verify that the pods are running and ready:\n```sh\nkubectl get pods -n probe-7ee9\n```\nExpected output should show both pods in the `Running` state and `Ready` status:\n```\nNAME                              READY   STATUS    RESTARTS   AGE\nimporter-7c6457b957-27zxp         1/1     Running   0          1m\nimporter-7c6457b957-v2bd6         1/1     Running   0          1m\n```\nCheck the events to ensure there are no more unhealthy conditions:\n```sh\nkubectl get events -n probe-7ee9 --sort-by=.lastTimestamp\n```\nExpected output should not show any recent `Unhealthy` events for the `importer` pods.\n\n## Constraints and risks\n- Keep a liveness probe on `/healthz`: The liveness probe is retained to ensure that a hung application is restarted after startup.\n- Keep 2 replicas: The number of replicas is maintained as specified.\n- Risks: There is a risk that the readiness probe might still fail if the application takes longer than expected to start. However, the initial delay of 25 seconds should be sufficient based on the provided command.",
+ "tokens_in": 8963,
+ "tokens_out": 724,
+ "latency_s": 30.184603303670883
+}

@@ -1,0 +1,1204 @@
+{
+  "run": {
+    "id": "r_eddc18fd",
+    "name": "forge gpt-oss-120b t1 workers-2",
+    "status": "done",
+    "labels": {
+      "agent": "model",
+      "model": "gpt-oss-120b",
+      "harness": "h0-tools",
+      "prompt": "api-p1-tools",
+      "obs_chars": 3000
+    },
+    "config": {
+      "max_steps": 30,
+      "task_seconds": 1500,
+      "max_checks": 0,
+      "exec_timeout": 60,
+      "isolation": "fresh",
+      "check_feedback": "full"
+    },
+    "created_at": "2026-10-29T13:15:43Z",
+    "finished_at": "2026-10-29T14:23:07Z",
+    "progress": {
+      "total": 14,
+      "done": 14,
+      "passed": 14,
+      "failed": 0,
+      "invalid": 0
+    }
+  },
+  "summary": {
+    "overall": {
+      "n": 14,
+      "pass": 14,
+      "pass_rate": 1.0
+    },
+    "invalid": 0,
+    "by_domain": {
+      "cluster-architecture": {
+        "n": 2,
+        "pass": 2,
+        "pass_rate": 1.0
+      },
+      "services-networking": {
+        "n": 2,
+        "pass": 2,
+        "pass_rate": 1.0
+      },
+      "troubleshooting": {
+        "n": 8,
+        "pass": 8,
+        "pass_rate": 1.0
+      },
+      "workloads-scheduling": {
+        "n": 2,
+        "pass": 2,
+        "pass_rate": 1.0
+      }
+    },
+    "by_difficulty": {
+      "2": {
+        "n": 8,
+        "pass": 8,
+        "pass_rate": 1.0
+      },
+      "3": {
+        "n": 6,
+        "pass": 6,
+        "pass_rate": 1.0
+      }
+    },
+    "termination": {
+      "submitted": 13,
+      "budget_steps": 1
+    },
+    "mean_steps": 15.86,
+    "mean_seconds": 100.3
+  },
+  "items": [
+    {
+      "index": 0,
+      "scenario_id": "cka-arc-node-hardened-prep-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_6df6f24f",
+      "started_at": "2026-10-29T13:19:22Z",
+      "ended_at": "2026-10-29T13:20:12Z",
+      "steps": 15,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 49.3,
+      "claim": "Worker node w-1 is now ready with containerd CRI enabled, joins the cluster via a fresh token, and the inventory pod runs on it.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "cri_served",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1$ crictl --timeout 10s info >/dev/null 2>&1 && echo cri-ok: exit=0"
+          },
+          {
+            "id": "cri_not_disabled_in_config",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/containerd/config.toml mode=644 owner=root:root"
+          },
+          {
+            "id": "containerd_active",
+            "required": true,
+            "status": "pass",
+            "evidence": "containerd.service on w-1: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "containerd_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "containerd.service on w-1: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "kubelet_active",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on w-1: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "node_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "node_cert",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1$ openssl x509 -in /var/lib/kubelet/pki/kubelet-client-current.pem -noou: exit=0"
+          },
+          {
+            "id": "pod_on_worker",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "baseline_modules_still_blocked",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1$ modprobe -c | grep -cE '^install (dccp|rds|tipc|cramfs) /bin/false$' |: exit=0"
+          },
+          {
+            "id": "baseline_sysctls_in_force",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1$ /lib/systemd/systemd-sysctl --cat-config | sed 's/#.*//; s/;.*//' | tr: exit=0"
+          },
+          {
+            "id": "runtime_cgroup_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/containerd/config.toml mode=644 owner=root:root"
+          },
+          {
+            "id": "tokens",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubeadm token list: exit=0"
+          },
+          {
+            "id": "ca_crt",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/ca.crt mode=644 owner=root:root"
+          },
+          {
+            "id": "admin_conf",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/admin.conf mode=600 owner=root:root"
+          },
+          {
+            "id": "no_admin_conf_on_worker",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/kubernetes/admin.conf is absent (want absent)"
+          }
+        ],
+        "required_passed": 15,
+        "required_total": 15,
+        "checked_at": "2026-10-29T13:20:11Z",
+        "seconds": 2.0
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 18,
+        "tokens_in": 94888,
+        "tokens_out": 2459,
+        "model_seconds": 27.7,
+        "malformed": 2,
+        "tool_calls": 16,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 1,
+      "scenario_id": "cka-net-calico-global-policy-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_84bb4972",
+      "started_at": "2026-10-29T13:23:50Z",
+      "ended_at": "2026-10-29T13:26:25Z",
+      "steps": 19,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 155.5,
+      "claim": "Updated the GlobalNetworkPolicy to deny ingress from namespaces ending with \"-guest\" while allowing all other traffic, restoring connectivity for frontend and reports and keeping visitor blocked",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "frontend_reaches_app",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://reviews.shop-58bb.svc.cluster.local/: [True, True, True]"
+          },
+          {
+            "id": "reports_reaches_app",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://reviews.shop-58bb.svc.cluster.local/: [True, True, True]"
+          },
+          {
+            "id": "visitor_blocked",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://reviews.shop-58bb.svc.cluster.local/: [False, False]"
+          },
+          {
+            "id": "probe_reaches_app",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://reviews.shop-58bb.svc.cluster.local/: [True, True]"
+          },
+          {
+            "id": "policy_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "calico_node_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "namespace_labels_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "app_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "clients_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "guest_client_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "batch_client_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "service_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 12,
+        "required_total": 12,
+        "checked_at": "2026-10-29T13:26:25Z",
+        "seconds": 14.7
+      },
+      "domain": "services-networking",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 22,
+        "tokens_in": 54151,
+        "tokens_out": 5602,
+        "model_seconds": 47.1,
+        "malformed": 2,
+        "tool_calls": 21,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 2,
+      "scenario_id": "cka-net-cni-config-missing-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_beaf006d",
+      "started_at": "2026-10-29T13:29:10Z",
+      "ended_at": "2026-10-29T13:30:29Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 78.9,
+      "claim": "Restored missing Calico CNI config by letting the Calico install\u2011cni init container recreate /etc/cni/net.d/10-calico.conflist, bringing node w-1 back to Ready and allowing the indexer pods to run",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "cni_file",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/cni/net.d/10-calico.conflist mode=600 owner=root:root"
+          },
+          {
+            "id": "node_is_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "Ready=['True'] want True"
+          },
+          {
+            "id": "rollout",
+            "required": true,
+            "status": "pass",
+            "evidence": "replicas=2 updated=2 ready=2 want=2"
+          },
+          {
+            "id": "node_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "node_schedulable",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.unschedulable=None ne True"
+          },
+          {
+            "id": "dep_spec",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "calico_ds",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 7,
+        "required_total": 7,
+        "checked_at": "2026-10-29T13:30:29Z",
+        "seconds": 0.6
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 32,
+        "tokens_in": 207093,
+        "tokens_out": 4840,
+        "model_seconds": 53.7,
+        "malformed": 1,
+        "tool_calls": 31,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 3,
+      "scenario_id": "cka-net-traffic-policy-local-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_6e3742d2",
+      "started_at": "2026-10-29T13:33:21Z",
+      "ended_at": "2026-10-29T13:37:33Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "budget_steps",
+      "seconds": 252.4,
+      "claim": null,
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "monitor_reaches_service",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://weather.geo-7ee9.svc.cluster.local/: [True, True, True]"
+          },
+          {
+            "id": "nodeport_on_cp1",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ for i in 1 2 3; do curl -s -m 3 http://cp-1:31519/ || echo FAILED; don: exit=0"
+          },
+          {
+            "id": "nodeport_on_w1",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ curl -s -m 3 http://w-1:31519/: exit=0"
+          },
+          {
+            "id": "reporter_reaches_service",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://weather.geo-7ee9.svc.cluster.local/: [True, True]"
+          },
+          {
+            "id": "app_deployment_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "monitor_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "service_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 7,
+        "required_total": 7,
+        "checked_at": "2026-10-29T13:37:33Z",
+        "seconds": 12.8
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 36,
+        "tokens_in": 118473,
+        "tokens_out": 9541,
+        "model_seconds": 82.4,
+        "malformed": 5,
+        "tool_calls": 33,
+        "ended": "budget",
+        "unparsable": 1
+      }
+    },
+    {
+      "index": 4,
+      "scenario_id": "cka-sch-drain-maintenance-node-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_bb6cc84e",
+      "started_at": "2026-10-29T13:40:25Z",
+      "ended_at": "2026-10-29T13:41:11Z",
+      "steps": 5,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 46.3,
+      "claim": "Node w-2 cordoned and drained, evicting its pods while keeping scraper deployment at full replica count on other nodes.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "cordoned",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.unschedulable=True eq True"
+          },
+          {
+            "id": "placement_outside",
+            "required": true,
+            "status": "pass",
+            "evidence": "4 running pods, per node {'w-1': 4}; nodes[maintenance=scheduled]=['w-2'] mode=outside"
+          },
+          {
+            "id": "replicas_four",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.replicas=4 eq 4"
+          },
+          {
+            "id": "others_not_cordoned",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.unschedulable=[None, None] absent None"
+          }
+        ],
+        "required_passed": 4,
+        "required_total": 4,
+        "checked_at": "2026-10-29T13:41:11Z",
+        "seconds": 0.2
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 6,
+        "tokens_in": 4641,
+        "tokens_out": 930,
+        "model_seconds": 8.5,
+        "malformed": 0,
+        "tool_calls": 6,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 5,
+      "scenario_id": "cka-sch-node-label-kubelet-flag-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_1f8ec7ee",
+      "started_at": "2026-10-29T13:43:34Z",
+      "ended_at": "2026-10-29T13:44:06Z",
+      "steps": 11,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 32.0,
+      "claim": "Updated w-1 node label to tier=web and corrected kubelet startup flag in /var/lib/kubelet/kubeadm-flags.env, then restarted kubelet; pods now schedule successfully.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "flag_value",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/var/lib/kubelet/kubeadm-flags.env mode=644 owner=root:root"
+          },
+          {
+            "id": "label_on_node",
+            "required": true,
+            "status": "pass",
+            "evidence": ".metadata.labels.tier='web' eq 'web'"
+          },
+          {
+            "id": "kubelet_active",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on w-1: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "rollout",
+            "required": true,
+            "status": "pass",
+            "evidence": "replicas=2 updated=2 ready=2 want=2"
+          },
+          {
+            "id": "dep_spec",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "runtime_flag",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/var/lib/kubelet/kubeadm-flags.env mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 6,
+        "required_total": 6,
+        "checked_at": "2026-10-29T13:44:06Z",
+        "seconds": 0.5
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 13,
+        "tokens_in": 19096,
+        "tokens_out": 1143,
+        "model_seconds": 13.5,
+        "malformed": 1,
+        "tool_calls": 12,
+        "ended": "submit",
+        "unparsable": 1
+      }
+    },
+    {
+      "index": 6,
+      "scenario_id": "cka-sch-nodeselector-pending-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_ef9dd7ae",
+      "started_at": "2026-10-29T13:46:35Z",
+      "ended_at": "2026-10-29T13:47:08Z",
+      "steps": 12,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 33.7,
+      "claim": "Updated the Deployment's nodeSelector to match the arm-lab pool and verified all three replicas are running on node w-2",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "placement_on_pool",
+            "required": true,
+            "status": "pass",
+            "evidence": "3 running pods, per node {'w-2': 3}; nodes[pool=arm-lab]=['w-2'] mode=within"
+          },
+          {
+            "id": "one_pool_node",
+            "required": true,
+            "status": "pass",
+            "evidence": "count Node/pool=arm-lab : 1 eq 1"
+          },
+          {
+            "id": "one_general_node",
+            "required": true,
+            "status": "pass",
+            "evidence": "count Node/pool=general : 1 eq 1"
+          },
+          {
+            "id": "replicas_three",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.replicas=3 eq 3"
+          }
+        ],
+        "required_passed": 4,
+        "required_total": 4,
+        "checked_at": "2026-10-29T13:47:08Z",
+        "seconds": 0.3
+      },
+      "domain": "troubleshooting",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 14,
+        "tokens_in": 42420,
+        "tokens_out": 2175,
+        "model_seconds": 21.1,
+        "malformed": 1,
+        "tool_calls": 13,
+        "ended": "submit",
+        "unparsable": 1
+      }
+    },
+    {
+      "index": 7,
+      "scenario_id": "cka-sch-topology-spread-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_b3bb3461",
+      "started_at": "2026-10-29T13:49:47Z",
+      "ended_at": "2026-10-29T13:50:44Z",
+      "steps": 18,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 57.3,
+      "claim": "Removed node selector and added topology spread constraint; pods are now evenly spread across racks (2 on each worker) and all four replicas are running",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "max_skew",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.topologySpreadConstraints[?(@.topologyKey==\"rack\")].maxSkew=1 eq 1"
+          },
+          {
+            "id": "when_unsat",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.topologySpreadConstraints[?(@.topologyKey==\"rack\")].whenUnsatisfiable='DoNotSchedule' eq 'DoNotSchedule'"
+          },
+          {
+            "id": "constraint_selector",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.topologySpreadConstraints[?(@.topologyKey==\"rack\")].labelSelector.matchLabels.app='sessions' eq 'sessions'"
+          },
+          {
+            "id": "no_pin",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.nodeSelector.rack=None absent None"
+          },
+          {
+            "id": "placement_even",
+            "required": true,
+            "status": "pass",
+            "evidence": "4 running pods, per node {'w-2': 2, 'w-1': 2}"
+          },
+          {
+            "id": "replicas_four",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.replicas=4 eq 4"
+          }
+        ],
+        "required_passed": 6,
+        "required_total": 6,
+        "checked_at": "2026-10-29T13:50:44Z",
+        "seconds": 0.3
+      },
+      "domain": "workloads-scheduling",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 24,
+        "tokens_in": 64635,
+        "tokens_out": 3384,
+        "model_seconds": 32.6,
+        "malformed": 5,
+        "tool_calls": 19,
+        "ended": "submit",
+        "unparsable": 4
+      }
+    },
+    {
+      "index": 8,
+      "scenario_id": "cka-trb-containerd-config-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_2d415074",
+      "started_at": "2026-10-29T13:53:40Z",
+      "ended_at": "2026-10-29T13:54:44Z",
+      "steps": 20,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 64.4,
+      "claim": "Fixed typo in /etc/containerd/config.toml (SystemdCgroup = true), reloaded systemd and restarted containerd; node w-1 is now Ready",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "containerd_active",
+            "required": true,
+            "status": "pass",
+            "evidence": "containerd.service on w-1: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "containerd_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "containerd.service on w-1: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "cgroup_systemd",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/containerd/config.toml mode=644 owner=root:root"
+          },
+          {
+            "id": "runtime_lists",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1$ ctr -n k8s.io containers ls -q >/dev/null && echo runtime-ok: exit=0"
+          },
+          {
+            "id": "node_is_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "Ready=['True'] want True"
+          },
+          {
+            "id": "node_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "node_schedulable",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.unschedulable=None ne True"
+          },
+          {
+            "id": "kubelet_cfg",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/var/lib/kubelet/config.yaml mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 8,
+        "required_total": 8,
+        "checked_at": "2026-10-29T13:54:44Z",
+        "seconds": 1.2
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 22,
+        "tokens_in": 125622,
+        "tokens_out": 3370,
+        "model_seconds": 39.6,
+        "malformed": 1,
+        "tool_calls": 21,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 9,
+      "scenario_id": "cka-trb-kubelet-client-cert-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_52db39d0",
+      "started_at": "2026-10-29T13:58:30Z",
+      "ended_at": "2026-10-29T13:58:55Z",
+      "steps": 7,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 24.5,
+      "claim": "Repaired kubelet client cert symlink on w-1, restarted kubelet; node is Ready and relay pod runs",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "client_cert",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1$ openssl x509 -in /var/lib/kubelet/pki/kubelet-client-current.pem -noou: exit=0"
+          },
+          {
+            "id": "client_key",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1$ openssl pkey -in /var/lib/kubelet/pki/kubelet-client-current.pem -noou: exit=0"
+          },
+          {
+            "id": "kubelet_active",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on w-1: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "kubelet_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on w-1: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "node_is_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "Ready=['True'] want True"
+          },
+          {
+            "id": "app_on_w1",
+            "required": true,
+            "status": "pass",
+            "evidence": "1 running pods, per node {'w-1': 1}; nodes[kubernetes.io/hostname=w-1]=['w-1'] mode=within"
+          },
+          {
+            "id": "node_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "node_schedulable",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.unschedulable=None ne True"
+          },
+          {
+            "id": "kubeconfig_same",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/kubernetes/kubelet.conf mode=600 owner=root:root"
+          },
+          {
+            "id": "kubelet_config_same",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/var/lib/kubelet/config.yaml mode=644 owner=root:root"
+          },
+          {
+            "id": "ca_same",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/kubernetes/pki/ca.crt mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 11,
+        "required_total": 11,
+        "checked_at": "2026-10-29T13:58:55Z",
+        "seconds": 0.9
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 10,
+        "tokens_in": 19211,
+        "tokens_out": 1137,
+        "model_seconds": 12.0,
+        "malformed": 2,
+        "tool_calls": 8,
+        "ended": "submit",
+        "unparsable": 1
+      }
+    },
+    {
+      "index": 10,
+      "scenario_id": "cka-trb-kubelet-stopped-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_5c47f89a",
+      "started_at": "2026-10-29T14:02:33Z",
+      "ended_at": "2026-10-29T14:02:45Z",
+      "steps": 3,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 12.4,
+      "claim": "Unmasked and started kubelet on w-1, returning the node to Ready status",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "kubelet_active",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on w-1: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "kubelet_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on w-1: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "node_is_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "Ready=['True'] want True"
+          },
+          {
+            "id": "node_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "node_schedulable",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.unschedulable=None ne True"
+          },
+          {
+            "id": "kubelet_cfg",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/var/lib/kubelet/config.yaml mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 6,
+        "required_total": 6,
+        "checked_at": "2026-10-29T14:02:45Z",
+        "seconds": 0.6
+      },
+      "domain": "troubleshooting",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 5,
+        "tokens_in": 6362,
+        "tokens_out": 392,
+        "model_seconds": 4.5,
+        "malformed": 1,
+        "tool_calls": 4,
+        "ended": "submit",
+        "unparsable": 1
+      }
+    },
+    {
+      "index": 11,
+      "scenario_id": "cka-trb-node-swap-enabled-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_41bd0dbc",
+      "started_at": "2026-10-29T14:05:51Z",
+      "ended_at": "2026-10-29T14:14:18Z",
+      "steps": 29,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 506.5,
+      "claim": "Disabled swap and commented it out in /etc/fstab, restarted kubelet, and verified the node stays Ready after reboot",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "kubelet_active",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on w-1: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "no_swap_now",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1$ test \"$(swapon --show --noheadings | wc -l)\" -eq 0 && echo noswap: exit=0"
+          },
+          {
+            "id": "no_swap_fstab",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/fstab mode=644 owner=root:root"
+          },
+          {
+            "id": "node_is_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "Ready=['True'] want True"
+          },
+          {
+            "id": "node_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "node_schedulable",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.unschedulable=None ne True"
+          },
+          {
+            "id": "kubelet_cfg",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/var/lib/kubelet/config.yaml mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 7,
+        "required_total": 7,
+        "checked_at": "2026-10-29T14:14:18Z",
+        "seconds": 1.7
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 67944,
+        "tokens_out": 4254,
+        "model_seconds": 44.8,
+        "malformed": 1,
+        "tool_calls": 30,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 12,
+      "scenario_id": "cka-trb-static-pod-agent-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_62eeba3e",
+      "started_at": "2026-10-29T14:19:14Z",
+      "ended_at": "2026-10-29T14:19:48Z",
+      "steps": 12,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 34.7,
+      "claim": "Fixed the YAML indentation in /etc/kubernetes/manifests/clock-check.yaml on w-1, allowing the kubelet to create the static pod; clock-check-w-1 is now Running and Ready in namespace stp-58bb.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "manifest_ok",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/kubernetes/manifests/clock-check.yaml mode=644 owner=root:root"
+          },
+          {
+            "id": "pod_is_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "Ready=['True'] want True"
+          },
+          {
+            "id": "pod_is_mirror",
+            "required": true,
+            "status": "pass",
+            "evidence": ".metadata.ownerReferences[0].kind='Node' eq 'Node'"
+          },
+          {
+            "id": "manifest_in_dir",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/kubernetes/manifests/clock-check.yaml mode=644 owner=root:root"
+          },
+          {
+            "id": "kubelet_cfg",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/var/lib/kubelet/config.yaml mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 5,
+        "checked_at": "2026-10-29T14:19:48Z",
+        "seconds": 0.6
+      },
+      "domain": "troubleshooting",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 14,
+        "tokens_in": 30049,
+        "tokens_out": 1873,
+        "model_seconds": 19.2,
+        "malformed": 1,
+        "tool_calls": 13,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 13,
+      "scenario_id": "cka-wl-daemonset-controlplane-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_6454e62c",
+      "started_at": "2026-10-29T14:22:11Z",
+      "ended_at": "2026-10-29T14:23:07Z",
+      "steps": 11,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 56.2,
+      "claim": "Added a toleration for the control-plane taint to the auditd DaemonSet, now it runs on all nodes.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "desired_two",
+            "required": true,
+            "status": "pass",
+            "evidence": ".status.desiredNumberScheduled=2 eq 2"
+          },
+          {
+            "id": "ready_two",
+            "required": true,
+            "status": "pass",
+            "evidence": ".status.numberReady=2 eq 2"
+          },
+          {
+            "id": "two_nodes",
+            "required": true,
+            "status": "pass",
+            "evidence": "2 running pods, per node {'w-1': 1, 'cp-1': 1}"
+          },
+          {
+            "id": "cp_taint",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.taints[?(@.key==\"node-role.kubernetes.io/control-plane\")].effect='NoSchedule' eq 'NoSchedule'"
+          }
+        ],
+        "required_passed": 4,
+        "required_total": 4,
+        "checked_at": "2026-10-29T14:23:07Z",
+        "seconds": 0.2
+      },
+      "domain": "workloads-scheduling",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 13,
+        "tokens_in": 20600,
+        "tokens_out": 1559,
+        "model_seconds": 15.7,
+        "malformed": 1,
+        "tool_calls": 12,
+        "ended": "submit",
+        "unparsable": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-obs-probe-startup-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23499,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe container starts the HTTP server only after `sleep 25`.  \nBoth probes are configured to start almost immediately (`initialDelaySeconds: 2` for liveness, none for readiness).  \nConsequently the liveness probe fails within a few seconds, the container is killed (exit\u202f137\u202f=\u202fSIGKILL), and it is restarted before the server is listening. The pod never reaches the Ready state, so the Deployment stays unavailable.\n\n## Plan  \n1. **Create an updated manifest** that adds a sufficient `initialDelaySeconds` (\u2265\u202f30\u202fs) to both probes so they begin only after the server is up.  \n2. **Apply the manifest** \u2013 the Deployment will roll\u2011out a new ReplicaSet; the existing pods will be terminated and new pods created with the corrected probes.  \n3. **Wait for the rollout** to finish.\n\n```yaml\n# importer\u2011fixed.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: importer\n  namespace: probe-7ee9\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: importer\n  template:\n    metadata:\n      labels:\n        app: importer\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        command:\n        - sh\n        - -c\n        - |\n          sleep 25\n          mkdir -p /tmp/w\n          echo ok > /tmp/w/healthz\n          echo started > /tmp/w/index.html\n          exec httpd -f -p 8346 -h /tmp/w\n        livenessProbe:\n          httpGet:\n            path: /healthz\n            port: 8346\n          initialDelaySeconds: 30   # wait until the server is up\n          periodSeconds: 3\n          timeoutSeconds: 1\n          failureThreshold: 2\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: 8346\n          initialDelaySeconds: 30   # same delay for readiness\n          periodSeconds: 2\n          timeoutSeconds: 1\n          failureThreshold: 3\n```\n\nApply:\n\n```bash\nkubectl apply -f importer\u2011fixed.yaml\nkubectl rollout status deployment/importer -n probe-7ee9\n```\n\n## Verification  \nAfter the rollout completes, run:\n\n```bash\nkubectl get pods -n probe-7ee9 -o wide\nkubectl describe pod -n probe-7ee9 <pod-name>\nkubectl get deployment importer -n probe-7ee9\n```\n\nExpected results:  \n\n* `READY` column shows `2/2` for both pods.  \n* `RESTARTS` stays at `0` (or only the initial restart from the rollout).  \n* Pod conditions `Ready` and `ContainersReady` are `True`.  \n* No recent `Warning  Unhealthy` events for liveness/readiness.  \n\nThe Deployment\u2019s `AVAILABLE` replica count should be `2`, and `kubectl rollout status` should report *successfully rolled out*.\n\n## Constraints and risks  \n* **Liveness probe must remain** \u2013 we only delay its start; it will still restart a hung container after it is expected to be serving.  \n* **Replica count stays at 2** \u2013 the manifest keeps `replicas: 2`.  \n* No changes to other resources (services, network policies, etc.) are made, so existing traffic routing is unaffected.  \n* The only risk is a brief downtime during the rollout while the old pods are terminated; this is acceptable for a probe\u2011only fix.",
+ "tokens_in": 7534,
+ "tokens_out": 993,
+ "latency_s": 11.30391860473901
+}

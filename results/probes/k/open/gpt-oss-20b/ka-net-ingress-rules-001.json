@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-ingress-rules-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18194,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace **edge-5687** has the required Services (`forum-api`, `forum-web`) and an IngressClass (`public-gw`).  \nNo Ingress resource exists yet, so the application is not exposed via the desired host `app.corp.test`.  \nThe task is simply to create an Ingress that routes `/api` to `forum-api` and `/` to `forum-web` using the `public-gw` class.\n\n## Plan  \n1. **Create the Ingress manifest**  \n   ```yaml\n   apiVersion: networking.k8s.io/v1\n   kind: Ingress\n   metadata:\n     name: forum-edge\n     namespace: edge-5687\n   spec:\n     ingressClassName: public-gw\n     rules:\n     - host: app.corp.test\n       http:\n         paths:\n         - path: /api\n           pathType: Prefix\n           backend:\n             service:\n               name: forum-api\n               port:\n                 number: 80\n         - path: /\n           pathType: Prefix\n           backend:\n             service:\n               name: forum-web\n               port:\n                 number: 80\n   ```\n\n2. **Apply the manifest**  \n   ```bash\n   kubectl apply -f - <<EOF\n   <paste the YAML above>\n   EOF\n   ```\n\n3. **Verify creation**  \n   ```bash\n   kubectl get ingress forum-edge -n edge-5687 -o yaml\n   ```\n\n## Verification  \n1. **Ingress exists**  \n   ```bash\n   kubectl get ingress forum-edge -n edge-5687\n   ```\n   Expected output: a single row with `forum-edge` and the host `app.corp.test`.\n\n2. **Check rules**  \n   ```bash\n   kubectl describe ingress forum-edge -n edge-5687\n   ```\n   Verify that the rules section lists:\n   - `Host: app.corp.test`\n   - Path `/api` \u2192 Service `forum-api:80`\n   - Path `/` \u2192 Service `forum-web:80`\n\n3. **Check events**  \n   ```bash\n   kubectl get events -n edge-5687 --sort-by=.lastTimestamp | tail -n 10\n   ```\n   Look for a `Normal` event indicating the Ingress was created successfully.\n\n4. **Optional functional test**  \n   If a DNS entry for `app.corp.test` points to the cluster, curl:\n   ```bash\n   curl http://app.corp.test/api\n   curl http://app.corp.test/\n   ```\n   Should return the content served by `forum-api` and `forum-web` respectively.\n\n## Constraints and risks  \n- **Do not modify** the existing Services (`forum-api`, `forum-web`).  \n- The Ingress must reference the existing IngressClass `public-gw`.  \n- Ensure the host is exactly `app.corp.test`.  \n- The Ingress must be created in namespace `edge-5687`.  \n- No other resources should be altered; only the new Ingress is added.",
+ "tokens_in": 5582,
+ "tokens_out": 1085,
+ "latency_s": 7.860316605307162
+}

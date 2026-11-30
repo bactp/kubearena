@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-recreate-strategy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18086,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe current `compactor` Deployment uses the default rolling\u2011update strategy  \n(`maxSurge:1`, `maxUnavailable:1`).  \nBecause each pod takes an exclusive lock on start\u2011up, a new pod may be created\nwhile the old ones are still running, violating the requirement that all old\nreplicas must terminate before any new replica starts.  \nThe Deployment also still has `MSG=v1`; the new release must serve `v3`.\n\n## Plan  \n1. **Adjust the update strategy** so that no new pod is created until all\n   existing pods are gone.  \n   ```bash\n   kubectl -n lock-58bb patch deployment compactor \\\n     --type=json \\\n     -p '[{\"op\":\"replace\",\"path\":\"/spec/strategy\",\"value\":{\"type\":\"RollingUpdate\",\"rollingUpdate\":{\"maxSurge\":0,\"maxUnavailable\":3}}}]'\n   ```\n2. **Update the environment variable** to `v3`.  \n   ```bash\n   kubectl -n lock-58bb set env deployment/compactor MSG=v3\n   ```\n3. **Verify the rollout** and wait for all replicas to become ready.  \n   ```bash\n   kubectl -n lock-58bb rollout status deployment/compactor\n   ```\n4. **Confirm the service returns the new banner**.  \n   ```bash\n   # Pick any running pod and curl the service\n   POD=$(kubectl -n lock-58bb get pod -l app=compactor -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n lock-58bb exec -it $POD -- sh -c \"wget -qO- http://compactor:80/index.html\"\n   ```\n\n## Verification  \n1. **Deployment strategy**  \n   ```bash\n   kubectl -n lock-58bb get deployment compactor -o jsonpath='{.spec.strategy}'\n   ```\n   Expected output:  \n   `{\"type\":\"RollingUpdate\",\"rollingUpdate\":{\"maxSurge\":0,\"maxUnavailable\":3}}`\n\n2. **Deployment status**  \n   ```bash\n   kubectl -n lock-58bb get deployment compactor -o jsonpath='{.status.availableReplicas}'\n   ```\n   Expected: `3`\n\n3. **Pods ready**  \n   ```bash\n   kubectl -n lock-58bb get pods -l app=compactor -o wide\n   ```\n   All pods should show `READY 1/1` and `STATUS Running`.\n\n4. **Banner check**  \n   The `wget` command from step 4 should output:  \n   ```\n   v3\n   ```\n\n## Constraints and risks  \n- **Keep 3 replicas** \u2013 the patch does not alter `replicas: 3`.  \n- **Do not delete the Deployment** \u2013 we only patch it.  \n- **No downtime** \u2013 the strategy ensures all old pods are terminated before\n  new ones start, so the service remains reachable only after the new pods\n  are ready.  \n- **Image unchanged** \u2013 we only modify the `MSG` env variable.  \n- **Cluster state** \u2013 no other resources are touched.",
+ "tokens_in": 5886,
+ "tokens_out": 1578,
+ "latency_s": 12.903065588325262
+}

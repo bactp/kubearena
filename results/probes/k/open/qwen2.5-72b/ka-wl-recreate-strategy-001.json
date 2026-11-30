@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-recreate-strategy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18086,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current `compactor` Deployment uses a standard Rolling Update strategy with `maxSurge: 1` and `maxUnavailable: 1`. This means that during an update, one pod will be terminated and a new one will be created, but this approach does not ensure that the old pods are fully terminated before new ones are started, which is necessary due to the exclusive lock mechanism on startup. To address this, we need to configure the Deployment to use a Recreate strategy, which will terminate all existing pods before creating new ones.\n\n## Plan\n1. **Modify the Deployment Strategy**:\n   - Change the strategy from `RollingUpdate` to `Recreate` to ensure that all old pods are terminated before new ones are created.\n   - Update the `MSG` environment variable to `v3`.\n\n2. **Apply the Updated Deployment**:\n   - Apply the modified Deployment configuration to roll out the new release.\n\n### Manifest for Updated Deployment\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: compactor\n  namespace: lock-58bb\nspec:\n  replicas: 3\n  strategy:\n    type: Recreate\n  selector:\n    matchLabels:\n      app: compactor\n  template:\n    metadata:\n      labels:\n        app: compactor\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        imagePullPolicy: IfNotPresent\n        command:\n        - sh\n        - -c\n        - mkdir -p /www && echo \"$MSG\" > /www/index.html && echo ok > /www/healthz && exec httpd -f -p 8507 -h /www\n        env:\n        - name: MSG\n          value: v3\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: 8507\n          periodSeconds: 2\n```\n\n### Commands to Apply the Updated Deployment\n```sh\nkubectl apply -f updated-compactor-deployment.yaml -n lock-58bb\n```\n\n## Verification\n1. **Check the Deployment Strategy**:\n   - Verify that the strategy has been changed to `Recreate`.\n   ```sh\n   kubectl -n lock-58bb get deployment compactor -o jsonpath={.spec.strategy.type}\n   ```\n   - Expected output: `Recreate`\n\n2. **Check the Pods**:\n   - Ensure that all three replicas are running and have the new `MSG` value.\n   ```sh\n   kubectl get pods -n lock-58bb -o wide\n   ```\n   - Expected output: All three pods should be in the `Running` state and have the new `pod-template-hash`.\n\n3. **Check the Service**:\n   - Verify that the Service is still pointing to the correct pods and serving the new banner.\n   ```sh\n   kubectl exec -n lock-58bb -it $(kubectl get pods -n lock-58bb -l app=compactor -o jsonpath='{.items[0].metadata.name}') -- curl -s http://localhost:8507/\n   ```\n   - Expected output: `v3`\n\n4. **Check the Events**:\n   - Review the events to ensure that the old pods were terminated before the new ones were created.\n   ```sh\n   kubectl get events -n lock-58bb --sort-by=.lastTimestamp | tail -n 40\n   ```\n   - Expected output: Events showing the old pods being terminated followed by the new pods being created.\n\n## Constraints and Risks\n- **Keep 3 Replicas**: The Deployment must maintain 3 replicas throughout the update process.\n- **Do Not Delete the Deployment**: The Deployment itself should not be deleted; only its strategy and environment variables should be updated.\n- **Exclusive Lock Mechanism**: The update strategy must ensure that no two pods are running simultaneously during the update to avoid conflicts with the exclusive lock mechanism.\n- **Service Availability**: The Service `compactor` must continue to serve the new banner `v3` once the update is complete, and all three replicas must be ready and running.",
+ "tokens_in": 6548,
+ "tokens_out": 880,
+ "latency_s": 59.786756264998985
+}

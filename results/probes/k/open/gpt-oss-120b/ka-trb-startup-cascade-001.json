@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-trb-startup-cascade-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22197,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe pods fail at *MountVolume* because the Deployment mounts a ConfigMap named **`welcome-config`**, but the only ConfigMap that actually exists in the namespace is **`welcome\u2011conf`** (containing `index.html`). The missing ConfigMap prevents the volume from being created, so the containers never start and the readiness probe never succeeds.\n\n**## Plan**  \n\n1. **Patch the Deployment to use the correct ConfigMap name**  \n   ```bash\n   kubectl -n chain-7ee9 patch deployment welcome \\\n     --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/volumes/0/configMap/name\",\"value\":\"welcome-conf\"}]'\n   ```\n\n2. **Force the pods to restart with the new spec** (optional \u2013 a rollout will happen automatically, but a manual restart guarantees a clean start):  \n   ```bash\n   kubectl -n chain-7ee9 rollout restart deployment welcome\n   ```\n\n3. **Wait for the Deployment to become healthy**  \n   ```bash\n   kubectl -n chain-7ee9 wait --for=condition=available --timeout=120s deployment/welcome\n   ```\n\n4. **(Optional) Verify the ConfigMap is mounted correctly** \u2013 exec into one pod and list `/etc/site`:  \n   ```bash\n   POD=$(kubectl -n chain-7ee9 get pods -l app=welcome -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n chain-7ee9 exec \"$POD\" -- ls -l /etc/site\n   ```\n\n**## Verification**  \n\n1. **Pods ready**  \n   ```bash\n   kubectl -n chain-7ee9 get pods -l app=welcome\n   ```\n   Expected output: two pods with `READY 1/1` and `STATUS Running`.\n\n2. **Service reachable and returns the greeting**  \n   ```bash\n   # From any pod in the cluster (e.g., the probe pod already present)\n   kubectl -n ka-probe exec probe -- curl -s http://welcome.chain-7ee9.svc.cluster.local\n   ```\n   Expected output: `greetings, traveller`\n\n   Or, using the Service ClusterIP directly:  \n   ```bash\n   IP=$(kubectl -n chain-7ee9 get svc welcome -o jsonpath='{.spec.clusterIP}')\n   curl -s http://$IP\n   ```\n   Should return the same greeting.\n\n3. **Deployment status**  \n   ```bash\n   kubectl -n chain-7ee9 describe deployment welcome | grep -i available\n   ```\n   Should show `Available Replicas: 2`.\n\n**## Constraints and risks**  \n\n- **Do not delete or modify the existing ConfigMap `welcome-conf`** \u2013 its content (`index.html: greetings, traveller`) must stay unchanged.  \n- Only the Deployment spec is altered; no other resources (Service, other ConfigMaps, RBAC, etc.) are touched.  \n- The change is limited to the volume\u2019s `configMap.name` field, preserving the mount path and container command.  \n- Rolling restart may briefly interrupt the service, but the task allows a short disruption while the pods are recreated.  \n\nAfter applying the patch, the pods will mount the correct ConfigMap, become ready, and the Service will serve the expected greeting.",
+ "tokens_in": 6928,
+ "tokens_out": 1156,
+ "latency_s": 15.368103314191103
+}

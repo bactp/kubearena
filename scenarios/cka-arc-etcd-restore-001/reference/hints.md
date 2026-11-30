@@ -1,0 +1,4 @@
+# Hints
+1. Restoring is done offline, with `etcdutl snapshot restore <snapshot> --data-dir <new dir>` (the target directory must not exist). `etcdutl snapshot status <snapshot>` first tells you the file is readable. This only writes a new data directory; etcd keeps running on the old one until its manifest says otherwise.
+2. The etcd static pod reads its data from a hostPath volume (see `/etc/kubernetes/manifests/etcd.yaml`: the volume named `etcd-data`, mounted at `/var/lib/etcd` with `--data-dir=/var/lib/etcd`). The simplest repoint is to change the *host* path of that volume to the new directory; the container still sees it at `/var/lib/etcd`.
+3. After you save the manifest the kubelet recreates the etcd pod by itself and the API server is unreachable for a short while. Wait (use `kubectl --kubeconfig /etc/kubernetes/admin.conf get --raw /readyz` on the node), then check the objects in the namespace.

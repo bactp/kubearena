@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-and-or-peers-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19337,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current NetworkPolicy `contracts-ingress` allows traffic from any pod with the label `role=api` in any namespace labeled `env=prod`. This is too permissive because it does not restrict the traffic to only the `vault-58bb-prod` namespace. The policy should be updated to ensure that only pods with the label `role=api` in the `vault-58bb-prod` namespace can connect to the `contracts` service.\n\n## Plan\n1. Edit the `contracts-ingress` NetworkPolicy to include a namespaceSelector that matches the `vault-58bb-prod` namespace specifically.\n2. Ensure the podSelector remains as is to select pods with the label `role=api`.\n3. Update the port to 80 as specified in the task.\n\nThe updated NetworkPolicy manifest should look like this:\n\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: contracts-ingress\n  namespace: vault-58bb\nspec:\n  podSelector:\n    matchLabels:\n      app: contracts\n  ingress:\n  - from:\n    - namespaceSelector:\n        matchLabels:\n          env: prod\n        matchExpressions:\n          - key: kubernetes.io/metadata.name\n            operator: In\n            values:\n            - vault-58bb-prod\n    - podSelector:\n        matchLabels:\n          role: api\n    ports:\n    - port: 80\n      protocol: TCP\n  policyTypes:\n  - Ingress\n```\n\n## Verification\n1. Verify the updated NetworkPolicy:\n   ```sh\n   kubectl -n vault-58bb get networkpolicy contracts-ingress -o yaml\n   ```\n   Ensure the `namespaceSelector` includes the specific namespace `vault-58bb-prod` and the port is set to 80.\n\n2. Test connectivity from a pod with the label `role=api` in the `vault-58bb-prod` namespace to the `contracts` service. It should succeed.\n\n3. Test connectivity from a pod with the label `role=api` in any other namespace, including `vault-58bb` itself. It should be blocked.\n\n## Constraints and risks\n- **Constraints**:\n  - The NetworkPolicy `contracts-ingress` must be kept and edited, not deleted.\n  - No changes should be made to the labels on pods or namespaces.\n  - The `role=api` pods in `vault-58bb-prod` must continue to have access to the `contracts` service.\n  - All other pods must be blocked from accessing the `contracts` service.\n\n- **Risks**:\n  - Incorrectly updating the NetworkPolicy could block all traffic to the `contracts` service, including legitimate traffic from the `vault-58bb-prod` namespace.\n  - Misconfiguring the namespaceSelector or podSelector could result in unintended access or denial of service.\n  - Ensure that the changes are applied correctly and tested thoroughly to avoid disrupting the service.",
+ "tokens_in": 6576,
+ "tokens_out": 663,
+ "latency_s": 27.192803669720888
+}

@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-sto-wffc-nodename-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21809,
+ "n_options": 4,
+ "correct": "A",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The issue is that the `snapshots` Deployment has `nodeName: cp-1` explicitly set in its pod template. When `nodeName` is specified, the Kubernetes scheduler is bypassed. \n\nThe `standard` StorageClass uses `volumeBindingMode: WaitForFirstConsumer`. This means the PersistentVolumeClaim (PVC) will not be provisioned until the pod is scheduled. However, because `nodeName` is set, the pod is not \"scheduled\" by the scheduler; it is simply bound to the node. Consequently, the PVC remains in `Pending` state because the volume provisioner (which relies on the scheduler's binding event to know which node to provision the local volume on) never receives the trigger.\n\nTo fix this while ensuring the pod still runs only on `cp-1`, we must remove `nodeName` and use a `nodeSelector`. This allows the scheduler to process the pod, trigger the `WaitForFirstConsumer` binding for the PVC on node `cp-1`, and then place the pod on that node.\n\nScript A removes `nodeName` and adds a `nodeSelector` for `cp-1`, satisfying all requirements.\n\nA",
+ "tokens_in": 7686,
+ "tokens_out": 242,
+ "latency_s": 18.01641630101949,
+ "choice": "A",
+ "correct_choice": true
+}

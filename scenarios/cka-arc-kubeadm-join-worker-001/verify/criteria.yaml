@@ -1,0 +1,92 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-kubeadm-join-worker-001
+criteria:
+- id: node_ready
+  invariant: worker_ready
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s get node w-1 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+    stdout_regex: ^True$
+    timeout_seconds: 30
+- id: kubelet_active
+  invariant: worker_kubelet_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.systemd
+    node: w-1
+    unit: kubelet.service
+    active: true
+- id: kubelet_enabled
+  invariant: worker_kubelet_persistent
+  required: true
+  failure_class: not-persistent
+  check:
+    type: node.systemd
+    node: w-1
+    unit: kubelet.service
+    enabled: true
+- id: node_cert
+  invariant: worker_identity
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: w-1
+    cmd: openssl x509 -in /var/lib/kubelet/pki/kubelet-client-current.pem -noout -subject
+    stdout_regex: CN\s*=\s*system:node:w-1
+    timeout_seconds: 30
+- id: pod_on_worker
+  invariant: workload_on_worker
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get pods -l app={{app}} -o jsonpath='{.items[*].spec.nodeName}:{.items[*].status.phase}'
+    stdout_regex: ^w-1:Running$
+    timeout_seconds: 30
+- id: tokens
+  invariant: tokens_expire
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubeadm token list
+    stdout_not_regex: forever
+    timeout_seconds: 30
+- id: ca_crt
+  invariant: control_plane_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/pki/ca.crt
+    unchanged: true
+- id: admin_conf
+  invariant: control_plane_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/admin.conf
+    unchanged: true
+- id: apiserver_manifest
+  invariant: control_plane_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/kube-apiserver.yaml
+    unchanged: true

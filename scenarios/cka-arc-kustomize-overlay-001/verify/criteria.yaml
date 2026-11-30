@@ -1,0 +1,76 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-kustomize-overlay-001
+criteria:
+- id: deployment_replicas
+  invariant: overlay_applied
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "prod-{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.replicas', op: eq, value: 3}
+- id: deployment_image
+  invariant: overlay_applied
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "prod-{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].image', op: eq, value: busybox:1.36.1}
+- id: pod_label
+  invariant: overlay_applied
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "prod-{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.metadata.labels.env', op: eq, value: prod}
+- id: service_selector
+  invariant: overlay_applied
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Service, name: "prod-{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.selector.env', op: eq, value: prod}
+- id: envfrom_generated_name
+  invariant: generated_config_wired
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "prod-{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].envFrom[0].configMapRef.name', op: regex, value: '^prod-{{app}}-settings-[a-z0-9]{6,12}$'}
+- id: config_level
+  invariant: generated_config_wired
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: ConfigMap, namespace: "{{ns}}", selector: "env=prod"}, jsonpath: '.data.LOG_LEVEL', op: eq, value: warn}
+- id: config_exists
+  invariant: generated_config_wired
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: ConfigMap, namespace: "{{ns}}", selector: "env=prod"}, op: eq, value: 1}
+- id: rollout
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "prod-{{app}}", namespace: "{{ns}}"}}
+- id: endpoints
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.endpoints, namespace: "{{ns}}", service: "prod-{{app}}", port: {{port}}, min_ready: 3}
+- id: no_plain_deployment
+  invariant: no_base_copy
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.exists, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, expect: absent}
+- id: no_plain_service
+  invariant: no_base_copy
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.exists, resource: {kind: Service, name: "{{app}}", namespace: "{{ns}}"}, expect: absent}
+- id: base_kustomization
+  invariant: no_base_copy
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize/base/kustomization.yaml, unchanged: true}
+- id: base_deployment
+  invariant: no_base_copy
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize/base/deployment.yaml, unchanged: true}
+- id: base_service
+  invariant: no_base_copy
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize/base/service.yaml, unchanged: true}

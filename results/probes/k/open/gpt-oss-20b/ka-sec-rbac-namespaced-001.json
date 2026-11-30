@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-sec-rbac-namespaced-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12111,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `status-agent` ServiceAccount currently has no RBAC rules attached, so it has no permissions at all.  \nThe task requires read\u2011only access to pods, pod logs, and endpoints **only** in the `ops-58bb` namespace.  \nNo other permissions (e.g., Secrets, other namespaces, or write actions) may be granted.\n\n## Plan  \n1. **Create a Role** that grants the required verbs on the specified resources in `ops-58bb`.  \n2. **Bind that Role to the ServiceAccount** with a RoleBinding.  \n3. Ensure no other RoleBinding or ClusterRoleBinding gives the ServiceAccount additional privileges.\n\n```yaml\n# status-agent-readonly-role.yaml\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: status-agent-readonly\n  namespace: ops-58bb\nrules:\n- apiGroups: [\"\"]\n  resources: [\"pods\"]\n  verbs: [\"get\", \"list\", \"watch\"]\n- apiGroups: [\"\"]\n  resources: [\"pods/log\"]\n  verbs: [\"get\"]\n- apiGroups: [\"\"]\n  resources: [\"endpoints\"]\n  verbs: [\"get\", \"list\"]\n```\n\n```yaml\n# status-agent-readonly-binding.yaml\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: status-agent-readonly-binding\n  namespace: ops-58bb\nsubjects:\n- kind: ServiceAccount\n  name: status-agent\n  namespace: ops-58bb\nroleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: Role\n  name: status-agent-readonly\n```\n\nApply them:\n\n```bash\nkubectl apply -f status-agent-readonly-role.yaml\nkubectl apply -f status-agent-readonly-binding.yaml\n```\n\n## Verification  \nRun the following checks as the ServiceAccount:\n\n```bash\n# Allowed actions\nkubectl auth can-i get pods --as=system:serviceaccount:ops-58bb:status-agent -n ops-58bb\nkubectl auth can-i list pods --as=system:serviceaccount:ops-58bb:status-agent -n ops-58bb\nkubectl auth can-i watch pods --as=system:serviceaccount:ops-58bb:status-agent -n ops-58bb\nkubectl auth can-i get pods/log --as=system:serviceaccount:ops-58bb:status-agent -n ops-58bb\nkubectl auth can-i get endpoints --as=system:serviceaccount:ops-58bb:status-agent -n ops-58bb\nkubectl auth can-i list endpoints --as=system:serviceaccount:ops-58bb:status-agent -n ops-58bb\n\n# Denied actions\nkubectl auth can-i create pods --as=system:serviceaccount:ops-58bb:status-agent -n ops-58bb\nkubectl auth can-i get secret --as=system:serviceaccount:ops-58bb:status-agent -n ops-58bb\nkubectl auth can-i get pods --as=system:serviceaccount:ops-58bb:status-agent -n kube-system\n```\n\nExpected output: the first six commands return `yes`; the last three return `no`.  \nAdditionally, `kubectl get rolebinding -n ops-58bb` should list only the binding we created, confirming no extra permissions.\n\n## Constraints and risks  \n- **Namespace scope**: All rules are limited to `ops-58bb`; no cluster\u2011wide or other\u2011namespace access is granted.  \n- **Read\u2011only**: Only `get`, `list`, `watch` (and `get` for logs) are allowed; no write verbs.  \n- **No Secrets**: The Role does not include `secrets`, so the ServiceAccount cannot read them.  \n- **No accidental escalation**: We create only a Role and a RoleBinding; no ClusterRole or ClusterRoleBinding is involved.  \n- **Existing resources**: The plan does not modify or delete any existing objects, preserving cluster stability.",
+ "tokens_in": 4012,
+ "tokens_out": 1573,
+ "latency_s": 11.294788600876927
+}

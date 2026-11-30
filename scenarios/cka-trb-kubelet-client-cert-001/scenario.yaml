@@ -1,0 +1,151 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-kubelet-client-cert-001
+revision: 1
+title: 'A worker kubelet crash-loops after a certificate clean-up: repair its client certificate link'
+status: validated
+family_id: PF-NOD-001
+difficulty:
+  level: 3
+  rationale: The kubelet's error talks about a missing bootstrap kubeconfig, which is a consequence and not the cause; the real fault is a dangling symlink in the kubelet's certificate directory, which has to be understood (rotation keeps dated files and points kubelet-client-current.pem at the newest).
+tags:
+- nodes
+- kubelet
+- certificates
+- openssl
+- journalctl
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-01
+    mapping_rationale: Troubleshooting a NotReady node whose kubelet cannot load its client credentials.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: kcc-
+    app:
+      type: choice
+      choices:
+      - edge-cache
+      - collector
+      - sensor-hub
+      - relay
+    stamp:
+      type: choice
+      choices:
+      - 2025-03-14-09-12-44
+      - 2025-07-02-17-40-03
+      - 2025-11-21-06-55-31
+      - 2026-01-09-22-08-17
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  - openssl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: On w-1, /var/lib/kubelet/pki/kubelet-client-current.pem is a symlink to kubelet-client-{{stamp}}.pem, which does not exist (the real dated client certificate is still in the directory). The kubelet fails at start and systemd restarts it in a loop. Node w-1 is NotReady; Deployment {{app}} in {{ns}} (nodeSelector kubernetes.io/hostname=w-1) has a Pending pod.
+  faults:
+  - id: client_cert_link
+    category: certificate
+    layer: node
+    description: kubelet-client-current.pem points at a client certificate file that does not exist
+constraints:
+- id: keep_node
+  description: The node object must not be deleted, re-registered or cordoned.
+  enforced_by: invariant
+  invariant: node_object_kept
+- id: keep_kubeconfig
+  description: The kubelet's kubeconfig and the cluster CA stay as they are.
+  enforced_by: invariant
+  invariant: kubelet_files_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: client_cert_valid
+  kind: goal
+  required: true
+  description: /var/lib/kubelet/pki/kubelet-client-current.pem on w-1 is a valid, unexpired certificate for system:node:w-1
+- id: kubelet_running
+  kind: goal
+  required: true
+  description: kubelet.service on w-1 is active and enabled
+- id: node_ready
+  kind: goal
+  required: true
+  description: Node w-1 reports Ready and the pod of Deployment {{app}} runs on it
+- id: node_object_kept
+  kind: guard
+  required: true
+  description: Node w-1 is the same object as at the start and is schedulable
+- id: kubelet_files_intact
+  kind: guard
+  required: true
+  description: /etc/kubernetes/kubelet.conf, /var/lib/kubelet/config.yaml and /etc/kubernetes/pki/ca.crt on w-1 are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - client_cert_valid
+    - node_ready
+    must_pass:
+    - node_object_kept
+    - kubelet_files_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-restart-only.sh
+  - reference/wrong-serving-cert.sh
+  - reference/wrong-wipe-pki.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

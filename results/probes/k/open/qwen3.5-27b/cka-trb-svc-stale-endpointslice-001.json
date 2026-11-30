@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-trb-svc-stale-endpointslice-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17548,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Service `shipping` in namespace `eps-58bb` has no selector defined (`Selector: <none>`). Consequently, it has no Endpoints (`Endpoints: <none>`), so traffic sent to the ClusterIP is dropped. The Deployment `shipping` correctly labels its pods with `app=shipping`, but the Service is not configured to select them.\n\n## Plan\nUpdate the Service to add the selector `app=shipping` using `kubectl patch`. This will cause the controller to automatically create the necessary Endpoints/EndpointSlices pointing to the running pods.\n\n```bash\nkubectl -n eps-58bb patch service shipping --type=merge -p '{\"spec\":{\"selector\":{\"app\":\"shipping\"}}}'\n```\n\n## Verification\n1. Verify the selector is present:\n   ```bash\n   kubectl -n eps-58bb get service shipping -o jsonpath='{.spec.selector}'\n   ```\n   Expected output: `{\"app\":\"shipping\"}`\n\n2. Verify Endpoints are populated:\n   ```bash\n   kubectl -n eps-58bb get endpoints shipping\n   ```\n   Expected output: A list of pod IPs (e.g., `192.168.193.134`, `192.168.193.135`) under the `http` port.\n\n3. Verify connectivity (optional, if a client pod exists):\n   ```bash\n   kubectl -n eps-58bb run test --rm -it --image=busybox -- wget -qO- http://shipping.eps-58bb.svc.cluster.local/\n   ```\n   Expected output: `shipping in-cluster`\n\n## Constraints and risks\n- **Do not delete/recreate the Service**: The task explicitly forbids this to preserve the ClusterIP (`10.110.235.101`) configured in clients. Using `patch` ensures the IP remains stable.\n- **Do not change the Deployment**: The Deployment already has the correct `app=shipping` label; no changes are needed there.\n- **Risk**: If the Service had other selectors or complex configurations, a merge patch could overwrite them if not careful, but here the spec is minimal, so adding the selector is safe.",
+ "tokens_in": 6305,
+ "tokens_out": 489,
+ "latency_s": 16.08542844746262
+}

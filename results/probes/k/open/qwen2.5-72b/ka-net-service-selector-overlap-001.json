@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-service-selector-overlap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20998,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the Service selectors. Both the `billing` and `catalog` Services are currently using the same label selector `app=storefront`. This causes both Services to route traffic to any pod that has the `app=storefront` label, regardless of the `component` label. As a result, requests to the `billing` Service might be routed to `catalog` pods and vice versa.\n\n## Plan\nTo resolve this issue, we need to update the Service selectors to include the `component` label. This will ensure that each Service routes traffic only to the pods of its respective application.\n\n### Steps\n1. **Update the `billing` Service selector**:\n   - Add the `component=billing` label to the selector.\n2. **Update the `catalog` Service selector**:\n   - Add the `component=catalog` label to the selector.\n\n### Commands\n```yaml\n# Update the billing Service\napiVersion: v1\nkind: Service\nmetadata:\n  name: billing\n  namespace: shop-7ee9\nspec:\n  ports:\n  - port: 80\n    targetPort: 8346\n  selector:\n    app: storefront\n    component: billing\n```\n\n```yaml\n# Update the catalog Service\napiVersion: v1\nkind: Service\nmetadata:\n  name: catalog\n  namespace: shop-7ee9\nspec:\n  ports:\n  - port: 80\n    targetPort: 8346\n  selector:\n    app: storefront\n    component: catalog\n```\n\n### Applying the changes\n```sh\nkubectl apply -f billing-service.yaml -n shop-7ee9\nkubectl apply -f catalog-service.yaml -n shop-7ee9\n```\n\n## Verification\nAfter applying the changes, we can verify that the Services are correctly routing traffic to their respective pods by checking the Endpoints.\n\n### Commands\n```sh\nkubectl -n shop-7ee9 get endpoints\n```\n\n### Expected Results\nThe output should show that the `billing` Service is only routing to the `billing` pods and the `catalog` Service is only routing to the `catalog` pods.\n\n```sh\nNAME      ENDPOINTS                                                                    AGE\nbilling   192.168.193.152:8346,192.168.193.154:8346                                    14s\ncatalog   192.168.193.153:8346,192.168.193.150:8346,192.168.193.151:8346                14s\n```\n\n## Constraints and risks\n- **Do not delete and re-create the Services**: We must update the existing Services without deleting them to maintain their current state and configuration.\n- **Do not change the Deployments**: The Deployments' labels, replicas, and images must remain unchanged.\n- **Keep the ports**: The Services' ports must remain the same to avoid breaking any existing network configurations.\n- **Risk of downtime**: There is a minimal risk of temporary downtime if the Service updates cause a brief disruption in traffic routing. However, this risk is low because the changes are non-destructive and only involve updating the selector labels.",
+ "tokens_in": 7013,
+ "tokens_out": 715,
+ "latency_s": 64.90289893499721
+}

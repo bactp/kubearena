@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kubeadm-upgrade-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 24031,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is running Kubernetes v1.35.9 and needs to be upgraded to v1.36.5. The main issues are:\n1. The `kubeadm`, `kubelet`, and `kubectl` packages are on hold and need to be upgraded.\n2. There is no internet access, so the upgrade must use the local package mirror at `/opt/k8s-mirror/v1.36`.\n3. The control-plane components (API server, controller manager, scheduler) need to be upgraded using `kubeadm`.\n4. The node must be drained before upgrading the kubelet to ensure no disruptions to running workloads.\n5. The node must be made schedulable again after the kubelet upgrade.\n\n## Plan\n1. **Add the local package mirror to the apt sources:**\n   ```sh\n   echo \"deb [trusted=yes] file:/opt/k8s-mirror/v1.36 ./\" | sudo tee /etc/apt/sources.list.d/k8s-mirror.list\n   ```\n\n2. **Update the package list to include only the local mirror:**\n   ```sh\n   sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/k8s-mirror.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0\n   ```\n\n3. **Upgrade the control-plane components using `kubeadm`:**\n   ```sh\n   sudo apt-get install -y kubeadm=1.36.5-1.1\n   sudo kubeadm upgrade apply v1.36.5\n   ```\n\n4. **Drain the node to prepare for the kubelet upgrade:**\n   ```sh\n   sudo kubectl drain cp-1 --ignore-daemonsets --delete-local-data\n   ```\n\n5. **Upgrade the kubelet and kubectl:**\n   ```sh\n   sudo apt-get install -y kubelet=1.36.5-1.1 kubectl=1.36.5-1.1\n   ```\n\n6. **Restart the kubelet service:**\n   ```sh\n   sudo systemctl daemon-reload\n   sudo systemctl restart kubelet\n   ```\n\n7. **Make the node schedulable again:**\n   ```sh\n   sudo kubectl uncordon cp-1\n   ```\n\n8. **Put the packages back on hold:**\n   ```sh\n   sudo apt-mark hold kubeadm kubelet kubectl\n   ```\n\n## Verification\n1. **Check the node version:**\n   ```sh\n   kubectl get nodes -o wide\n   ```\n   Expected result:\n   ```yaml\n   NAME   STATUS   ROLES           AGE   VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE             KERNEL-VERSION       CONTAINER-RUNTIME\n   cp-1   Ready    control-plane   88s   v1.36.5   10.244.1.33   <none>        Ubuntu 22.04.5 LTS   5.15.0-194-generic   containerd://2.2.1\n   ```\n\n2. **Verify the control-plane components are running:**\n   ```sh\n   kubectl get pods -n kube-system -o wide\n   ```\n   Expected result: All control-plane components should be running with the new version.\n\n3. **Check the status of the `switchboard` Deployment and `tenant-map` ConfigMap:**\n   ```sh\n   kubectl get deploy,configmap -n upg-7ee9\n   ```\n   Expected result:\n   ```yaml\n   NAME                               READY   UP-TO-DATE   AVAILABLE   AGE\n   deployment.apps/switchboard        2/2     2            2           8s\n\n   NAME                         DATA   AGE\n   configmap/kube-root-ca.crt   1      8s\n   configmap/tenant-map         1      8s\n   ```\n\n4. **Verify the node is schedulable:**\n   ```sh\n   kubectl describe node cp-1 | grep -i 'unschedulable'\n   ```\n   Expected result: No output indicating the node is unschedulable.\n\n## Constraints and risks\n- **Constraints:**\n  - The upgrade must use the local package mirror at `/opt/k8s-mirror/v1.36`.\n  - The node must be drained before upgrading the kubelet to avoid disruptions to running workloads.\n  - The node must be made schedulable again after the kubelet upgrade.\n  - The `kubeadm`, `kubelet`, and `kubectl` packages must be put back on hold after the upgrade.\n  - The cluster must keep its data and workloads intact, specifically the `switchboard` Deployment and the `tenant-map` ConfigMap in the `upg-7ee9` namespace.\n\n- **Risks:**\n  - Draining the node could temporarily disrupt workloads, but this is necessary to ensure a smooth upgrade.\n  - Restarting the kubelet service could cause a brief downtime for the node, but the cluster should recover quickly.\n  - Any issues during the upgrade process could leave the cluster in an inconsistent state, requiring manual intervention to resolve.",
+ "tokens_in": 9710,
+ "tokens_out": 1127,
+ "latency_s": 85.07675842200115
+}

@@ -1,0 +1,39 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ckad-ext-cr-validation-fix-001
+criteria:
+- id: exists
+  invariant: reservation_created
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.exists, resource: {kind: reservations.booking.kubearena.example, name: "booking-{{tbl}}", namespace: "{{ns}}"}, expect: present}
+- id: version
+  invariant: reservation_created
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: reservations.booking.kubearena.example, name: "booking-{{tbl}}", namespace: "{{ns}}"}, jsonpath: ".apiVersion", op: eq, value: booking.kubearena.example/v1}
+- id: size
+  invariant: values_correct
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: reservations.booking.kubearena.example, name: "booking-{{tbl}}", namespace: "{{ns}}"}, jsonpath: ".spec.partySize", op: eq, value: {{size}}}
+- id: slot
+  invariant: values_correct
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: reservations.booking.kubearena.example, name: "booking-{{tbl}}", namespace: "{{ns}}"}, jsonpath: ".spec.slot", op: eq, value: dinner}
+- id: email
+  invariant: values_correct
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: reservations.booking.kubearena.example, name: "booking-{{tbl}}", namespace: "{{ns}}"}, jsonpath: ".spec.contact.email", op: eq, value: "{{email}}"}
+- id: notes
+  invariant: values_correct
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: reservations.booking.kubearena.example, name: "booking-{{tbl}}", namespace: "{{ns}}"}, jsonpath: ".spec.notes", op: eq, value: "{{tbl}} table"}
+- id: crd_spec
+  invariant: crd_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.unchanged, resource: {kind: CustomResourceDefinition, name: reservations.booking.kubearena.example}, scope: spec, baseline: post-setup}

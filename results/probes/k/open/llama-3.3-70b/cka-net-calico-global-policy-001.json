@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-global-policy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18992,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the GlobalNetworkPolicy `isolate-guests`. The policy has a selector that matches the `shop-58bb` namespace, and an ingress rule that denies traffic from namespaces whose name starts with `shop-58bb`. This means that the `reviews` pod in the `shop-58bb` namespace is being blocked from receiving traffic from other pods in the same namespace, including the `frontend` pod. The root cause is the incorrect namespace selector in the GlobalNetworkPolicy.\n\n## Plan\nTo fix the issue, we need to update the GlobalNetworkPolicy to allow traffic from pods in the same namespace. We can do this by changing the namespace selector to match only namespaces that end with `-guest`.\n\n```yml\napiVersion: crd.projectcalico.org/v1\nkind: GlobalNetworkPolicy\nmetadata:\n  name: isolate-guests\nspec:\n  ingress:\n  - action: Deny\n    source:\n      namespaceSelector: kubernetes.io/metadata.name ends with '-guest'\n  - action: Allow\n  order: 10\n  selector: projectcalico.org/namespace == 'shop-58bb'\n  tier: default\n  types:\n  - Ingress\n```\n\n## Verification\nTo verify that the issue is fixed, we can check the connectivity between the `frontend` pod and the `reviews` pod.\n\n```bash\nkubectl exec -it frontend-5c745cdd69-f7kz7 -n shop-58bb -- curl http://reviews:80\n```\n\nThis should return the `reviews-ok` message, indicating that the `frontend` pod can now connect to the `reviews` pod.\n\n## Constraints and risks\nThe task requires updating the existing GlobalNetworkPolicy in place, without deleting or re-creating it. We must also ensure that the Deployments, Service, namespace labels, and network plugin's DaemonSet are not changed. The main risk is that the updated policy may not be applied correctly, or may have unintended consequences on the network traffic in the cluster. Therefore, it's essential to test the changes thoroughly and monitor the cluster's behavior after applying the update.",
+ "tokens_in": 5755,
+ "tokens_out": 445,
+ "latency_s": 28.968508994206786
+}

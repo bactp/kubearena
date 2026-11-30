@@ -1,0 +1,100 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-calico-ippool-encap-001
+criteria:
+- id: checkout_reaches_app
+  invariant: cross_node_works
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: net.http
+    from: {namespace: '{{ns}}', labels: {app: checkout}}
+    url: http://10.96.{{oct}}.80/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 3
+    timeout_seconds: 3
+- id: probe_reaches_app
+  invariant: cross_node_works
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: net.http
+    from: {namespace: ka-probe}
+    url: http://10.96.{{oct}}.80/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 2
+    timeout_seconds: 3
+- id: cluster_dns_from_worker
+  invariant: dns_from_worker
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: net.dns, from: {namespace: '{{ns}}', labels: {app: worker}}, name: '{{app}}.{{ns}}.svc.cluster.local', expect: resolves, answer_regex: '10\.96\.{{oct}}\.80\b'}
+- id: same_node_still_works
+  invariant: same_node_works
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: net.http
+    from: {namespace: '{{ns}}', labels: {app: worker}}
+    url: http://10.96.{{oct}}.80/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 2
+    timeout_seconds: 3
+- id: pool_identity
+  invariant: pool_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: ippools.crd.projectcalico.org, name: default-ipv4-ippool}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.cidr, .spec.natOutgoing, .spec.blockSize]
+    baseline: post-setup
+- id: single_pool
+  invariant: pool_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.count
+    resource: {kind: ippools.crd.projectcalico.org}
+    op: eq
+    value: 1
+- id: calico_node_unchanged
+  invariant: pool_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: DaemonSet, name: calico-node, namespace: kube-system}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template]
+    baseline: post-setup
+- id: workloads_unchanged
+  invariant: workloads_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template, .spec.replicas]
+    baseline: post-setup
+- id: service_unchanged
+  invariant: workloads_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Service, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec]
+    baseline: post-setup

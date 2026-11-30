@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-vxlan-port-blocked-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19396,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe root cause is a host firewall rule on worker `w-1` blocking incoming traffic to the `profile` pod's IP (`192.168.184.194`) or the Service's ClusterIP (`10.96.226.80`) from external nodes. Since `cache` (on `w-1`) can reach `profile` (on `w-1`) via localhost or direct pod IP, but `frontend` (on `cp-1`) cannot, the blockage is specific to traffic arriving at `w-1`'s network interface from other nodes. This is a classic symptom of `ufw` or `iptables` rules added during \"host hardening\" that drop packets destined for the CNI pod subnet (`192.168.0.0/16`) or the Service CIDR (`10.96.0.0/12`) on the `eth0`/`cali+` interfaces.\n\n## Plan\n1. SSH into `w-1` and check `ufw` status.\n2. If `ufw` is active, remove the rule blocking the CNI or Service CIDR, or simply disable `ufw` if it was the hardening change (since Kubernetes manages its own `iptables`/`nftables` via `kube-proxy` and Calico).\n3. Ensure the fix persists across reboots by disabling `ufw` or ensuring the allow rules are permanent.\n\nCommands:\n```bash\nssh w-1\nsudo ufw status verbose\n# If active and blocking, disable it to restore connectivity immediately:\nsudo ufw disable\n# Verify it is disabled:\nsudo ufw status\nexit\n```\n*Note: If `ufw` is not the culprit, check `iptables -L -n` for custom DROP rules on the `INPUT` or `FORWARD` chains targeting the pod CIDR, and flush them. However, `ufw` is the most common \"hardening\" tool on Ubuntu.*\n\n## Verification\n1. From the `frontend` pod on `cp-1`, test connectivity to the `profile` service:\n   ```bash\n   kubectl -n mesh-58bb exec -it frontend-5c745cdd69-jxn79 -- wget -qO- http://profile.mesh-58bb.svc.cluster.local:80\n   ```\n   Expected output: `profile-ok`\n2. Verify the `profile` pod is reachable by IP from `cp-1` (optional, but confirms routing):\n   ```bash\n   kubectl -n mesh-58bb exec -it frontend-5c745cdd69-jxn79 -- wget -qO- http://192.168.184.194:80\n   ```\n   Expected output: `profile-ok`\n3. Confirm `ufw` is disabled on `w-1` to ensure persistence:\n   ```bash\n   ssh w-1 sudo ufw status\n   ```\n   Expected output: `Status: inactive`\n\n## Constraints and risks\n- **Do not change Deployments/Services**: The plan only modifies node-level firewall settings, not Kubernetes objects.\n- **Do not reconfigure CNI**: We are not touching Calico or `kube-proxy` configurations.\n- **Persistence**: Disabling `ufw` ensures the rule does not re-apply on reboot. If `ufw` must remain enabled for other reasons, specific allow rules for `192.168.0.0/16` and `10.96.0.0/12` must be added permanently, but disabling is safer for cluster operation.\n- **Risk**: Disabling `ufw` reduces host-level security on `w-1`. However, Kubernetes network policies and CNI (Calico) provide the necessary isolation for the cluster. The \"hardening\" change was likely misapplied, breaking cluster networking.",
+ "tokens_in": 6585,
+ "tokens_out": 869,
+ "latency_s": 24.95788557268679
+}

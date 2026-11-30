@@ -1,0 +1,4 @@
+# Hints
+1. `etcdctl` is on `cp-1` (run it with sudo to read the certificates), and the etcd static pod has it too: `kubectl -n kube-system exec etcd-cp-1 -- etcdctl version`. Its manifest `/etc/kubernetes/manifests/etcd.yaml` shows the client URL and the certificate files that etcd itself uses, and which host directories it mounts.
+2. `etcdctl snapshot save <file>` needs `--endpoints`, `--cacert`, `--cert` and `--key` (the `server` pair under `/etc/kubernetes/pki/etcd` works). With the pod's `etcdctl` the path you give is a path inside the container: only a directory that is a hostPath mount of the pod ends up on the node.
+3. Create `/var/lib/etcd/backup` on the node first, then save to `/var/lib/etcd/backup/<name>.db`, and verify with `etcdutl snapshot status` (or `etcdctl snapshot status`) through the same `kubectl exec`.

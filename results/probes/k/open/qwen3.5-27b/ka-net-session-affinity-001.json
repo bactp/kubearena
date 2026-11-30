@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-session-affinity-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19418,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `session` Service currently has `sessionAffinity: None` and `type: ClusterIP`.\n1.  **Missing Stickiness:** Without `sessionAffinity: ClientIP`, the kube-proxy load balancer distributes requests round-robin (or random) across the 3 replicas. Since the application stores cart data in local memory, a user's second request hitting a different replica results in a \"disappearing\" cart.\n2.  **Missing External Access:** The Service is `ClusterIP` only, making it unreachable from outside the cluster (e.g., `cp-1:31519`).\n3.  **Missing Timeout:** The default session affinity timeout is 10800 seconds (3 hours), but the requirement specifies exactly 7200 seconds (2 hours).\n\n## Plan\nUpdate the `session` Service in namespace `cart-7ee9` to:\n1.  Change `type` to `NodePort` to expose the service externally.\n2.  Set `nodePort` to `31519` for the `http` port.\n3.  Set `sessionAffinity` to `ClientIP`.\n4.  Add the annotation `service.kubernetes.io/session-affinity-timeout: \"7200\"` to enforce the 2-hour stickiness.\n5.  Preserve the existing `clusterIP` (`10.108.181.32`) by explicitly including it in the spec.\n\n**Command:**\n```bash\nkubectl patch service session -n cart-7ee9 --type=merge -p '{\n  \"spec\": {\n    \"type\": \"NodePort\",\n    \"ports\": [{\"name\": \"http\", \"port\": 80, \"targetPort\": 8346, \"nodePort\": 31519}],\n    \"sessionAffinity\": \"ClientIP\",\n    \"clusterIP\": \"10.108.181.32\"\n  },\n  \"metadata\": {\n    \"annotations\": {\n      \"service.kubernetes.io/session-affinity-timeout\": \"7200\"\n    }\n  }\n}'\n```\n\n## Verification\n1.  **Check Service Spec:**\n    ```bash\n    kubectl get service session -n cart-7ee9 -o yaml\n    ```\n    *Expected:* `type: NodePort`, `nodePort: 31519`, `sessionAffinity: ClientIP`, and the annotation `service.kubernetes.io/session-affinity-timeout: \"7200\"`. `clusterIP` must remain `10.108.181.32`.\n\n2.  **Check External Connectivity:**\n    From the workstation (or `cp-1` node):\n    ```bash\n    curl http://<cp-1-external-ip>:31519/\n    ```\n    *Expected:* Returns the hostname of one of the `session` pods. Repeated requests from the same IP should return the same hostname.\n\n3.  **Check Replicas:**\n    ```bash\n    kubectl get deploy session -n cart-7ee9\n    ```\n    *Expected:* `3/3` available replicas.\n\n## Constraints and risks\n-   **Do not delete/recreate:** The task explicitly forbids deleting the Service to preserve the `ClusterIP` (`10.108.181.32`). Using `kubectl patch` or `edit` ensures the UID and IP remain stable.\n-   **Replica Count:** The Deployment must remain at 3 replicas; the Service change does not affect this, but we must not alter the Deployment.\n-   **Application Code:** No changes to the `busybox` command or image are allowed.\n-   **Timeout Precision:** The annotation `service.kubernetes.io/session-affinity-timeout` is required to override the default 10800s to the requested 7200s.\n-   **Port Conflict:** Ensure port `31519` is not already in use by another Service on the node (unlikely in this isolated test cluster, but a risk in production).",
+ "tokens_in": 6746,
+ "tokens_out": 905,
+ "latency_s": 28.08744599763304
+}

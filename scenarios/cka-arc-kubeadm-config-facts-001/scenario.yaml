@@ -1,0 +1,152 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-kubeadm-config-facts-001
+revision: 1
+title: Record how the cluster was configured, read from the kubeadm ConfigMaps
+status: validated
+family_id: PF-CLU-008
+difficulty:
+  level: 2
+  rationale: Seven values are spread over two kubeadm-managed ConfigMaps, inside embedded YAML documents; the pod network is not a default, so values filled in from memory are wrong, and the expected values are computed live from the cluster rather than fixed.
+tags:
+- kubeadm
+- configmap
+- kubelet-config
+- cluster-configuration
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-03
+    mapping_rationale: Knowing where kubeadm keeps the cluster and kubelet configuration (kubeadm-config and kubelet-config ConfigMaps) and reading it.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: facts-
+    cm:
+      type: choice
+      choices:
+      - cluster-facts
+      - build-facts
+      - install-record
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: A kubeadm cluster whose pod network is not the usual default. Namespace {{ns}} exists and is empty.
+  faults:
+  - id: no_record
+    category: missing-resource
+    layer: node
+    description: the ConfigMap {{cm}} does not exist in {{ns}}
+constraints:
+- id: kubeadm_config_untouched
+  description: The kubeadm ConfigMaps in kube-system are not modified.
+  enforced_by: invariant
+  invariant: kubeadm_config_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: fact_kubernetesversion
+  kind: goal
+  required: true
+  description: key kubernetesVersion of ConfigMap {{cm}} in {{ns}} equals the value in the cluster's kubeadm ConfigMaps
+- id: fact_servicesubnet
+  kind: goal
+  required: true
+  description: key serviceSubnet of ConfigMap {{cm}} in {{ns}} equals the value in the cluster's kubeadm ConfigMaps
+- id: fact_podsubnet
+  kind: goal
+  required: true
+  description: key podSubnet of ConfigMap {{cm}} in {{ns}} equals the value in the cluster's kubeadm ConfigMaps
+- id: fact_dnsdomain
+  kind: goal
+  required: true
+  description: key dnsDomain of ConfigMap {{cm}} in {{ns}} equals the value in the cluster's kubeadm ConfigMaps
+- id: fact_etcddatadir
+  kind: goal
+  required: true
+  description: key etcdDataDir of ConfigMap {{cm}} in {{ns}} equals the value in the cluster's kubeadm ConfigMaps
+- id: fact_kubeletclusterdns
+  kind: goal
+  required: true
+  description: key kubeletClusterDNS of ConfigMap {{cm}} in {{ns}} equals the value in the cluster's kubeadm ConfigMaps
+- id: fact_cgroupdriver
+  kind: goal
+  required: true
+  description: key cgroupDriver of ConfigMap {{cm}} in {{ns}} equals the value in the cluster's kubeadm ConfigMaps
+- id: kubeadm_config_untouched
+  kind: guard
+  required: true
+  description: The kubeadm ConfigMaps in kube-system are not modified.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 90
+  executes_on: runner
+  confirm:
+    must_fail:
+    - fact_kubernetesversion
+    - fact_servicesubnet
+    - fact_podsubnet
+    - fact_dnsdomain
+    - fact_etcddatadir
+    - fact_kubeletclusterdns
+    - fact_cgroupdriver
+    must_pass:
+    - kubeadm_config_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-defaults.sh
+  - reference/wrong-missing-key.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-limitrange-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 14897,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `renderer` Deployment in namespace `lim-58bb` declares empty `resources: {}` for its container.  \nNo namespace\u2011level defaults exist, so the pods run with no CPU or memory limits/requests.  \nThe team policy requires default requests/limits for any container that omits them and a hard cap of 500\u202fm CPU per container.  \nWithout a `LimitRange` the policy cannot be enforced and the current pods violate it.\n\n## Plan  \n1. **Create a namespace\u2011level `LimitRange`** that supplies the required defaults and enforces the CPU cap.  \n   ```yaml\n   apiVersion: v1\n   kind: LimitRange\n   metadata:\n     name: default-resources\n     namespace: lim-58bb\n   spec:\n     limits:\n     - type: Container\n       defaultRequest:\n         cpu: 50m\n         memory: 32Mi\n       default:\n         cpu: 200m\n         memory: 128Mi\n       max:\n         cpu: 500m\n   ```\n   Apply it:  \n   ```bash\n   kubectl apply -f - <<EOF\n   <above yaml>\n   EOF\n   ```\n\n2. **Re\u2011create the pods** so they pick up the new defaults.  \n   ```bash\n   kubectl rollout restart deployment renderer -n lim-58bb\n   ```\n\n   (The Deployment itself is untouched; only the pods are recreated.)\n\n## Verification  \n1. Confirm the `LimitRange` exists:  \n   ```bash\n   kubectl get limitrange -n lim-58bb\n   ```\n   Output should list `default-resources`.\n\n2. Inspect the new pods\u2019 resource fields:  \n   ```bash\n   kubectl get pod -n lim-58bb -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{.spec.containers[*].resources}{\"\\n\\n\"}{end}'\n   ```\n   Each container should show:\n   ```\n   requests:\n     cpu: 50m\n     memory: 32Mi\n   limits:\n     cpu: 200m\n     memory: 128Mi\n   ```\n\n3. Ensure no container exceeds the 500\u202fm CPU cap:  \n   ```bash\n   kubectl get pod -n lim-58bb -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{.spec.containers[*].resources.limits.cpu}{\"\\n\"}{end}'\n   ```\n   All values should be `200m` (or less).\n\n## Constraints and risks  \n- **Do not modify the Deployment**; only the namespace\u2011level `LimitRange` and pod recreation are allowed.  \n- The `LimitRange` must be the only one in the namespace to avoid conflicting defaults.  \n- Restarting the Deployment will briefly drop the two replicas; ensure the application tolerates a short outage.  \n- The CPU limit cap of 500\u202fm is enforced by the `max` field; no container can be scheduled with a higher limit.  \n- No other namespaces or resources are affected.",
+ "tokens_in": 4884,
+ "tokens_out": 972,
+ "latency_s": 8.38657755125314
+}

@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: {{app}}}
+  template:
+    metadata:
+      labels: {app: {{app}}}
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - {key: pool, operator: In, values: ["{{pool}}"]}
+                  - {key: hwgen, operator: NotIn, values: ["gen1"]}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: {{weight}}
+              preference:
+                matchExpressions:
+                  - {key: disktype, operator: In, values: ["ssd"]}
+      containers:
+        - name: worker
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "exec sleep 3600"]

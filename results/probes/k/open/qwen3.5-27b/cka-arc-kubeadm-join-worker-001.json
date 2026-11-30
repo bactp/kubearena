@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-kubeadm-join-worker-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23073,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe node `w-1` is missing from the cluster because it was reset with `kubeadm reset`, removing its kubelet configuration and certificates. The Deployment `inventory` in namespace `join-58bb` has a `nodeSelector` for `kubernetes.io/hostname: w-1`, causing its pod to remain `Pending` as the scheduler cannot find a matching node. Additionally, all existing bootstrap tokens have been removed, preventing `w-1` from rejoining the cluster automatically.\n\n## Plan\n1. **Generate a new bootstrap token** on `cp-1` with a short expiration (e.g., 1 hour) and no admin privileges:\n   ```bash\n   ssh cp-1 -- sudo kubeadm token create --ttl=1h --print-join-command\n   ```\n   Copy the output command (e.g., `kubeadm join 10.244.2.204:6443 --token <token> --discovery-token-ca-cert-hash sha256:<hash>`).\n\n2. **Join `w-1` to the cluster** using the generated command:\n   ```bash\n   ssh w-1 -- sudo <join-command-from-step-1>\n   ```\n   Ensure the node name is `w-1` (default behavior if hostname matches).\n\n3. **Verify node readiness** on `cp-1`:\n   ```bash\n   kubectl get nodes\n   ```\n   Wait for `w-1` to show `Ready`.\n\n4. **Confirm pod scheduling**:\n   ```bash\n   kubectl get pods -n join-58bb -o wide\n   ```\n   The `inventory` pod should transition from `Pending` to `Running` on `w-1`.\n\n## Verification\n- `kubectl get nodes` shows `w-1` with `STATUS=Ready`.\n- `kubectl get pods -n join-58bb -o wide` shows the `inventory` pod with `STATUS=Running` and `NODE=w-1`.\n- `kubectl describe pod -n join-58bb <pod-name>` confirms no scheduling errors.\n\n## Constraints and risks\n- **Do not use admin credentials**: The bootstrap token must be created without `--usage=certificatesigning` or `--usage=signing` to avoid granting admin rights.\n- **Token expiration**: The token must expire (use `--ttl`), as required.\n- **Node name**: Ensure `w-1` joins with the exact hostname `w-1` to match the `nodeSelector`.\n- **No cluster disruption**: Avoid modifying control-plane components or existing nodes.\n- **Network/CNI**: Calico is already installed; no additional CNI configuration is needed on `w-1`.",
+ "tokens_in": 9083,
+ "tokens_out": 599,
+ "latency_s": 19.55523732677102
+}

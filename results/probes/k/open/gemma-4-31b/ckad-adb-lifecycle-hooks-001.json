@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-lifecycle-hooks-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19823,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Deployment `welcome` is currently serving an empty directory `/srv/www`, resulting in 404 errors. It lacks the required environment variables (`BANNER`, `POD_NAME`), the `postStart` lifecycle hook to generate the `index.html` file, the `preStop` lifecycle hook for graceful shutdown, and the updated `terminationGracePeriodSeconds`.\n\n## Plan\nI will patch the Deployment `welcome` in namespace `hook-4768` to add the environment variables, lifecycle hooks, and the termination grace period.\n\n**Command:**\n```bash\nkubectl patch deployment welcome -n hook-4768 --type='json' -p='[\n  {\n    \"op\": \"add\",\n    \"path\": \"/spec/template/spec/containers/0/env\",\n    \"value\": [\n      {\"name\": \"BANNER\", \"value\": \"cedar-5\"},\n      {\"name\": \"POD_NAME\", \"valueFrom\": {\"fieldRef\": {\"fieldPath\": \"metadata.name\"}}}\n    ]\n  },\n  {\n    \"op\": \"add\",\n    \"path\": \"/spec/template/spec/containers/0/lifecycle\",\n    \"value\": {\n      \"postStart\": {\n        \"exec\": {\n          \"command\": [\"/bin/sh\", \"-c\", \"echo \\\"$BANNER served by $POD_NAME\\\" > /srv/www/index.html\"]\n        }\n      },\n      \"preStop\": {\n        \"exec\": {\n          \"command\": [\"/bin/sh\", \"-c\", \"sleep 15\"]\n        }\n      }\n    }\n  },\n  {\n    \"op\": \"replace\",\n    \"path\": \"/spec/template/spec/terminationGracePeriodSeconds\",\n    \"value\": 45\n  }\n]'\n```\n\n## Verification\n1. **Check Deployment configuration:**\n   `kubectl get deployment welcome -n hook-4768 -o yaml`\n   Verify `BANNER`, `POD_NAME` (fieldRef), `postStart` (echo to index.html), `preStop` (sleep 15), and `terminationGracePeriodSeconds: 45` are present.\n2. **Verify content delivery:**\n   Run a temporary pod to curl the service:\n   `kubectl run curl-test --image=curlimages/curl -i --rm --restart=Never -n hook-4768 -- curl http://welcome.hook-4768.svc.cluster.local/`\n   The output should be: `cedar-5 served by welcome-XXXXX-XXXXX`.\n\n## Constraints and risks\n- **Do not delete the Deployment:** Use `patch` or `edit` to maintain the object identity.\n- **Preserve existing settings:** The `command`, `args`, `replicas` (2), and `volumes` must remain unchanged.\n- **Hook dependency:** The `postStart` hook must use the environment variables defined in the container spec.\n- **Grace period:** The `terminationGracePeriodSeconds` must be at least 15s (preStop) + some buffer; the task explicitly requires 45s.",
+ "tokens_in": 7282,
+ "tokens_out": 701,
+ "latency_s": 40.38684491626918
+}

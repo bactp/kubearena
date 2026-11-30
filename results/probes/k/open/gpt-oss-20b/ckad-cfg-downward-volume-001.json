@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-cfg-downward-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18698,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `reflector` pod mounts an `emptyDir` volume at `/etc/podinfo`, but no files are written into it.  \nThe Deployment does not use the Downward API, so the pod\u2019s labels and namespace are never exposed as files.  \nBecause the HTTP server serves whatever is in `/etc/podinfo`, the endpoints `/labels` and `/namespace` return empty responses.\n\n## Plan  \n1. **Patch the Deployment** to replace the `emptyDir` volume with a `projected` volume that uses the Downward API to create two files:  \n   * `labels` \u2013 contains the pod\u2019s labels (`metadata.labels`).  \n   * `namespace` \u2013 contains the pod\u2019s namespace (`metadata.namespace`).  \n   The mount path (`/etc/podinfo`) and image (`busybox:1.36.1`) remain unchanged.\n\n```bash\nkubectl patch deployment reflector -n meta-58bb --type=merge -p '\n{\n  \"spec\": {\n    \"template\": {\n      \"spec\": {\n        \"volumes\": [\n          {\n            \"name\": \"podinfo\",\n            \"projected\": {\n              \"sources\": [\n                {\n                  \"downwardAPI\": {\n                    \"items\": [\n                      {\n                        \"path\": \"labels\",\n                        \"fieldRef\": {\n                          \"fieldPath\": \"metadata.labels\"\n                        }\n                      },\n                      {\n                        \"path\": \"namespace\",\n                        \"fieldRef\": {\n                          \"fieldPath\": \"metadata.namespace\"\n                        }\n                      }\n                    ]\n                  }\n                }\n              ]\n            }\n          }\n        ]\n      }\n    }\n  }\n}\n'\n```\n\n2. **Verify** that the pod restarts automatically (Deployment will roll out the new spec).  \n3. **Check** the contents of the files and the HTTP responses.\n\n## Verification  \n```bash\n# Get the new pod name\nPOD=$(kubectl get pod -n meta-58bb -l app=reflector -o jsonpath='{.items[0].metadata.name}')\n\n# Inspect the files inside the pod\nkubectl exec -n meta-58bb $POD -- cat /etc/podinfo/labels\nkubectl exec -n meta-58bb $POD -- cat /etc/podinfo/namespace\n\n# Expected output\n# labels: app=reflector\n# namespace: meta-58bb\n\n# Test HTTP endpoints\ncurl -s http://reflector.meta-58bb.svc.cluster.local/labels\ncurl -s http://reflector.meta-58bb.svc.cluster.local/namespace\n\n# Expected responses\n# app=reflector\n# meta-58bb\n```\n\nIf the above commands return the expected strings, the task is complete.\n\n## Constraints and risks  \n* **Image & mount path** must stay exactly `busybox:1.36.1` and `/etc/podinfo`.  \n* The Service (`reflector`) and its port mapping (80 \u2192 8507) must remain unchanged.  \n* The patch only modifies the `volumes` section; no other Deployment fields are altered, so existing labels, annotations, and selectors are preserved.  \n* The pod will restart once, causing a brief downtime; this is acceptable for the task.",
+ "tokens_in": 5979,
+ "tokens_out": 1466,
+ "latency_s": 10.49101210385561
+}

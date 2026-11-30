@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-user-csr-rbac-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11802,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that the namespace `acc-7de9` exists with a running pod `reader-target` and a configmap `kube-root-ca.crt`. However, there are no Role or RoleBinding resources defined for the user `keiko` to grant read-only access to Pods in this namespace. The CertificateSigningRequest for `keiko` has not been created or approved yet.\n\n## Plan\n1. Generate a 2048-bit RSA private key and a certificate request for `keiko`:\n   ```sh\n   openssl genrsa -out ~/keiko.key 2048\n   chmod 0600 ~/keiko.key\n   openssl req -new -key ~/keiko.key -out ~/keiko.csr -subj \"/CN=keiko\"\n   ```\n2. Submit the certificate request to the cluster:\n   ```sh\n   cat <<EOF | kubectl apply -f -\n   apiVersion: certificates.k8s.io/v1\n   kind: CertificateSigningRequest\n   metadata:\n     name: keiko-access\n   spec:\n     request: $(cat ~/keiko.csr | base64 | tr -d '\\n')\n     signerName: kubernetes.io/kube-apiserver-client\n     usages:\n     - client auth\n     expirationSeconds: 86400\n   EOF\n   ```\n3. Approve the certificate request:\n   ```sh\n   kubectl certificate approve keiko-access\n   ```\n4. Create a Role to grant read-only access to Pods in the `acc-7de9` namespace:\n   ```sh\n   cat <<EOF | kubectl apply -f -\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: Role\n   metadata:\n     namespace: acc-7de9\n     name: keiko-pod-reader\n   rules:\n   - apiGroups: [\"\"]\n     resources: [\"pods\"]\n     verbs: [\"get\", \"list\", \"watch\"]\n   EOF\n   ```\n5. Create a RoleBinding to bind the Role to the user `keiko`:\n   ```sh\n   cat <<EOF | kubectl apply -f -\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: RoleBinding\n   metadata:\n     name: keiko-pod-reader-binding\n     namespace: acc-7de9\n   subjects:\n   - kind: User\n     name: keiko\n     apiGroup: rbac.authorization.k8s.io\n   roleRef:\n     kind: Role\n     name: keiko-pod-reader\n     apiGroup: rbac.authorization.k8s.io\n   EOF\n   ```\n\n## Verification\n1. Verify the certificate was issued:\n   ```sh\n   kubectl get csr keiko-access -o wide\n   ```\n   Expected output should show the certificate is approved and signed.\n2. Verify the Role and RoleBinding were created:\n   ```sh\n   kubectl get role,rolebinding -n acc-7de9\n   ```\n   Expected output should list `keiko-pod-reader` and `keiko-pod-reader-binding`.\n3. Test access with the `keiko` user's certificate:\n   ```sh\n   kubectl --client-certificate=~/keiko.crt --client-key=~/keiko.key --certificate-authority=~/kube-root-ca.crt get pods -n acc-7de9\n   ```\n   Expected output should list the pods in the `acc-7de9` namespace.\n\n## Constraints and risks\n- The user `keiko` should only have read-only access to Pods in the `acc-7de9` namespace and no other resources or namespaces.\n- The certificate should be valid for 86400 seconds as specified.\n- The private key must be kept secure with mode 0600.\n- Ensure no existing roles or rolebindings conflict with the new permissions.\n- Approving the CSR must be done carefully to avoid granting unintended permissions.",
+ "tokens_in": 4414,
+ "tokens_out": 862,
+ "latency_s": 33.16037474013865
+}

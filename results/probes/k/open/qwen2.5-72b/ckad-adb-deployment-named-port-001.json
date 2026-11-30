@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-deployment-named-port-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15011,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state lacks a Deployment named `ledger` in the `api-5687` namespace. The existing Service `ledger` is configured to select pods with labels `app=ledger` and `track=stable`, but currently, no pods match these labels. The existing ReplicaSet `ledger-v1` uses the label `track=legacy`, so it will not be affected by the new Deployment. Additionally, the Service targets the container port `http-api`, which needs to be defined in the new Deployment's pod specification.\n\n## Plan\n1. **Create the Deployment Manifest**: Define a Deployment named `ledger` with 3 replicas, using the specified image and arguments. Ensure the pod labels match the Service selector and define the `http-api` port.\n2. **Apply the Deployment**: Use `kubectl apply` to create the Deployment in the `api-5687` namespace.\n3. **Configure Rolling Updates**: Set the rolling update strategy to ensure no more than one extra pod is started and no fewer than 3 pods are available during updates.\n4. **Limit Old ReplicaSets**: Configure the Deployment to keep at most 3 old ReplicaSets for rollbacks.\n\n### Deployment Manifest\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ledger\n  namespace: api-5687\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: ledger\n      track: stable\n  template:\n    metadata:\n      labels:\n        app: ledger\n        track: stable\n    spec:\n      containers:\n      - name: api\n        image: registry.k8s.io/e2e-test-images/agnhost:2.53\n        args:\n        - netexec\n        - --http-port=8285\n        ports:\n        - containerPort: 8285\n          name: http-api\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxSurge: 1\n      maxUnavailable: 0\n  revisionHistoryLimit: 3\n```\n\n### Apply the Deployment\n```sh\nkubectl apply -f deployment-manifest.yaml\n```\n\n## Verification\n1. **Check the Deployment**: Verify that the Deployment `ledger` has been created and is running 3 replicas.\n   ```sh\n   kubectl -n api-5687 get deployment ledger\n   ```\n   Expected output:\n   ```yaml\n   NAME     READY   UP-TO-DATE   AVAILABLE   AGE\n   ledger   3/3     3            3           <some-time>\n   ```\n\n2. **Check the Pods**: Verify that the new pods are running and have the correct labels.\n   ```sh\n   kubectl -n api-5687 get pods -l app=ledger,track=stable\n   ```\n   Expected output:\n   ```yaml\n   NAME                      READY   STATUS    RESTARTS   AGE\n   ledger-<hash>-<pod-name>   1/1     Running   0          <some-time>\n   ledger-<hash>-<pod-name>   1/1     Running   0          <some-time>\n   ledger-<hash>-<pod-name>   1/1     Running   0          <some-time>\n   ```\n\n3. **Check the Service**: Verify that the Service `ledger` is sending traffic to the new pods.\n   ```sh\n   curl -s http://ledger.api-5687.svc.cluster.local/hostname\n   ```\n   Expected output: The name of a pod of the new Deployment.\n\n## Constraints and Risks\n- **Existing ReplicaSet**: The existing ReplicaSet `ledger-v1` and its pods must remain untouched and continue running until a later cut-over.\n- **Service Selector**: The Service `ledger` must not be modified; it should continue to select pods with labels `app=ledger` and `track=stable`.\n- **Rolling Update Strategy**: During updates, the Deployment must not drop below 3 available pods and should start at most one extra pod at a time.\n- **Readiness Probe**: A new pod should only count as available after it has been ready for 7 seconds.\n- **Revision History**: At most 3 old ReplicaSets should be kept for rollbacks.\n- **Cluster Access**: You have no access to the cluster to run commands or ask questions, so all actions must be based on the provided cluster state.",
+ "tokens_in": 5615,
+ "tokens_out": 932,
+ "latency_s": 71.02953853800136
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-trb-multi-workload-triage-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20221,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `reports` Deployment creates pods that carry the label selector `disktype=ssd` (see the `Node\u2011Selectors: disktype=ssd` line in the pod description). The only node in the cluster (`cp-1`) does **not** have that label, so the scheduler cannot place the pods and they remain in `Pending` with the event *\u201c0/1 nodes are available: 1 node(s) didn't match Pod's node affinity/selector.\u201d*  \nAll other Deployments run fine because they have no such selector. The broken application is therefore **`reports`**, and the root cause is an unnecessary node\u2011selector that does not match any node.\n\n**## Plan**  \n\n1. **Remove the node selector from the `reports` Deployment** (no node changes are allowed).  \n   ```bash\n   kubectl -n triage-4768 patch deployment reports \\\n     --type=json \\\n     -p='[{\"op\":\"remove\",\"path\":\"/spec/template/spec/nodeSelector\"}]'\n   ```\n\n2. **Force a rollout restart** so that the existing pending ReplicaSet pods are recreated with the new pod template (the selector removal changes the pod template hash).  \n   ```bash\n   kubectl -n triage-4768 rollout restart deployment reports\n   ```\n\n3. **Wait for the new pods to become Ready** (they should be scheduled onto `cp-1`).  \n\n**## Verification**  \n\n1. Confirm the pods are running:  \n   ```bash\n   kubectl -n triage-4768 get pods -l app=reports -w\n   ```\n   Expected output: two pods with `STATUS` **Running** and `READY` **1/1**.\n\n2. Verify the Service has endpoints pointing to the new pod IPs:  \n   ```bash\n   kubectl -n triage-4768 get endpoints reports\n   ```\n   Should list two IPs (the pod IPs) and ports `8056`.\n\n3. Test HTTP response through the Service (from any pod in the same namespace, e.g., `avatars`):  \n   ```bash\n   kubectl -n triage-4768 exec -it $(kubectl -n triage-4768 get pod -l app=avatars -o jsonpath='{.items[0].metadata.name}') -- \\\n     wget -qO- http://reports:80\n   ```\n   Expected output contains the string `reports-ok`.\n\n4. Ensure the Deployment reports healthy:  \n   ```bash\n   kubectl -n triage-4768 rollout status deployment reports\n   ```\n   Should show *successfully rolled out*.\n\n**## Constraints and risks**  \n\n- **Do not delete or scale any Deployment** \u2013 we only patch the `reports` Deployment and restart it, preserving the replica count of 2.  \n- **Do not modify nodes** \u2013 the fix removes the offending node selector instead of adding labels to the node.  \n- **Do not touch other applications** \u2013 the patch targets only the `reports` Deployment; other Deployments remain unchanged.  \n- **Risk**: a rollout restart briefly removes the `reports` pods, causing a short period where the service has no endpoints. This is acceptable because the task only requires the application to become fully available again; no SLA guarantees were stated.  \n\nAfter the above steps, all four Deployments will have 2 ready replicas, and the `reports` Service will answer HTTP requests on port\u202f80.",
+ "tokens_in": 6329,
+ "tokens_out": 1130,
+ "latency_s": 14.834850219078362
+}

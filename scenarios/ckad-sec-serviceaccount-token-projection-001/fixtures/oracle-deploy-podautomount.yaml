@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: {{app}}}
+  template:
+    metadata:
+      labels: {app: {{app}}}
+    spec:
+      serviceAccountName: {{sa}}
+      automountServiceAccountToken: false
+      containers:
+        - name: main
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "if [ -s /var/run/tokens/token ]; then echo projected=yes; else echo projected=no; fi; if [ -e /var/run/secrets/kubernetes.io/serviceaccount/token ]; then echo default=present; else echo default=none; fi; exec sleep 86400"]
+          volumeMounts:
+            - {name: api-token, mountPath: /var/run/tokens, readOnly: true}
+      volumes:
+        - name: api-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: {{aud}}
+                  expirationSeconds: 3600
+                  path: token

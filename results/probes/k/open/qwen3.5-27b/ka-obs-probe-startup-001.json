@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-obs-probe-startup-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23499,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `importer` Deployment is stuck in a crash loop because the **liveness probe** is configured to start checking too early.\n- The application command explicitly sleeps for **25 seconds** before starting the HTTP server (`httpd`).\n- The current liveness probe has `initialDelaySeconds: 2` and `periodSeconds: 3` with `failureThreshold: 2`.\n- This means the first check happens at 2s, the second at 5s. Since the app isn't ready until 25s, the probe fails twice immediately, triggering a restart before the application can ever start.\n- The readiness probe also starts too early (`initialDelaySeconds` is missing, defaulting to 0), but the liveness probe is the immediate cause of the restarts.\n\n## Plan\nUpdate the `importer` Deployment to increase the `initialDelaySeconds` for the liveness probe to **30 seconds** (allowing the 25s startup + buffer) and set the readiness probe `initialDelaySeconds` to **30 seconds** as well.\n\nRun the following command to patch the deployment:\n\n```bash\nkubectl patch deployment importer -n probe-7ee9 --type='json' -p='[\n  {\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/initialDelaySeconds\", \"value\": 30},\n  {\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/readinessProbe/initialDelaySeconds\", \"value\": 30}\n]'\n```\n\n## Verification\n1. Check that the pods are no longer restarting and become Ready:\n   ```bash\n   kubectl get pods -n probe-7ee9 -w\n   ```\n   *Expected Result:* Both pods show `1/1` Ready and `0` Restarts (or stable restart count).\n\n2. Verify the probe configuration was applied:\n   ```bash\n   kubectl get deploy importer -n probe-7ee9 -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.initialDelaySeconds}'\n   ```\n   *Expected Result:* `30`\n\n3. Confirm the application is serving traffic:\n   ```bash\n   kubectl exec -n probe-7ee9 deploy/importer -- wget -qO- http://localhost:8346/healthz\n   ```\n   *Expected Result:* `ok`\n\n## Constraints and risks\n- **Liveness Probe Requirement:** The task requires keeping a liveness probe on `/healthz`. The fix preserves this probe but adjusts the timing so it only checks *after* the application is expected to be running.\n- **Replica Count:** The plan does not change the replica count (remains 2).\n- **Risk:** If the `initialDelaySeconds` is set too low (e.g., 25s), race conditions might still cause restarts if the node is under load. Setting it to 30s provides a safe buffer. If set too high, a hung application would take longer to be detected, but 30s is reasonable for a 25s startup time.",
+ "tokens_in": 8758,
+ "tokens_out": 677,
+ "latency_s": 20.03308590501547
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-failed-release-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16286,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe Helm release *watchtower* is stuck in a **failed** state because its Deployment has only one replica and the pod never leaves **ContainerCreating**. The node\u2019s CNI (Calico) is still reporting sandbox\u2011creation errors (`stat /var/lib/calico/nodename: no such file or directory`). While other system pods eventually start, the watchtower pod is still waiting for a network sandbox, so the Deployment never reports the required availability and Helm marks the release as failed.\n\n**## Plan**  \n\n1. **Confirm current release status**  \n   ```bash\n   helm status watchtower -n pkg-7ee9\n   ```\n\n2. **Force a Helm upgrade that keeps the existing chart values but overrides the two required ones**  \n   ```bash\n   helm upgrade watchtower ~/charts/pulse \\\n       -n pkg-7ee9 \\\n       --reuse-values \\\n       --set replicaCount=3 \\\n       --set greeting=service-restored \\\n       --force \\\n       --wait \\\n       --timeout 5m\n   ```\n   * `--reuse-values` preserves everything else (including the default image).  \n   * `--set replicaCount=3` creates three pods.  \n   * `--set greeting=service-restored` updates the env var.  \n   * `--force` replaces the existing Deployment/ReplicaSet even though the previous one is marked failed.  \n   * `--wait` blocks until the Deployment reports *available* (all 3 pods ready) or times\u2011out.\n\n3. **If the upgrade still hangs because the CNI is not providing a sandbox, restart the Calico node daemon so the missing `/var/lib/calico/nodename` is created**  \n   ```bash\n   kubectl delete pod -n kube-system -l k8s-app=calico-node\n   # the DaemonSet will recreate the pod; wait a few seconds\n   ```\n\n4. **Re\u2011run the Helm upgrade (step\u202f2) after the Calico pod is Ready** \u2013 the pods should now be able to obtain a network sandbox and become Ready.\n\n5. **Verify that the release record is still present** (no uninstall/delete of Secrets).  \n\n**## Verification**  \n\n```bash\n# 1. Helm reports the release as deployed\nhelm status watchtower -n pkg-7ee9\n# Expected: STATUS: deployed, LAST DEPLOYED: <recent timestamp>\n\n# 2. All three pods are Running and Ready\nkubectl get pods -n pkg-7ee9 -o wide\n# Expected: 3 pods, each READY 1/1, STATUS Running\n\n# 3. Deployment shows 3/3 replicas\nkubectl get deployment watchtower-pulse -n pkg-7ee9\n# Expected: DESIRED=3, CURRENT=3, AVAILABLE=3\n\n# 4. The greeting env var is set correctly\nkubectl exec -n pkg-7ee9 $(kubectl get pod -n pkg-7ee9 -l app.kubernetes.io/name=pulse -o jsonpath='{.items[0].metadata.name}') -- env | grep GREETING\n# Expected: GREETING=service-restored\n\n# 5. Service responds (optional)\nkubectl run -i --rm curl --image=busybox --restart=Never -- \\\n  wget -qO- http://watchtower-pulse.pkg-7ee9.svc.cluster.local:80/healthz\n# Expected: HTTP 200 (or any response indicating the container is serving)\n```\n\n**## Constraints and Risks**  \n\n| Requirement | How it is respected |\n|-------------|----------------------|\n| **Do not uninstall the release** | We only run `helm upgrade` (no `helm uninstall`). |\n| **Do not delete Helm Secrets** | No `kubectl delete secret` commands are used; Helm keeps its secret objects. |\n| **Use the chart\u2019s default image** | No `--set image=`; we rely on the chart\u2019s default (`registry.k8s.io/e2e-test-images/agnhost:3.0.1`). |\n| **Maintain existing namespace and other resources** | All commands target the existing `pkg-7ee9` namespace; only the Deployment/ReplicaSet are replaced. |\n| **Cluster stability** | Restarting only the Calico node pod (DaemonSet) is safe; it will be recreated automatically and does not delete any user workloads. |\n| **Idempotence** | If the upgrade succeeds on the first try, the extra Calico restart step is a no\u2011op. |\n\nFollowing the steps above brings the Helm release back to **deployed**, creates **3 ready replicas**, and sets the required `greeting` value while preserving all Helm metadata.",
+ "tokens_in": 5308,
+ "tokens_out": 1694,
+ "latency_s": 22.32551786955446
+}

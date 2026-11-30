@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-svc-stale-endpointslice-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17548,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Service `shipping` in namespace `eps-58bb` is missing a label selector. In the `describe service shipping` output, the `Selector` field is `<none>`, and the `Endpoints` list is empty. Because there is no selector, the Service cannot identify the pods created by the `shipping` Deployment, even though those pods are `Ready` and have the label `app=shipping`.\n\n## Plan\nUpdate the Service `shipping` to include the selector `app=shipping`. This will allow the Kubernetes endpoint controller to automatically populate the Service's endpoints with the IP addresses of the pods matching that label.\n\nCommand:\n```bash\nkubectl patch svc shipping -n eps-58bb -p '{\"spec\":{\"selector\":{\"app\":\"shipping\"}}}'\n```\n\n## Verification\n1. Check the Service description to ensure the selector is now set and endpoints are populated:\n   `kubectl -n eps-58bb describe service shipping`\n   *Expected: `Selector: app=shipping` and `Endpoints` should list the IPs of the two shipping pods.*\n\n2. Verify that the EndpointSlice has been created:\n   `kubectl -n eps-58bb get endpointslices -l kubernetes.io/service-name=shipping`\n   *Expected: One or more EndpointSlices found.*\n\n## Constraints and risks\n- **Constraint**: Do not delete or recreate the Service to preserve the `ClusterIP` (10.110.235.101). Using `kubectl patch` or `kubectl edit` modifies the existing resource in place.\n- **Constraint**: Do not change the Deployment. The plan only modifies the Service.\n- **Risk**: Incorrectly typing the label key or value would result in the Service continuing to have no endpoints. The label `app=shipping` is verified from the Deployment's `spec.selector.matchLabels`.",
+ "tokens_in": 6292,
+ "tokens_out": 403,
+ "latency_s": 23.82040696591139
+}

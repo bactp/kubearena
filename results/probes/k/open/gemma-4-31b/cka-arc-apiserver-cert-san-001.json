@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-apiserver-cert-san-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19364,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Kubernetes API server's serving certificate (`/etc/kubernetes/pki/apiserver.crt`) does not include the DNS name `control.lab.example` or the IP address `192.0.2.77` in its Subject Alternative Names (SANs). Consequently, TLS clients attempting to connect via these identifiers will encounter certificate validation errors.\n\n## Plan\n1.  **SSH into cp-1** and switch to root.\n2.  **Create a CSR configuration file** (`apiserver.conf`) containing the existing SANs plus the new ones:\n    *   DNS: `cp-1`, `kubernetes`, `kubernetes.default`, `kubernetes.default.svc`, `kubernetes.default.svc.cluster.local`\n    *   IPs: `10.96.0.1`, `10.244.1.160`\n    *   **New DNS**: `control.lab.example`\n    *   **New IP**: `192.0.2.77`\n3.  **Generate a new Certificate Signing Request (CSR)** using the existing API server key:\n    `openssl req -new -key /etc/kubernetes/pki/apiserver.key -out apiserver.csr -config apiserver.conf -subj \"/CN=kubernetes\"`\n4.  **Sign the CSR** using the cluster CA:\n    `openssl x509 -req -in apiserver.csr -CA /etc/kubernetes/pki/ca.crt -CAkey /etc/kubernetes/pki/ca.key -CAcreateserial -out /etc/kubernetes/pki/apiserver.crt -days 3650 -extfile apiserver.conf -extensions v3_req`\n5.  **Restart the API server** to pick up the new certificate. Since it is a static pod, moving the manifest file triggers a restart:\n    `sudo mv /etc/kubernetes/manifests/kube-apiserver.yaml /tmp/ && sudo mv /tmp/kube-apiserver.yaml /etc/kubernetes/manifests/`\n\n## Verification\n1.  **Check the certificate SANs**:\n    `sudo openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -ext subjectAltName`\n    *   *Expected*: Output must list all original SANs plus `DNS:control.lab.example, IP Address:192.0.2.77`.\n2.  **Verify API server availability**:\n    `kubectl get nodes`\n    *   *Expected*: Command succeeds, confirming the API server restarted successfully.\n\n## Constraints and risks\n*   **CA Integrity**: Must use the existing `ca.key` and `ca.crt`; do not generate a new CA.\n*   **Admin Access**: `/etc/kubernetes/admin.conf` must remain unchanged. Since we are using the existing CA, the admin client (which trusts the CA) will continue to work.\n*   **Availability**: Restarting the API server causes a brief period of downtime for the control plane.\n*   **Persistence**: The new certificate must overwrite `/etc/kubernetes/pki/apiserver.crt` to be used by the static pod.",
+ "tokens_in": 8016,
+ "tokens_out": 725,
+ "latency_s": 48.369709263555706
+}

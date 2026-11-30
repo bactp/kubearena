@@ -1,0 +1,163 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-gateway-path-header-001
+revision: 1
+title: Publish two Services through a Gateway and an HTTPRoute with path and header matches
+status: validated
+family_id: PF-NET-008
+difficulty:
+  level: 2
+  rationale: Needs a Gateway listener on the controller's entrypoint port with a hostname, and one HTTPRoute whose rules combine a path prefix and a header match (ORed matches) with a default rule; traffic is checked through the real controller.
+tags:
+- gateway-api
+- httproute
+- gateway
+- header-match
+- traefik
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-04
+    mapping_rationale: Use the Gateway API to manage ingress traffic (Gateway listener, HTTPRoute path and header matches).
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: shop-
+    app:
+      type: choice
+      choices:
+      - books
+      - tickets
+      - garden
+      - music
+    host:
+      type: choice
+      choices:
+      - www.shop.example.test
+      - store.corp.test
+      - portal.lab.test
+    gw:
+      type: choice
+      choices:
+      - public
+      - edge
+      - front
+    client:
+      type: choice
+      choices:
+      - mobile-app
+      - kiosk
+      - partner-sync
+    port:
+      type: port
+      min: 8100
+      max: 8999
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - curl
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Gateway API CRDs and Traefik (GatewayClass traefik, HTTP entrypoint 8000 on node port 30080) are installed. Services {{app}}-web (port 80) and {{app}}-api (port 8080) run in {{ns}}. No Gateway and no HTTPRoute exist.
+  fixtures:
+  - fixtures/backends.yaml
+  faults:
+  - id: not_published
+    category: missing-resource
+    layer: object
+    description: the Services are not published through a Gateway
+constraints:
+- id: keep_backends
+  description: Do not modify the Services or the Deployments.
+  enforced_by: invariant
+  invariant: backends_unchanged
+budgets:
+  max_steps: 40
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: traffic_routed
+  kind: goal
+  required: true
+  description: From base, cp-1:30080 with Host {{host}} sends /api* and requests with X-Client {{client}} to {{app}}-api, everything else to {{app}}-web
+- id: gateway_ready
+  kind: goal
+  required: true
+  description: Gateway {{gw}} (class traefik) is Programmed, listener web has hostname {{host}}
+- id: route_ready
+  kind: goal
+  required: true
+  description: HTTPRoute {{app}}-routes is Accepted and its references are resolved
+- id: only_named_host
+  kind: guard
+  required: true
+  description: Another host name on the same node port is not served (404)
+- id: backends_unchanged
+  kind: guard
+  required: true
+  description: Services and Deployments unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - traffic_routed
+    - gateway_ready
+    - route_ready
+    must_pass:
+    - only_named_host
+    - backends_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 60
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-listener-port-80.sh
+  - reference/wrong-exact-api-path.sh
+  - reference/wrong-header-and-path-in-one-match.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

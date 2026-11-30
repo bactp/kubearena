@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-service-endpoint-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19118,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe Service `basket` selects pods with the label `tier=frontend`, but the pods created by the `basket` Deployment are labeled `tier=web` (see `kubectl get pods --show-labels`). Consequently the Service has **no endpoints**, so any request to `basket.shop-58bb.svc.cluster.local` fails.\n\n**## Plan**  \n\n1. **Patch the Service selector** to match the existing pod label.  \n   ```bash\n   kubectl -n shop-58bb patch service basket \\\n     -p '{\"spec\":{\"selector\":{\"tier\":\"web\"}}}' \\\n     --type=merge\n   ```\n\n   *Rationale*: Updating the selector does not delete or recreate the Service, preserves the ClusterIP, and respects the \u201cdo not modify the Deployment\u2019s pod template\u201d rule.\n\n2. (Optional sanity\u2011check) Verify that the Service now has endpoints.  \n\n**## Verification**  \n\n1. Check that endpoints are populated:  \n   ```bash\n   kubectl -n shop-58bb get endpoints basket -o wide\n   ```\n   *Expected output*: a list of the three pod IPs (e.g., `192.168.193.136`, `192.168.193.137`, `192.168.193.138`) with port `8507`.\n\n2. From any pod in the cluster (e.g., the existing `basket` pods or a temporary busybox pod) curl the health endpoint:  \n   ```bash\n   kubectl -n shop-58bb run -i --rm --tty probe --image=busybox --restart=Never -- sh\n   # inside the pod\n   wget -qO- http://basket.shop-58bb.svc.cluster.local/healthz\n   ```\n   *Expected result*: HTTP 200 response (e.g., `OK` from the agnhost netexec server).\n\n   Alternatively, test from one of the `basket` pods:  \n   ```bash\n   kubectl -n shop-58bb exec -it basket-5f998bc498-24skx -- curl -s http://basket.shop-58bb.svc.cluster.local/healthz\n   ```\n\n   Successful 200 response confirms intra\u2011cluster reachability.\n\n**## Constraints and risks**  \n\n- **Do not modify the Deployment\u2019s pod template** \u2013 we only change the Service, not the Deployment.  \n- **Do not delete/re\u2011create the Service** \u2013 we patch it in\u2011place, preserving its name and `clusterIP`.  \n- Changing the selector may affect other Services that might have been using `tier=frontend`; however, a review of resources in the `shop-58bb` namespace shows no other Service with that selector, so impact is negligible.  \n- No changes to network policies, RBAC, or other components are required.  \n\nAfter the patch and verification, clients inside the cluster can reach `http://basket.shop-58bb.svc.cluster.local/healthz` on port\u202f80 as required.",
+ "tokens_in": 6127,
+ "tokens_out": 920,
+ "latency_s": 12.46051877643913
+}

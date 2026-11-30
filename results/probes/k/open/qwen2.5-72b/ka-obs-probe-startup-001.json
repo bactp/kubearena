@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-obs-probe-startup-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23499,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the liveness and readiness probes of the `importer` Deployment. The application takes approximately 25 seconds to start listening on the specified port, but the liveness and readiness probes are configured with very short initial delays and periods, causing them to fail before the application is fully up and running. Specifically:\n- The liveness probe has an `initialDelaySeconds` of 2 and a `periodSeconds` of 3.\n- The readiness probe has an `initialDelaySeconds` of 0 and a `periodSeconds` of 2.\n\nThese settings are too aggressive for an application that needs 25 seconds to start. As a result, the liveness probe fails, causing the container to be restarted repeatedly.\n\n## Plan\nTo fix this, we need to adjust the liveness and readiness probes to account for the 25-second startup time. We will increase the `initialDelaySeconds` for both probes and ensure the `periodSeconds` and `timeoutSeconds` are reasonable.\n\n1. **Edit the Deployment to update the probes:**\n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: importer\n     namespace: probe-7ee9\n   spec:\n     replicas: 2\n     selector:\n       matchLabels:\n         app: importer\n     template:\n       metadata:\n         labels:\n           app: importer\n       spec:\n         containers:\n         - name: web\n           image: busybox:1.36.1\n           command:\n           - sh\n           - -c\n           - sleep 25; mkdir -p /tmp/w; echo ok > /tmp/w/healthz; echo started > /tmp/w/index.html; exec httpd -f -p 8346 -h /tmp/w\n           livenessProbe:\n             httpGet:\n               path: /healthz\n               port: 8346\n             initialDelaySeconds: 30\n             periodSeconds: 10\n             timeoutSeconds: 5\n             failureThreshold: 3\n             successThreshold: 1\n           readinessProbe:\n             httpGet:\n               path: /healthz\n               port: 8346\n             initialDelaySeconds: 30\n             periodSeconds: 10\n             timeoutSeconds: 5\n             failureThreshold: 3\n             successThreshold: 1\n   ```\n\n2. **Apply the updated Deployment:**\n   ```sh\n   kubectl apply -f updated-importer-deployment.yaml -n probe-7ee9\n   ```\n\n## Verification\nAfter applying the updated Deployment, we can verify that the pods are no longer restarting and are in a Ready state.\n\n1. **Check the status of the pods:**\n   ```sh\n   kubectl -n probe-7ee9 get pods\n   ```\n   Expected output:\n   ```\n   NAME                          READY   STATUS    RESTARTS   AGE\n   importer-7c6457b957-27zxp     1/1     Running   0          1m\n   importer-7c6457b957-v2bd6     1/1     Running   0          1m\n   ```\n\n2. **Describe the pods to ensure they are not failing liveness or readiness probes:**\n   ```sh\n   kubectl -n probe-7ee9 describe pods\n   ```\n   Expected output:\n   - No `Unhealthy` events for liveness or readiness probes.\n   - `Ready` and `ContainersReady` conditions should be `True`.\n\n## Constraints and risks\n- **Keep a liveness probe on `/healthz`:** The liveness probe must remain to detect and restart hung applications.\n- **Keep 2 replicas:** The Deployment must maintain 2 replicas.\n- **Avoid breaking the application:** Ensure that the updated probes do not cause the application to be marked as unhealthy once it is fully started.\n- **Minimize downtime:** The changes should be applied in a way that minimizes disruption to the running application.",
+ "tokens_in": 8635,
+ "tokens_out": 855,
+ "latency_s": 63.88630680699862
+}

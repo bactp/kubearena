@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-externalname-alias-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 14596,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace `alias-58bb` has no service named `data-api`.  \nPods in that namespace resolve unqualified service names to the same namespace, so `http://data-api/` will only work if a Service called `data-api` exists in `alias-58bb`.  \nThe backend service `geo` lives in `alias-58bb-data`; we must expose it under the local name `data-api` without moving or copying any pods or endpoints.\n\n## Plan  \nCreate a Service of type **ExternalName** in `alias-58bb` that points to the fully\u2011qualified name of the `geo` service.  \nThe ExternalName service will return a CNAME record that resolves to `geo.alias-58bb-data.svc.cluster.local`, which in turn resolves to the ClusterIP of the `geo` service.  \nNo selectors or endpoints are needed.\n\n```yaml\n# data-api-service.yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: data-api\n  namespace: alias-58bb\nspec:\n  type: ExternalName\n  externalName: geo.alias-58bb-data.svc.cluster.local\n  ports:\n  - port: 80\n    targetPort: 80\n```\n\nApply it:\n\n```bash\nkubectl apply -f data-api-service.yaml\n```\n\n## Verification  \n1. Confirm the service exists and is of the correct type:\n\n```bash\nkubectl get svc data-api -n alias-58bb -o yaml\n```\n\nExpected output snippet:\n\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: data-api\n  namespace: alias-58bb\nspec:\n  type: ExternalName\n  externalName: geo.alias-58bb-data.svc.cluster.local\n  ports:\n  - port: 80\n    targetPort: 80\n```\n\n2. From the client pod, check DNS resolution:\n\n```bash\nkubectl exec -n alias-58bb client-844695685f-wwrb5 -- nslookup data-api\n```\n\nThe answer should show the IP of the `geo` service (e.g., `10.97.21.195`).\n\n3. Optionally, test connectivity:\n\n```bash\nkubectl exec -n alias-58bb client-844695685f-wwrb5 -- curl -s http://data-api/\n```\n\nThe request should reach the `geo` service (even if it returns a simple busybox response).\n\n## Constraints and risks  \n- **Do not modify** anything in `alias-58bb-data`.  \n- The solution uses an `ExternalName` Service, which does not create a ClusterIP or endpoints, so it does not interfere with existing networking.  \n- No other services or deployments are affected.  \n- The only change is the creation of `data-api` in `alias-58bb`.",
+ "tokens_in": 4807,
+ "tokens_out": 1260,
+ "latency_s": 10.598872996866703
+}

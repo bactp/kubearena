@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-node-capacity-diagnose-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20282,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe only pod from namespace **cap\u201158bb** that has a non\u2011zero CPU request is `big\u20117949dd67f6\u2011hdjjp` (700\u202fm on node **w\u20112**). The three `many` pods on **w\u20111** and the two `some` pods on **w\u20113** have no explicit CPU request (default\u202f0). Therefore the node with the highest total CPU *requests* for `cap\u201158bb` is **w\u20112** (700\u202fm\u202f\u2248\u202f35\u202f% of its 2\u202fCPU capacity). No node currently carries the label `capacity=tight`.\n\n**## Plan**  \n\n1. **Confirm the node does not already have the label**  \n   ```bash\n   kubectl get node w-2 -o jsonpath='{.metadata.labels.capacity}'\n   ```\n2. **Add the label to w\u20112 (and overwrite if it somehow already exists)**  \n   ```bash\n   kubectl label node w-2 capacity=tight --overwrite\n   ```\n3. **Ensure no other node has the label** (they don\u2019t, but run a clean\u2011up just in case)  \n   ```bash\n   for n in w-1 w-3 cp-1; do\n       kubectl label node $n capacity- 2>/dev/null || true\n   done\n   ```\n\n**## Verification**  \n\n- List nodes with the new label:  \n  ```bash\n  kubectl get nodes -L capacity\n  ```\n  Expected output (abridged):\n\n  ```\n  NAME   STATUS   ROLES           AGE   VERSION   CAPACITY\n  cp-1   Ready    control-plane   \u2026    v1.35.9   <none>\n  w-1    Ready    <none>          \u2026    v1.35.9   <none>\n  w-2    Ready    <none>          \u2026    v1.35.9   tight\n  w-3    Ready    <none>          \u2026    v1.35.9   <none>\n  ```\n\n- Verify that the label is present only on **w\u20112**:  \n  ```bash\n  kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{\"=\"}{.metadata.labels.capacity}{\"\\n\"}{end}'\n  ```\n  Should show `w-2=tight` and no `capacity` entry for the other nodes.\n\n**## Constraints and risks**  \n\n- **Do not modify any workloads** \u2013 only node labels are changed.  \n- The label must be **unique**: exactly one node (`w\u20112`) should have `capacity=tight`.  \n- Use `--overwrite` to avoid errors if the label already exists on the target node.  \n- Removing the label from other nodes (`capacity-`) is safe because they never had it.  \n- No changes to pod specs, deployments, or other resources are performed, preserving the existing workload placement.",
+ "tokens_in": 6485,
+ "tokens_out": 1016,
+ "latency_s": 14.15725917275995
+}

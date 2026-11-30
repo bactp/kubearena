@@ -1,0 +1,94 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ckad-adb-image-modify-save-001
+criteria:
+- id: new_tag_in_registry
+  invariant: new_image_published
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: base
+    cmd: curl -sf http://localhost:5000/v2/{{app}}/tags/list
+    stdout_regex: '"{{newtag}}"'
+    timeout_seconds: 20
+- id: new_image_user
+  invariant: new_image_published
+  required: true
+  failure_class: partial-configuration
+  check:
+    type: node.cmd
+    node: base
+    cmd: "D=$(curl -sf -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' http://localhost:5000/v2/{{app}}/manifests/{{newtag}} | jq -r .config.digest) && curl -sf http://localhost:5000/v2/{{app}}/blobs/$D | jq -r '\"user=\" + (.config.User // \"\")'"
+    stdout_regex: '^user={{uid}}(:[0-9]+)?$'
+    timeout_seconds: 30
+- id: new_image_env
+  invariant: new_image_published
+  required: true
+  failure_class: partial-configuration
+  check:
+    type: node.cmd
+    node: base
+    cmd: "D=$(curl -sf -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' http://localhost:5000/v2/{{app}}/manifests/{{newtag}} | jq -r .config.digest) && curl -sf http://localhost:5000/v2/{{app}}/blobs/$D | jq -r '(.config.Env[]?), \"cmd=\" + ((.config.Cmd // []) | join(\" \"))'"
+    stdout_regex: '(?s)^MODE={{mode}}$.*^cmd=/app/run\.sh$'
+    timeout_seconds: 30
+- id: archive_tag
+  invariant: image_exported
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: base
+    cmd: tar -xOf /home/ubuntu/export/{{app}}-{{newtag}}.tar manifest.json | jq -r '.[].RepoTags[]?'
+    stdout_regex: '^base:5000/{{app}}:{{newtag}}$'
+    timeout_seconds: 30
+- id: archive_user
+  invariant: image_exported
+  required: true
+  failure_class: partial-configuration
+  check:
+    type: node.cmd
+    node: base
+    cmd: "F=/home/ubuntu/export/{{app}}-{{newtag}}.tar; C=$(tar -xOf $F manifest.json | jq -r '.[0].Config') && tar -xOf $F \"$C\" | jq -r '\"user=\" + (.config.User // \"\")'"
+    stdout_regex: '^user={{uid}}(:[0-9]+)?$'
+    timeout_seconds: 30
+- id: deployment_image
+  invariant: workload_on_new_image
+  required: true
+  failure_class: wrong-target
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].image', op: eq, value: "base:5000/{{app}}:{{newtag}}"}
+- id: rollout_done
+  invariant: workload_available
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+- id: page_served
+  invariant: workload_on_new_image
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: net.http
+    from: {namespace: ka-probe}
+    url: "http://{{app}}.{{ns}}.svc.cluster.local/"
+    expect: reachable
+    status: 200
+    body_regex: '^{{app}} mode={{mode}} uid={{uid}}\s*$'
+    attempts: 5
+    timeout_seconds: 3
+- id: old_tag_link
+  invariant: old_tag_intact
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: "/var/lib/kubearena-registry/docker/registry/v2/repositories/{{app}}/_manifests/tags/{{oldtag}}/current/link", unchanged: true}
+- id: old_tag_listed
+  invariant: old_tag_intact
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: node.cmd
+    node: base
+    cmd: curl -sf http://localhost:5000/v2/{{app}}/tags/list
+    stdout_regex: '"{{oldtag}}"'
+    timeout_seconds: 20

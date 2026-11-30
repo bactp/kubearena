@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-sto-rwop-rollout-hang-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21394,
+ "n_options": 4,
+ "correct": "C",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The issue is that the `wiki` Deployment is using a `RollingUpdate` strategy with a `PersistentVolumeClaim` (PVC) that has the `ReadWriteOncePod` (RWOP) access mode. \n\nIn a `RollingUpdate`, Kubernetes attempts to start the new pod (release `7.2`) before terminating the old pod (release `8.4` or previous). Because the PVC is `ReadWriteOncePod`, it can only be mounted by a single pod across the entire cluster. The new pod remains in `Pending` state because the old pod still holds the lock on the volume, and the old pod won't be terminated until the new one becomes ready. This creates a deadlock.\n\nTo resolve this:\n1. The update must be finished. Changing the strategy to `Recreate` will force the old pod to be terminated first, releasing the volume so the new pod can mount it and start.\n2. To prevent this from happening in future updates, the `Recreate` strategy must be persisted in the Deployment configuration.\n\n- **Script A** scales the deployment to 0 and back to 1. While this might clear the current deadlock, it doesn't change the Deployment strategy, meaning future updates will hang again.\n- **Script B** attempts to change the strategy and then modify the PVC claim name, which violates the constraint that the claim must not be replaced.\n- **Script C** changes the strategy to `Recreate`. This immediately triggers the termination of the existing pod and allows the new pod (release `7.2`) to start, and it ensures future updates use the same safe behavior.\n- **Script D** performs a rollout undo, which violates the requirement to finish the update to release `7.2` and not roll back.\n\nCorrect Script: C\n\nC",
+ "tokens_in": 7655,
+ "tokens_out": 378,
+ "latency_s": 29.702550534158945,
+ "choice": "C",
+ "correct_choice": true
+}

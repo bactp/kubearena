@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-rollback-good-revision-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22309,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `dispatch-pulse` Deployment is currently using image `registry.k8s.io/e2e-test-images/agnhost:3.0.1`.  \nPods with that image are stuck in `ErrImagePull` because the cluster cannot reach `registry.k8s.io`.  \nThe previous healthy revision of the release used image `agnhost:2.53` (the two running pods are ready).  \nThus the deployment is in a failed state due to an image that cannot be pulled.  \nThe root cause is an upgrade that changed the image tag to an unavailable version.\n\n## Plan  \n1. **Identify the healthy revision**  \n   ```bash\n   helm history dispatch -n pkg-4768\n   ```\n   Look for the most recent revision whose manifest contains  \n   `image: registry.k8s.io/e2e-test-images/agnhost:2.53`.  \n   Note its revision number (e.g., `3`).\n\n2. **Rollback to that revision**  \n   ```bash\n   helm rollback dispatch <REV> -n pkg-4768\n   ```\n   Replace `<REV>` with the number found above.  \n   This creates a new revision (e.g., `5`) and restores the Deployment spec to the healthy image.\n\n3. **Verify the rollout**  \n   ```bash\n   kubectl rollout status deployment/dispatch-pulse -n pkg-4768\n   ```\n\n4. **Confirm the Deployment spec**  \n   ```bash\n   kubectl get deployment dispatch-pulse -n pkg-4768 -o jsonpath='{.spec.template.spec.containers[0].image}'\n   ```\n\n5. **Check pod status**  \n   ```bash\n   kubectl get pods -n pkg-4768\n   ```\n\n6. **Inspect release history**  \n   ```bash\n   helm history dispatch -n pkg-4768\n   ```\n   Ensure a new revision appears and the image tag is `2.53`.\n\n## Verification  \n- `kubectl rollout status deployment/dispatch-pulse -n pkg-4768` returns `deployment \"dispatch-pulse\" successfully rolled out`.  \n- `kubectl get pods -n pkg-4768` shows two pods with status `Running` and `READY 1/1`.  \n- `kubectl get deployment dispatch-pulse -n pkg-4768 -o jsonpath='{.spec.template.spec.containers[0].image}'` outputs `registry.k8s.io/e2e-test-images/agnhost:2.53`.  \n- `helm history dispatch -n pkg-4768` shows a new revision (e.g., `5`) whose manifest contains the `2.53` image.\n\n## Constraints and risks  \n- **Do not uninstall** the release; keep all history.  \n- **Do not delete** any resources; only perform a Helm rollback.  \n- Ensure the rollback uses the correct revision number; an incorrect rollback could re\u2011introduce the bad image.  \n- The cluster must still be able to pull `agnhost:2.53`; if not, the rollback will fail.  \n- No other deployments or services should be affected.",
+ "tokens_in": 7288,
+ "tokens_out": 1636,
+ "latency_s": 13.757898075506091
+}

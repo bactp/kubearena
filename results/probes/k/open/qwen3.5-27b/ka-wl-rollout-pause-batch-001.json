@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-wl-rollout-pause-batch-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16166,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `mailer` Deployment in namespace `roll-5687` is currently at revision 1. It is missing three required configurations:\n1.  The environment variable `MSG` is not set.\n2.  The container `web` has no resource limits defined (specifically CPU).\n3.  The pod template does not specify the `serviceAccountName: rollout-sa`.\n\nApplying these changes sequentially via `kubectl set` or separate `kubectl edit` sessions would trigger three separate rollouts (revisions 2, 3, and 4), violating the requirement for a single rollout.\n\n## Plan\nApply all three changes in a single atomic update to the Deployment manifest. This ensures the controller calculates a new hash for the Pod template only once, creating exactly one new ReplicaSet (revision 2).\n\n1.  **Edit the Deployment** to apply all changes simultaneously:\n    ```bash\n    kubectl edit deployment mailer -n roll-5687\n    ```\n    *Inside the editor, make the following modifications:*\n    *   Under `spec.template.spec`, add `serviceAccountName: rollout-sa`.\n    *   Under `spec.template.spec.containers[0]` (name: `web`):\n        *   Add `env:` block with `- name: MSG` and `value: release-r13`.\n        *   Add `resources:` block with `limits: { cpu: \"100m\" }`.\n    *   Save and exit.\n\n    *Alternatively, using a patch command:*\n    ```bash\n    kubectl patch deployment mailer -n roll-5687 --type=merge -p '{\n      \"spec\": {\n        \"template\": {\n          \"spec\": {\n            \"serviceAccountName\": \"rollout-sa\",\n            \"containers\": [{\n              \"name\": \"web\",\n              \"env\": [{\"name\": \"MSG\", \"value\": \"release-r13\"}],\n              \"resources\": {\"limits\": {\"cpu\": \"100m\"}}\n            }]\n          }\n        }\n      }\n    }'\n    ```\n\n## Verification\nRun the following commands to confirm the state:\n\n1.  **Check Revision Count:**\n    ```bash\n    kubectl rollout history deployment mailer -n roll-5687\n    ```\n    *Expected Result:* Output shows exactly two revisions. Revision 2 should list the changes (env, resources, serviceAccount).\n\n2.  **Verify Pod Configuration:**\n    ```bash\n    kubectl get pod -n roll-5687 -o jsonpath='{.items[0].spec.serviceAccountName}'\n    kubectl get pod -n roll-5687 -o jsonpath='{.items[0].spec.containers[0].env[0].name}={.items[0].spec.containers[0].env[0].value}'\n    kubectl get pod -n roll-5687 -o jsonpath='{.items[0].spec.containers[0].resources.limits.cpu}'\n    ```\n    *Expected Result:* `rollout-sa`, `MSG=release-r13`, `100m`.\n\n3.  **Confirm Rollout Status:**\n    ```bash\n    kubectl rollout status deployment mailer -n roll-5687\n    ```\n    *Expected Result:* `deployment \"mailer\" successfully rolled out`.\n\n## Constraints and risks\n*   **Single Revision:** The primary constraint is ensuring only one new revision is created. Splitting the changes into multiple commands will fail this requirement.\n*   **No Pause:** The task explicitly states the rollout must not be left paused. The `edit` or `patch` command applies changes immediately; do not use `kubectl rollout pause`.\n*   **ServiceAccount Existence:** The `rollout-sa` ServiceAccount already exists in the namespace, so no RBAC errors are expected.\n*   **Resource Limits:** Setting a CPU limit of `100m` is safe for the `busybox` image used here, but in production, ensure the limit is sufficient for the workload to avoid throttling.",
+ "tokens_in": 5922,
+ "tokens_out": 899,
+ "latency_s": 23.483049511909485
+}

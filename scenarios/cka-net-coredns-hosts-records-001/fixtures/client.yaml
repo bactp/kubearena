@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scanner
+  namespace: {{ns}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: scanner}
+  template:
+    metadata:
+      labels: {app: scanner}
+    spec:
+      containers:
+        - name: c
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "86400"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory
+  namespace: {{ns}}
+spec:
+  selector: {app: scanner}
+  ports:
+    - {port: 80, targetPort: 8080}

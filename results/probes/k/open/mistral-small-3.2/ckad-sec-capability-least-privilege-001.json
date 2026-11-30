@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-sec-capability-least-privilege-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17958,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `intranet` Deployment's container is crashing because it lacks the necessary Linux capability to bind to port 80. The error message `httpd: bind: Permission denied` indicates that the container does not have the required permissions to bind to the specified port. The current security context drops all Linux capabilities, which includes the `NET_BIND_SERVICE` capability needed to bind to ports below 1024.\n\n## Plan\nTo resolve this issue, we need to add the `NET_BIND_SERVICE` capability to the container's security context while keeping all other capabilities dropped. This can be done by modifying the Deployment to include the `NET_BIND_SERVICE` capability in the `add` section of the `capabilities` field in the container's security context.\n\n1. Edit the `intranet` Deployment to add the `NET_BIND_SERVICE` capability:\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: intranet\n  namespace: caps-58bb\nspec:\n  template:\n    spec:\n      containers:\n      - name: web\n        securityContext:\n          allowPrivilegeEscalation: false\n          capabilities:\n            add: [\"NET_BIND_SERVICE\"]\n            drop: [\"ALL\"]\n```\n\n## Verification\nAfter applying the changes, verify that the `intranet` pods are running and the Service is accessible:\n\n1. Check the status of the `intranet` pods:\n```sh\nkubectl -n caps-58bb get pods\n```\nExpected output should show the pods in the `Running` state.\n\n2. Check the logs of the `intranet` pods to ensure there are no errors:\n```sh\nkubectl -n caps-58bb logs deployment/intranet\n```\nExpected output should not contain any `Permission denied` errors.\n\n3. Verify that the Service is accessible by checking the endpoints:\n```sh\nkubectl -n caps-58bb get endpoints intranet\n```\nExpected output should show the IP addresses of the running pods.\n\n## Constraints and risks\n- **Constraints**:\n  - The container must keep listening on port 80.\n  - The container must hold exactly one Linux capability, the one it needs for that.\n  - Privilege escalation must stay disallowed and the container must not be privileged.\n  - The container image, its command, and its ports must not be changed.\n  - The Service must not be changed.\n\n- **Risks**:\n  - Adding the `NET_BIND_SERVICE` capability could potentially introduce security risks if not properly managed. However, since all other capabilities are dropped and privilege escalation is disallowed, the risk is minimized.\n  - If the Deployment is not correctly updated, the pods may continue to crash or fail to start, requiring further investigation and correction.",
+ "tokens_in": 6766,
+ "tokens_out": 587,
+ "latency_s": 25.87579306960106
+}

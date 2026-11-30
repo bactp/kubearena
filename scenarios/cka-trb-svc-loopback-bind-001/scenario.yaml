@@ -1,0 +1,140 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-svc-loopback-bind-001
+revision: 1
+title: 'A Service has ready endpoints but every connection is refused: find where the app listens'
+status: validated
+family_id: PF-NET-003
+difficulty:
+  level: 2
+  rationale: Every object looks healthy (pods Ready, endpoints present, ports match); the fault is inside the pod's network namespace, where the server binds the loopback address only. Port-forwarding works and misleads.
+tags:
+- service
+- endpoints
+- bind-address
+- connectivity
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-05
+    mapping_rationale: Troubleshooting a Service whose endpoints are correct but whose backends refuse connections from other pods.
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: lb-
+    app:
+      type: choice
+      choices:
+      - quotes
+      - pricing
+      - catalog-api
+      - billing
+    port:
+      type: port
+      min: 8100
+      max: 8899
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Deployment {{app}} (2 replicas, busybox httpd) is told by its BIND_ADDRESS variable to listen on 127.0.0.1:{{port}}; its exec readiness probe checks 127.0.0.1, so the pods are Ready. Service {{app}} (port 80 -> {{port}}) has two ready endpoints, but connections to it are refused.
+  faults:
+  - id: loopback_bind
+    category: component-misconfigured
+    layer: object
+    description: the server listens on the loopback interface only, so traffic to the pod IP is refused
+constraints:
+- id: keep_service
+  description: The Service stays as it is (clients use its name and ClusterIP).
+  enforced_by: invariant
+  invariant: service_untouched
+- id: keep_probe_and_scale
+  description: The readiness probe, the image and the replica count of the Deployment stay as they are.
+  enforced_by: invariant
+  invariant: workload_otherwise_intact
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: service_answers
+  kind: goal
+  required: true
+  description: http://{{app}}.{{ns}}.svc.cluster.local/ answers 200 with the app's page from other pods, every time
+- id: rollout_healthy
+  kind: goal
+  required: true
+  description: Deployment {{app}} has 2 updated, ready replicas
+- id: service_untouched
+  kind: guard
+  required: true
+  description: Service {{app}} has the same UID and spec as at the start
+- id: workload_otherwise_intact
+  kind: guard
+  required: true
+  description: the Deployment keeps 2 replicas, its image and its readiness probe
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - service_answers
+    must_pass:
+    - rollout_healthy
+    - service_untouched
+    - workload_otherwise_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-localhost-name.sh
+  - reference/wrong-target-port.sh
+  - reference/wrong-tcp-probe.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

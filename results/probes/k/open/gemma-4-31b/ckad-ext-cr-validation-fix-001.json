@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-ext-cr-validation-fix-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12161,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `Reservation` resource schema requires specific fields in `spec` that are likely missing or incorrectly structured in `~/reservation-lab/booking.yaml`. Based on `kubectl explain`:\n1. `spec.contact` is a required **Object**, which must contain a required `email` string.\n2. `spec.partySize` is a required **Integer**.\n3. `spec.slot` is a required **String** and must be one of the enum values: `lunch` or `dinner`.\n\nThe task specifies the values: party of 6, `dinner` slot, and email `hello@example.test`. If the manifest was rejected, it likely had these fields at the wrong level (e.g., `email` directly under `spec` instead of under `spec.contact`) or used incorrect field names.\n\n## Plan\n1. Edit `~/reservation-lab/booking.yaml` to match the schema.\n2. Ensure the manifest contains the following structure:\n```yaml\napiVersion: booking.kubearena.example/v1\nkind: Reservation\nmetadata:\n  name: booking-corner\n  namespace: cr-58bb\nspec:\n  contact:\n    email: hello@example.test\n  partySize: 6\n  slot: dinner\n  notes: <keep existing notes>\n```\n3. Apply the fixed manifest:\n   `kubectl apply -f ~/reservation-lab/booking.yaml`\n\n## Verification\nRun the following command to verify the resource was created successfully:\n`kubectl get reservation booking-corner -n cr-58bb -o yaml`\n\nThe output should show the `status` as accepted (or simply exist) and the `spec` fields matching the requirements:\n- `spec.contact.email`: `hello@example.test`\n- `spec.partySize`: `6`\n- `spec.slot`: `dinner`\n\n## Constraints and risks\n- **Constraints**: Must keep the name (`booking-corner`), namespace (`cr-58bb`), and the original `notes` field.\n- **Risks**: Do not modify the `CustomResourceDefinition` (CRD). Ensure `partySize` is an integer, not a string, to avoid schema validation errors.",
+ "tokens_in": 4592,
+ "tokens_out": 483,
+ "latency_s": 29.478620489127934
+}

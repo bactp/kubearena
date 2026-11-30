@@ -1,0 +1,29 @@
+{
+ "scenario_id": "cka-net-coredns-rewrite-namespace-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15090,
+ "n_options": 4,
+ "correct": "D",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The correct script is **D**.\n\n**Reasoning:**\n1.  **Requirement Analysis:** The task requires redirecting all DNS queries for `<service>.search.svc.cluster.local` to `<service>.search-v2.svc.cluster.local` using the CoreDNS `rewrite` plugin. It specifically asks for a regular expression to handle current and future services, an `answer name` rule to ensure the client receives the name it requested, and anchoring to avoid affecting `search-v2` itself.\n2.  **Script A:** Violates the constraint \"Do not re-create namespace `search`\".\n3.  **Script B:** Uses `substring` rewrite, which is too broad and does not use the requested regular expression or `answer name` rule.\n4.  **Script C:** Uses `exact` rewrite, which only works for one specific service (`refunds`), failing the requirement to handle all services and those added later.\n5.  **Script D:** \n    -   Uses `rewrite name regex` to capture the service name and swap the namespace from `search` to `search-v2`.\n    -   The regex `^(.*)\\.search\\.svc\\.cluster\\.local\\.$` is anchored, ensuring it only matches the old namespace.\n    -   It includes the `answer name` rule, which ensures the DNS response carries the original requested name (`.search.svc.cluster.local`), preventing application-level failures that might occur if the returned name changed.\n    -   It preserves the rest of the Corefile logic (kubernetes, forward, etc.).",
+ "tokens_in": 6442,
+ "tokens_out": 339,
+ "latency_s": 22.255390411242843,
+ "choice": "D",
+ "correct_choice": true,
+ "parser": "v2"
+}

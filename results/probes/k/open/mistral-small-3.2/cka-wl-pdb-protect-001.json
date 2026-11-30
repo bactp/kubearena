@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-pdb-protect-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17364,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `indexer` Deployment in namespace `ha-58bb` runs 4 replicas, but there is no PodDisruptionBudget (PDB) to ensure that at most one pod can be voluntarily evicted at a time during node maintenance. This could lead to unintended downtime if multiple pods are evicted simultaneously.\n\n## Plan\n1. Create a PodDisruptionBudget named `indexer-pdb` in the `ha-58bb` namespace with the following manifest:\n```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: indexer-pdb\n  namespace: ha-58bb\nspec:\n  maxUnavailable: 1\n  selector:\n    matchLabels:\n      component: indexer\n```\n\n## Verification\n1. Verify that the PodDisruptionBudget `indexer-pdb` has been created:\n```sh\nkubectl get pdb -n ha-58bb\n```\nExpected output:\n```\nNAME           MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE\nindexer-pdb    N/A             1                 1                      4s\n```\n2. Verify that the PodDisruptionBudget is correctly applied to the `indexer` pods:\n```sh\nkubectl describe pdb -n ha-58bb indexer-pdb\n```\nExpected output should show that the PDB is enforcing the constraint on the `indexer` pods.\n\n## Constraints and risks\n- Do not modify the Deployment. The PDB should be created separately.\n- Ensure that the PDB selector matches the labels of the `indexer` pods to enforce the disruption budget correctly.\n- The PDB should not interfere with the normal operation of the `indexer` pods but should prevent more than one pod from being voluntarily evicted during node maintenance.",
+ "tokens_in": 6449,
+ "tokens_out": 395,
+ "latency_s": 16.501126534305513
+}

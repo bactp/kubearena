@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-session-affinity-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19418,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `session` Service is a plain `ClusterIP` with `sessionAffinity: None`.  \nBecause the application keeps cart data in pod memory, requests are routed to any\nreplica, so a user\u2019s cart \u201cdisappears\u201d when the next request hits a different\npod.  \nNo external access is exposed \u2013 the Service has no `NodePort` or `LoadBalancer`\nconfiguration.  \nThe task requires per\u2011client stickiness for **7200\u202fs** and external reachability\non node port **31519**, while preserving the Service name, ClusterIP, and the\nthree replicas.\n\n## Plan  \n1. **Patch the Service** to enable client\u2011IP stickiness with a 7200\u2011second\n   timeout, change the type to `NodePort`, and expose port\u202f31519.\n\n   ```bash\n   kubectl -n cart-7ee9 patch svc session --type=json -p '\n   [\n     {\"op\":\"replace\",\"path\":\"/spec/sessionAffinity\",\"value\":\"ClientIP\"},\n     {\"op\":\"add\",\"path\":\"/spec/sessionAffinityConfig\",\"value\":{\"clientIP\":{\"timeoutSeconds\":7200}}},\n     {\"op\":\"replace\",\"path\":\"/spec/type\",\"value\":\"NodePort\"},\n     {\"op\":\"add\",\"path\":\"/spec/ports/0/nodePort\",\"value\":31519}\n   ]'\n   ```\n\n   *The patch keeps the existing `clusterIP` and selector; it only updates the\n   fields required by the task.*\n\n2. **Verify the patch** (see Verification section).\n\nNo other resources are modified, so the three replicas and the Service name\nremain unchanged.\n\n## Verification  \nRun the following commands and confirm the output matches the expectations.\n\n```bash\n# 1. Check Service spec\nkubectl -n cart-7ee9 get svc session -o yaml | grep -A5 'sessionAffinity'\n# Expected:\n#   sessionAffinity: ClientIP\n#   sessionAffinityConfig:\n#     clientIP:\n#       timeoutSeconds: 7200\n\nkubectl -n cart-7ee9 get svc session -o yaml | grep -A5 'type'\n# Expected:\n#   type: NodePort\n\nkubectl -n cart-7ee9 get svc session -o yaml | grep -A5 'nodePort'\n# Expected:\n#   nodePort: 31519\n\nkubectl -n cart-7ee9 get svc session -o yaml | grep -A5 'clusterIP'\n# Expected:\n#   clusterIP: 10.108.181.32   (unchanged)\n\n# 2. Confirm endpoints still point to the three pods\nkubectl -n cart-7ee9 get endpoints session -o yaml | grep -A5 'addresses'\n# Expected to list the three pod IPs (192.168.193.134, .135, .136)\n\n# 3. (Optional) Test external access from a workstation:\n#    curl http://cp-1:31519/\n#    The response should contain the hostname of the pod that handled the\n#    request, and repeated requests from the same client IP should hit the\n#    same pod for at least 7200\u202fs.\n\n# 4. Ensure no other Service fields were altered\nkubectl -n cart-7ee9 get svc session -o yaml | grep -vE 'sessionAffinity|sessionAffinityConfig|type|nodePort|clusterIP' | grep -v '^$'\n# Should show only the unchanged fields (selector, ports, etc.).\n```\n\nIf all checks pass, the Service now provides per\u2011client stickiness for 7200\u202fs\nand is reachable externally on node port\u202f31519, satisfying the task.\n\n## Constraints and risks  \n- **Do not delete or recreate** the Service; only patch it.  \n- Preserve the existing `clusterIP` (`10.108.181.32`) and Service name\n  (`session`).  \n- Keep the Deployment unchanged; the replica count must remain 3.  \n- The patch must not alter other Service fields (selector, ports, etc.).  \n- Changing the Service type to `NodePort` is safe because it retains the\n  ClusterIP and does not affect internal traffic.  \n- No other resources (pods, deployments, network policies) are touched, so\n  cluster stability is maintained.",
+ "tokens_in": 5978,
+ "tokens_out": 3838,
+ "latency_s": 31.745102174580097
+}

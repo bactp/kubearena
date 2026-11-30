@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-job-cronjob-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 10632,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `cron-7ee9` exists but is empty. The required `CronJob` named `snapshot` and the manually triggered `Job` named `snapshot-now` are missing.\n\n## Plan\n1. **Create the CronJob**: Apply a manifest for the `snapshot` CronJob in namespace `cron-7ee9` with the following specifications:\n    - `schedule`: `0 */6 * * *`\n    - `concurrencyPolicy`: `Forbid` (to prevent overlapping runs).\n    - `successfulJobsHistoryLimit`: `2`\n    - `failedJobsHistoryLimit`: `1`\n    - `jobTemplate`:\n        - `template`:\n            - `spec`:\n                - `template`:\n                    - `spec`:\n                        - `containers`:\n                            - `image`: `busybox:1.36.1`\n                            - `command`: `[\"/bin/sh\", \"-c\", \"echo done-c7e1\"]`\n                        - `restartPolicy`: `OnFailure`\n\n2. **Trigger the Job**: Create a Job named `snapshot-now` from the CronJob using the `kubectl create job` command.\n\n**Manifest (`cronjob.yaml`):**\n```yaml\napiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: snapshot\n  namespace: cron-7ee9\nspec:\n  schedule: \"0 */6 * * *\"\n  concurrencyPolicy: Forbid\n  successfulJobsHistoryLimit: 2\n  failedJobsHistoryLimit: 1\n  jobTemplate:\n    spec:\n      template:\n        spec:\n          containers:\n          - name: snapshot\n            image: busybox:1.36.1\n            command: [\"/bin/sh\", \"-c\", \"echo done-c7e1\"]\n          restartPolicy: OnFailure\n```\n\n**Commands:**\n```bash\nkubectl apply -f cronjob.yaml\nkubectl create job snapshot-now --from=cronjob/snapshot -n cron-7ee9\n```\n\n## Verification\n1. **Check CronJob configuration**:\n   `kubectl get cronjob snapshot -n cron-7ee9 -o yaml`\n   Verify `schedule`, `concurrencyPolicy`, and history limits.\n2. **Check Job execution**:\n   `kubectl get jobs -n cron-7ee9`\n   Verify `snapshot-now` exists and has `COMPLETIONS` as `1/1`.\n3. **Verify output**:\n   `kubectl logs -n cron-7ee9 -l job-name=snapshot-now`\n   Verify the output is exactly `done-c7e1`.\n\n## Constraints and risks\n- **Namespace**: Must be `cron-7ee9`.\n- **Concurrency**: `concurrencyPolicy: Forbid` is critical to ensure no two runs overlap.\n- **History**: Must strictly adhere to 2 successful and 1 failed job limits.\n- **Image/Output**: Must use `busybox:1.36.1` and print `done-c7e1`.",
+ "tokens_in": 4151,
+ "tokens_out": 674,
+ "latency_s": 38.111760169267654
+}

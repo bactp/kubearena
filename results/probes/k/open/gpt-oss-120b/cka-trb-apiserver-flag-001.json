@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-apiserver-flag-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22641,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe kubelet is watching `/etc/kubernetes/manifests` for static\u2011pod manifests. Its log shows a fatal parse error for the file  \n\n```\n/etc/kubernetes/manifests/sed85b039: couldn't parse as pod (Object 'Kind' is missing in 'null')\n```  \n\nThe file name (`sed85b039`) is a temporary file left by a `sed -i` edit of a manifest. Because the file is not a valid Pod manifest, the kubelet repeatedly fails to process it and never creates a healthy `kube-apiserver` pod. The API\u2011server readiness probe therefore cannot reach `https://10.244.2.58:6443/readyz`, resulting in \u201cconnection refused\u201d for every `kubectl` request.  \n\nThe rest of the control\u2011plane (etcd, controller\u2011manager, scheduler) is still running, and the ConfigMap `inventory-notes` lives in etcd \u2013 it must not be touched.\n\n**Root cause:** a stray, malformed static\u2011pod manifest (`sed85b039`) in the static\u2011pod directory prevents the API server pod from being created/started.\n\n---\n\n**## Plan**  \n\n1. **Inspect the manifest directory**  \n   ```bash\n   ssh cp-1 -- sudo ls -l /etc/kubernetes/manifests\n   ```\n\n2. **Remove the bogus file**  \n   ```bash\n   ssh cp-1 -- sudo rm -f /etc/kubernetes/manifests/sed85b039\n   ```\n\n3. **Confirm the real API\u2011server manifest exists**  \n   ```bash\n   ssh cp-1 -- sudo test -f /etc/kubernetes/manifests/kube-apiserver.yaml && echo \"present\"\n   ```\n   *If the file is missing* (unlikely, but possible), recreate it with kubeadm:\n\n   ```bash\n   # Use the original kubeadm config (usually /etc/kubernetes/kubeadm-config.yaml)\n   ssh cp-1 -- sudo kubeadm init phase control-plane apiserver \\\n       --config /etc/kubernetes/kubeadm-config.yaml\n   ```\n\n   (The command writes a correct `kube-apiserver.yaml` static\u2011pod manifest without touching etcd.)\n\n4. **Force the kubelet to re\u2011read the directory**  \n   ```bash\n   ssh cp-1 -- sudo systemctl restart kubelet\n   ```\n\n5. **Wait for the API\u2011server pod to become Ready** (\u224830\u202fs)  \n   ```bash\n   ssh cp-1 -- sudo timeout 120 bash -c '\n       while ! sudo crictl pods | grep kube-apiserver; do sleep 5; done\n   '\n   ```\n\n6. **(Optional) Clean up any leftover error events** \u2013 not required for functionality.\n\n---\n\n**## Verification**  \n\nAfter the steps above, run on the control\u2011plane node (or any node with `kubectl` configured):\n\n```bash\n# 1. API server health\ncurl -k https://127.0.0.1:6443/healthz\n# Expected output: ok\n\n# 2. kubectl should work again\nkubectl get nodes -o wide\n# All nodes listed, STATUS=Ready\n\n# 3. Verify the API\u2011server pod\nkubectl -n kube-system get pod -l component=kube-apiserver -o wide\n# Pod name kube-apiserver-cp-1, STATUS=Running, READY=1/1\n\n# 4. Ensure the ConfigMap survived\nkubectl -n ctl-7ee9 get configmap inventory-notes -o yaml\n# Data field present as before\n```\n\nSuccessful `curl` and `kubectl` output confirm the API server is back, and the ConfigMap check guarantees no data loss.\n\n---\n\n**## Constraints and Risks**  \n\n| Requirement | How it is respected |\n|-------------|----------------------|\n| **API server must stay a static pod** | We only edit/remove files under `/etc/kubernetes/manifests`; the pod is still created by the kubelet. |\n| **Do not touch etcd** | No commands modify etcd data; we only delete a stray manifest and (if needed) regenerate the API\u2011server manifest via `kubeadm init phase`, which writes only static\u2011pod files. |\n| **Preserve `inventory-notes` ConfigMap** | The ConfigMap lives in etcd; we never delete or modify etcd contents. |\n| **Minimal change** | The only change is removal of the malformed file (and possible regeneration of the correct manifest). No other component configurations are altered. |\n| **Safety** | Deleting a non\u2011essential temporary file cannot affect running workloads; restarting kubelet is safe because other static pods (etcd, controller\u2011manager, scheduler) will be re\u2011started automatically if needed. |\n\nBy following the plan, the API server is restored with the smallest possible impact and all required data remains intact.",
+ "tokens_in": 8286,
+ "tokens_out": 2343,
+ "latency_s": 31.50096535589546
+}

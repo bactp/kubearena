@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kustomize-overlay-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11476,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster currently has no resources in the `prod-58bb` namespace \u2013 the base has never been applied and no overlay exists.  \nThe base Deployment uses `busybox:1.36`, a ConfigMap named `scheduler-settings` with `LOG_LEVEL=debug`, and no namespace, name\u2011prefix, labels, replica count, or image tag overrides.  \nBecause the overlay is missing, the required namespace, name prefix, `env=prod` label, 3 replicas, `1.36.1` image tag, and `LOG_LEVEL=warn` are all absent.  \n\n## Plan  \n1. **Create overlay directory**  \n   ```bash\n   mkdir -p ~/kustomize/overlays/prod\n   cd ~/kustomize/overlays/prod\n   ```\n\n2. **Create `kustomization.yaml`**  \n   ```yaml\n   apiVersion: kustomize.config.k8s.io/v1beta1\n   kind: Kustomization\n   resources:\n   - ../../base\n   namespace: prod-58bb\n   namePrefix: prod-\n   commonLabels:\n     env: prod\n   configMapGenerator:\n   - name: scheduler-settings\n     literals:\n     - LOG_LEVEL=warn\n   images:\n   - name: busybox\n     newTag: 1.36.1\n   patchesStrategicMerge:\n   - deployment-patch.yaml\n   - service-patch.yaml\n   ```\n\n3. **Create `deployment-patch.yaml`** \u2013 patches replicas, selector, pod\u2011template labels, and the ConfigMap reference name.  \n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: scheduler\n   spec:\n     replicas: 3\n     selector:\n       matchLabels:\n         env: prod\n     template:\n       metadata:\n         labels:\n           env: prod\n       spec:\n         containers:\n         - name: scheduler\n           envFrom:\n           - configMapRef:\n               name: prod-scheduler-settings\n   ```\n\n4. **Create `service-patch.yaml`** \u2013 updates the Service selector.  \n   ```yaml\n   apiVersion: v1\n   kind: Service\n   metadata:\n     name: scheduler\n   spec:\n     selector:\n       env: prod\n   ```\n\n5. **Apply the overlay**  \n   ```bash\n   kubectl apply -k ~/kustomize/overlays/prod\n   ```\n\n## Verification  \nRun the following to confirm the overlay was applied correctly:\n\n```bash\n# Namespace and resources\nkubectl get ns prod-58bb\nkubectl get deploy,svc,cm -n prod-58bb -o wide\n```\n\nExpected output snippets:\n\n- Deployment `prod-scheduler` with `replicas: 3`, image `busybox:1.36.1`, pod template labels `env=prod`, selector `env=prod`.\n- Service `prod-scheduler` with selector `env=prod`.\n- ConfigMap `prod-scheduler-settings` containing `LOG_LEVEL=warn`.\n- All resources (Deployment, Service, ConfigMap) have metadata label `env=prod`.\n- Names start with `prod-` and namespace is `prod-58bb`.\n\nAdditionally, check the pod:\n\n```bash\nkubectl get pod -n prod-58bb -l env=prod -o yaml | grep -E 'image:|LOG_LEVEL'\n```\n\nThe pod should show `image: busybox:1.36.1` and the environment variable `LOG_LEVEL=warn`.\n\n## Constraints and risks  \n- **Do not modify the base** \u2013 all changes must be in the overlay.  \n- **Do not apply the base directly** \u2013 only the overlay is applied.  \n- **Name prefixing**: because `namePrefix` also prefixes generated ConfigMaps, the Deployment\u2019s `envFrom` must be patched to reference `prod-scheduler-settings`.  \n- **Label propagation**: `commonLabels` adds `env=prod` to metadata only; pod template labels and selectors must be patched explicitly.  \n- **Image patching**: use `images` with `name: busybox` and `newTag: 1.36.1` to replace the base tag.  \n- **No side\u2011effects**: the overlay only affects the `prod-58bb` namespace; other namespaces remain untouched.",
+ "tokens_in": 4039,
+ "tokens_out": 3267,
+ "latency_s": 27.227657253853977
+}

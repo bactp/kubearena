@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-preview-swap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21742,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current traffic routing is configured as follows:\n- `service/payroll` (production) has the selector `app=payroll,slot=blue`.\n- `service/payroll-preview` (preview) has the selector `app=payroll,slot=green`.\n\nTo promote the green release to production and keep the blue release as a rollback target, the selectors for these two services must be swapped.\n\n## Plan\nUpdate the selectors of the two services using `kubectl patch`.\n\n1. Update the production service `payroll` to point to the green slot:\n```bash\nkubectl patch svc payroll -n bgp-58bb -p '{\"spec\":{\"selector\":{\"app\":\"payroll\",\"slot\":\"green\"}}}'\n```\n\n2. Update the preview service `payroll-preview` to point to the blue slot:\n```bash\nkubectl patch svc payroll-preview -n bgp-58bb -p '{\"spec\":{\"selector\":{\"app\":\"payroll\",\"slot\":\"blue\"}}}'\n```\n\n## Verification\nRun the following command to verify the selectors:\n```bash\nkubectl -n bgp-58bb get svc payroll payroll-preview -o wide\n```\n**Expected Result:**\n- `payroll` selector should be `app=payroll,slot=green`.\n- `payroll-preview` selector should be `app=payroll,slot=blue`.\n\nAdditionally, verify that both deployments still have 3 ready replicas:\n```bash\nkubectl -n bgp-58bb get deploy\n```\n**Expected Result:**\n- `payroll-blue`: 3/3 ready.\n- `payroll-green`: 3/3 ready.\n\n## Constraints and risks\n- **Constraints:** `payroll-blue` must remain running with 3 replicas. Services and Deployments must not be deleted/re-created. The green Deployment must not be modified.\n- **Risks:** Incorrectly patching the selector could lead to a temporary outage (503) if the selector does not match any pods. Since both deployments are already healthy and ready, the switch will be near-instantaneous.",
+ "tokens_in": 7788,
+ "tokens_out": 446,
+ "latency_s": 25.11991476546973
+}

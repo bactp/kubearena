@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-adb-lifecycle-hooks-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19823,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current Deployment `welcome` lacks the required environment variables (`BANNER`, `POD_NAME`), lifecycle hooks (`postStart`, `preStop`), and the pod-level `terminationGracePeriodSeconds` adjustment. Consequently, the `index.html` file is never created (resulting in 404s), and the graceful shutdown behavior is not configured.\n\n## Plan\nApply the following patch to the Deployment `welcome` in namespace `hook-4768`. This updates the container spec to add environment variables (using `fieldRef` for the pod name), defines the `postStart` hook to generate the HTML file, sets the `preStop` hook to sleep for 15 seconds, and updates the pod spec's `terminationGracePeriodSeconds` to 45.\n\n```bash\nkubectl patch deployment welcome -n hook-4768 --type=merge -p '{\n  \"spec\": {\n    \"template\": {\n      \"spec\": {\n        \"terminationGracePeriodSeconds\": 45,\n        \"containers\": [\n          {\n            \"name\": \"web\",\n            \"env\": [\n              { \"name\": \"BANNER\", \"value\": \"cedar-5\" },\n              { \"name\": \"POD_NAME\", \"valueFrom\": { \"fieldRef\": { \"fieldPath\": \"metadata.name\" } } }\n            ],\n            \"lifecycle\": {\n              \"postStart\": {\n                \"exec\": {\n                  \"command\": [\n                    \"sh\", \"-c\",\n                    \"echo \\\"$BANNER served by $POD_NAME\\\" > /srv/www/index.html\"\n                  ]\n                }\n              },\n              \"preStop\": {\n                \"exec\": {\n                  \"command\": [\n                    \"sh\", \"-c\",\n                    \"sleep 15\"\n                  ]\n                }\n              }\n            }\n          }\n        ]\n      }\n    }\n  }\n}'\n```\n\n## Verification\n1. **Check Deployment Status:**\n   `kubectl rollout status deployment/welcome -n hook-4768`\n   *Expected:* `deployment \"welcome\" successfully rolled out`.\n\n2. **Verify Environment and Hooks:**\n   `kubectl get pod -n hook-4768 -l app=welcome -o jsonpath='{.items[0].spec.containers[0].env}'`\n   *Expected:* JSON showing `BANNER` and `POD_NAME` env vars.\n   `kubectl get pod -n hook-4768 -l app=welcome -o jsonpath='{.items[0].spec.containers[0].lifecycle}'`\n   *Expected:* JSON showing `postStart` and `preStop` exec commands.\n\n3. **Test Content:**\n   `kubectl run -n hook-4768 test --rm -it --image=busybox:1.36.1 -- wget -qO- http://welcome.hook-4768.svc.cluster.local/`\n   *Expected:* Output like `cedar-5 served by welcome-<hash>-<id>`.\n\n## Constraints and risks\n- **Preserve existing config:** The `command`, `args`, and `volume` definitions must remain exactly as they are. The patch uses `merge` strategy and only adds/updates specific fields, leaving `command` and `args` untouched.\n- **Replicas:** The task requires keeping 2 replicas. The patch does not modify the `replicas` count.\n- **Pod Name:** `POD_NAME` must be dynamic. Using `fieldRef: metadata.name` ensures this, rather than a hardcoded value.\n- **Shutdown timing:** The `preStop` sleep (15s) plus the `terminationGracePeriodSeconds` (45s) ensures the container has enough time to finish in-flight requests before being killed.",
+ "tokens_in": 7220,
+ "tokens_out": 837,
+ "latency_s": 27.5002227043733
+}

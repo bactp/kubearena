@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-values-file-package-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11959,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- The target namespace **pkg\u201158bb** exists but contains only a ConfigMap and a ServiceAccount \u2013 no workloads from the *pulse* chart are installed.  \n- The provided `lighthouse-values.yaml` requests **3** replicas, but the task requires **2** replicas for this installation.  \n- No Helm release named **lighthouse** is present, so the chart must be installed fresh.  \n\n**## Plan**  \n\n1. **Verify Helm can see the chart package**  \n   ```bash\n   helm inspect chart ~/charts/pulse-0.3.0.tgz\n   ```\n   (just to confirm the archive is readable).\n\n2. **Install the chart as release `lighthouse`**  \n   ```bash\n   helm install lighthouse ~/charts/pulse-0.3.0.tgz \\\n       -n pkg-58bb \\\n       -f ~/deploy/lighthouse-values.yaml \\\n       --set replicaCount=2 \\\n       --wait \\\n       --timeout 5m\n   ```\n   *Explanation*  \n   - `-n pkg-58bb` targets the existing namespace.  \n   - `-f \u2026/lighthouse-values.yaml` supplies the base values.  \n   - `--set replicaCount=2` overrides the `replicaCount` key on the command line (leaving the file unchanged).  \n   - `--wait` makes Helm block until all resources report ready.  \n   - `--timeout 5m` gives enough time for pods to start on this single\u2011node cluster.\n\n3. **(Optional) If the namespace were missing, create it first**  \n   ```bash\n   kubectl create namespace pkg-58bb\n   ```\n\n**## Verification**  \n\n1. **Confirm the release exists and is deployed**  \n   ```bash\n   helm list -n pkg-58bb -o yaml\n   ```\n   Expected output: a list containing a release named `lighthouse` with `STATUS: deployed`.\n\n2. **Check that the pods are running with the correct replica count**  \n   ```bash\n   kubectl get pods -n pkg-58bb -o wide\n   ```\n   Expected: exactly **2** pods (or the number of pods defined by the chart\u2019s Deployment/StatefulSet) all in `READY` state, e.g. `2/2`.\n\n3. **Validate the replica count in the workload**  \n   ```bash\n   kubectl get deployment -n pkg-58bb -o yaml | grep replicaCount -A2\n   ```\n   Should show `replicas: 2` (or the appropriate field for the chart\u2019s controller).\n\n4. **Ensure no errors are reported**  \n   ```bash\n   kubectl get events -n pkg-58bb --sort-by=.lastTimestamp | tail -n 20\n   ```\n   No recent `Warning` or `Failed*` events related to the new pods.\n\n**## Constraints and Risks**  \n\n- **Do not modify** `~/deploy/lighthouse-values.yaml` or unpack the chart \u2013 the replica override must be supplied via `--set`.  \n- **Do not affect other namespaces**; all commands are scoped to `pkg-58bb`.  \n- The installation must **wait for pods to become ready**; using `helm install \u2026 --wait` satisfies this.  \n- The cluster is a single\u2011node control\u2011plane; resource limits are low, but the chart\u2019s default requests (`10m CPU, 24Mi memory`) are well within capacity, so the change to 2 replicas should not cause scheduling failures.  \n- If the install fails (e.g., due to image pull issues), the `--wait` flag will cause Helm to abort, leaving the cluster unchanged \u2013 this is safe.  ",
+ "tokens_in": 4136,
+ "tokens_out": 1000,
+ "latency_s": 13.687538340687752
+}

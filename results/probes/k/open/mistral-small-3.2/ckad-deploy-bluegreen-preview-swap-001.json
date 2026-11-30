@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-preview-swap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21742,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `payroll` Service is currently selecting pods with the label `slot=blue`, while the `payroll-preview` Service is selecting pods with the label `slot=green`. To promote the green deployment, the `payroll` Service should be updated to select pods with the label `slot=green`, and the `payroll-preview` Service should be updated to select pods with the label `slot=blue`.\n\n## Plan\n1. Update the `payroll` Service to select pods with the label `slot=green`:\n   ```sh\n   kubectl -n bgp-58bb patch service payroll -p '{\"spec\":{\"selector\":{\"slot\":\"green\"}}}'\n   ```\n2. Update the `payroll-preview` Service to select pods with the label `slot=blue`:\n   ```sh\n   kubectl -n bgp-58bb patch service payroll-preview -p '{\"spec\":{\"selector\":{\"slot\":\"blue\"}}}'\n   ```\n\n## Verification\n1. Verify that the `payroll` Service is now selecting the green pods:\n   ```sh\n   kubectl -n bgp-58bb get service payroll -o wide\n   ```\n   Expected output should show the selector as `app=payroll,slot=green`.\n2. Verify that the `payroll-preview` Service is now selecting the blue pods:\n   ```sh\n   kubectl -n bgp-58bb get service payroll-preview -o wide\n   ```\n   Expected output should show the selector as `app=payroll,slot=blue`.\n3. Verify that the `payroll` Service is routing traffic to the green pods:\n   ```sh\n   kubectl -n bgp-58bb exec -it <payroll-pod> -- curl http://payroll\n   ```\n   Expected output should be `green-5.1`.\n4. Verify that the `payroll-preview` Service is routing traffic to the blue pods:\n   ```sh\n   kubectl -n bgp-58bb exec -it <payroll-pod> -- curl http://payroll-preview\n   ```\n   Expected output should be `blue-5.0`.\n\n## Constraints and risks\n- Keep `payroll-blue` running with 3 ready replicas and do not change it.\n- Do not delete and re-create the Services or the Deployments, and do not change the green Deployment.\n- Ensure that the `payroll` Service is updated to select the green pods and the `payroll-preview` Service is updated to select the blue pods.\n- Risks include potential downtime if the Services are not updated correctly, but this is mitigated by ensuring the selectors are updated accurately.",
+ "tokens_in": 7868,
+ "tokens_out": 567,
+ "latency_s": 24.89553599152714
+}

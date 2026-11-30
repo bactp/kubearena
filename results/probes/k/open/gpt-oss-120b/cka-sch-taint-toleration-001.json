@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-taint-toleration-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21286,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `forecast` pods have a `nodeSelector: dedicated=research`, which correctly limits them to nodes labelled `dedicated=research` (node **w\u20111**).  \nHowever the node also carries a **NoSchedule** taint `dedicated=research:NoSchedule`.  \nThe pod spec contains only the default `node.kubernetes.io/not\u2011ready` and `node.kubernetes.io/unreachable` tolerations, **no toleration for the `dedicated=research` taint**.  \nTherefore the scheduler rejects the pods with the message *\u201c2 node(s) had untolerated taint(s)\u201d* and they remain Pending.\n\n**Root cause:** missing toleration for the node\u2019s `dedicated=research:NoSchedule` taint.\n\n---\n\n**## Plan**  \n\n1. **Add the required toleration to the Deployment\u2019s pod template** (keep the nodeSelector unchanged).  \n   ```bash\n   kubectl patch deployment forecast -n ded-58bb \\\n     --type='json' \\\n     -p='[\n       {\n         \"op\": \"add\",\n         \"path\": \"/spec/template/spec/tolerations\",\n         \"value\": [\n           {\n             \"key\": \"dedicated\",\n             \"operator\": \"Equal\",\n             \"value\": \"research\",\n             \"effect\": \"NoSchedule\"\n           }\n         ]\n       }\n     ]'\n   ```\n\n   *Explanation*: This strategic\u2011merge JSON patch creates a `tolerations` array with a single entry that matches the node\u2019s taint. Because the pod spec currently has no `tolerations` field, the `add` operation creates it.\n\n2. **Force a rollout restart** (optional, but ensures new pods are created immediately):\n   ```bash\n   kubectl rollout restart deployment forecast -n ded-58bb\n   ```\n\n   The existing pending pods will be terminated and new pods with the toleration will be created.\n\n---\n\n**## Verification**  \n\n1. Wait a few seconds, then list the pods with node information:\n   ```bash\n   kubectl get pods -n ded-58bb -o wide\n   ```\n   *Expected result*: Two `forecast-\u2026` pods in **Running** state, each showing `NODE` as `w-1`.\n\n2. Check that the pods have the toleration:\n   ```bash\n   kubectl get pod <pod-name> -n ded-58bb -o yaml | grep -A4 tolerations\n   ```\n   *Expected snippet*:\n   ```yaml\n   tolerations:\n   - key: dedicated\n     operator: Equal\n     value: research\n     effect: NoSchedule\n   ```\n\n3. Confirm no scheduling errors:\n   ```bash\n   kubectl get events -n ded-58bb --sort-by=.lastTimestamp | tail -n 5\n   ```\n   *Expected*: No recent `FailedScheduling` events; only `SuccessfulCreate` and `Started` events.\n\n---\n\n**## Constraints and Risks**  \n\n- **Node taint must remain** \u2013 we only add a toleration; the taint on `w-1` is untouched.  \n- **No impact on other workloads** \u2013 the patch only modifies the `forecast` Deployment in namespace `ded-58bb`; other Deployments are unaffected.  \n- **Preserve existing tolerations** \u2013 the pod spec currently has none, so adding the array is safe. If future tolerations are added, the patch would need to be adjusted to merge rather than replace.  \n- **Do not change node labels or selectors** \u2013 the existing `nodeSelector` already restricts pods to the correct node.  \n\nFollowing the steps above will allow the `forecast` Deployment to run its two replicas exclusively on the dedicated research node while keeping the node\u2019s taint in place.",
+ "tokens_in": 6063,
+ "tokens_out": 1246,
+ "latency_s": 16.504323586821556
+}

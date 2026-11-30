@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-image-modify-save-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16480,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `orbit` service is currently running image `base:5000/orbit:1.8.4`, which runs as root and lacks the `MODE=batch` environment variable. To harden the image without affecting other teams using tag `1.8.4`, a new image `hardened-1` must be created based on the existing one, configured with `USER 1500` and `ENV MODE=batch`, and then deployed to the cluster.\n\n## Plan\n1. **On workstation `base`**:\n   - Pull the existing image:\n     `podman pull base:5000/orbit:1.8.4`\n   - Create a `Containerfile` to apply the hardening:\n     ```dockerfile\n     FROM base:5000/orbit:1.8.4\n     USER 1500\n     ENV MODE=batch\n     ```\n   - Build the new image:\n     `podman build -t base:5000/orbit:hardened-1 .`\n   - Push the new image to the registry:\n     `podman push base:5000/orbit:hardened-1`\n   - Export the image to the specified path:\n     `podman save -o /home/ubuntu/export/orbit-hardened-1.tar base:5000/orbit:hardened-1`\n\n2. **On the Kubernetes cluster**:\n   - Update the `orbit` deployment to use the new image:\n     `kubectl set image deployment/orbit web=base:5000/orbit:hardened-1 -n imgmod-5687`\n\n## Verification\n1. **Check Deployment status**:\n   `kubectl get pods -n imgmod-5687`\n   Ensure pods are `Running` and the image is updated.\n2. **Verify application response**:\n   Run a temporary pod to curl the service:\n   `kubectl run curl-test --image=curlimages/curl -i --tty --rm -n imgmod-5687 -- curl http://orbit.imgmod-5687.svc.cluster.local/`\n   **Expected output**: `orbit mode=batch uid=1500`\n3. **Verify export file**:\n   `ls -l /home/ubuntu/export/orbit-hardened-1.tar` (on `base`)\n\n## Constraints and risks\n- **Tag Immutability**: Must not overwrite `base:5000/orbit:1.8.4` as other teams rely on it.\n- **Deployment Config**: Must not add `securityContext` or `env` to the Deployment manifest; these must be baked into the image.\n- **Connectivity**: The registry is plain HTTP; `podman` must be configured to allow insecure registries if not already done.\n- **Environment**: No internet access; all operations must use local tools and the local registry.",
+ "tokens_in": 6336,
+ "tokens_out": 647,
+ "latency_s": 37.731452877633274
+}

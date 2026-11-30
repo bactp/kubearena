@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-rollout-pause-batch-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16166,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `mailer` Deployment currently has no `serviceAccountName`, no CPU limits, and no `MSG` env var.  \nApplying each change separately would create a new ReplicaSet for every patch, resulting in three rollouts.  \nWe need a single rollout that incorporates all three changes in one revision.\n\n## Plan  \n1. **Patch the Deployment in one strategic\u2011merge command** \u2013 this will create a single new ReplicaSet (revision\u202f2).  \n   ```bash\n   kubectl patch deployment mailer -n roll-5687 \\\n     --type=merge \\\n     -p '{\n       \"spec\": {\n         \"template\": {\n           \"spec\": {\n             \"serviceAccountName\": \"rollout-sa\",\n             \"containers\": [\n               {\n                 \"name\": \"web\",\n                 \"env\": [\n                   { \"name\": \"MSG\", \"value\": \"release-r13\" }\n                 ],\n                 \"resources\": {\n                   \"limits\": { \"cpu\": \"100m\" }\n                 }\n               }\n             ]\n           }\n         }\n       }\n     }'\n   ```\n   *Strategic merge* preserves existing fields (readinessProbe, image, etc.) and only updates the ones listed.\n\n2. **Verify the rollout completes**  \n   ```bash\n   kubectl rollout status deployment/mailer -n roll-5687\n   ```\n\n3. **Confirm the new revision**  \n   ```bash\n   kubectl rollout history deployment/mailer -n roll-5687\n   ```\n\n4. **Inspect a pod to ensure all changes are applied**  \n   ```bash\n   POD=$(kubectl get pods -n roll-5687 -l app=mailer -o jsonpath='{.items[0].metadata.name}')\n   kubectl describe pod $POD -n roll-5687 | grep -A5 \"Containers:\" | grep -E \"Name|Env|Resources|Service Account\"\n   ```\n\n## Verification  \n- `kubectl rollout status` should report *deployment \"mailer\" successfully rolled out*.\n- `kubectl rollout history` should list two revisions, with revision\u202f2 showing the updated pod template (env `MSG=release-r13`, CPU limit `100m`, `serviceAccountName: rollout-sa`).\n- `kubectl describe pod` output should contain:\n  - `Service Account: rollout-sa`\n  - `Environment: MSG=release-r13`\n  - `Limits: cpu=100m`\n- All three pods should be *Running* and *Ready*.\n\n## Constraints and risks  \n- **Single rollout**: The patch must be applied in one command; any split will trigger multiple revisions.  \n- **Preserve existing spec**: Use strategic\u2011merge to avoid unintentionally wiping readinessProbe, image, etc.  \n- **ServiceAccount existence**: `rollout-sa` already exists; no changes to RBAC.  \n- **No downtime**: The Deployment\u2019s rolling\u2011update strategy (25% surge/unavailable) ensures continuous availability.  \n- **No other resources**: Only the `mailer` Deployment is modified; all other objects remain untouched.",
+ "tokens_in": 5425,
+ "tokens_out": 1615,
+ "latency_s": 12.29814613237977
+}

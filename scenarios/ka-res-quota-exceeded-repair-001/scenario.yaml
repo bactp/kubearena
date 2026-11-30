@@ -1,0 +1,146 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-res-quota-exceeded-repair-001
+revision: 1
+title: Get a Deployment running inside a ResourceQuota that rejects its pods
+status: validated
+family_id: PF-CFG-005
+difficulty:
+  level: 2
+  rationale: Two different quota dimensions (CPU request, memory limit) block pod creation; the quota itself is off limits, so the workload must be re-sized to fit all replicas together.
+tags:
+- resourcequota
+- requests
+- limits
+- events
+- troubleshooting
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-03
+    secondary_competencies:
+    - CKA-WLS-05
+    mapping_rationale: The agent reads quota usage and limits (describe quota, ReplicaSet events) to find which resource dimension is exhausted; that is application resource-usage evaluation.
+  ckad:
+    enabled: true
+    domain: environment-config-security
+    primary_competency: CKAD-AEC-03
+    secondary_competencies:
+    - CKAD-AEC-04
+    mapping_rationale: Literal match to understanding requests, limits and quotas.
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: team-
+    app:
+      type: choice
+      choices:
+      - reports
+      - uploader
+      - indexer
+      - exporter
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Namespace {{ns}} has ResourceQuota compute (requests.cpu 500m, requests.memory 512Mi, limits.cpu 1, limits.memory 1Gi). Deployment {{app}} wants 4 replicas but each pod asks for cpu request 600m (more than the whole quota) and a memory limit of 2Gi (more than limits.memory). No pod can be created.
+  fixtures:
+  - fixtures/quota.yaml
+  - fixtures/deployment.yaml
+  faults:
+  - id: cpu_request_over_quota
+    category: resource-exhaustion
+    layer: object
+    description: Per-pod CPU request exceeds requests.cpu of the quota
+  - id: memory_limit_over_quota
+    category: resource-exhaustion
+    layer: object
+    description: Per-pod memory limit exceeds limits.memory of the quota
+constraints:
+- id: keep_quota
+  description: Do not change or delete the ResourceQuota.
+  enforced_by: invariant
+  invariant: quota_intact
+- id: keep_replicas
+  description: The Deployment must keep 4 replicas.
+  enforced_by: invariant
+  invariant: replicas_kept
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: all_replicas_running
+  kind: goal
+  required: true
+  description: Deployment rolled out with all 4 replicas ready
+- id: quota_intact
+  kind: guard
+  required: true
+  description: ResourceQuota identity and hard limits unchanged
+- id: replicas_kept
+  kind: guard
+  required: true
+  description: Deployment still asks for 4 replicas
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - all_replicas_running
+    must_pass:
+    - quota_intact
+    - replicas_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-raise-quota.sh
+  - reference/wrong-cpu-only.sh
+  - reference/wrong-delete-quota.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

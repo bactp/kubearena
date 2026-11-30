@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-ext-crd-version-migrate-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13842,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `Ticket` CRD currently has `v1alpha1` as the storage version (`storage: true`) and both `v1alpha1` and `v1` as served versions (`served: true`). The goal is to migrate the storage version to `v1` and stop serving `v1alpha1`. \n\nCrucially, simply changing the `storage` flag in the CRD does not migrate existing resources in etcd; they remain stored as `v1alpha1`. If `v1alpha1` is set to `served: false` before the resources are migrated to `v1`, the API server may fail to handle them correctly or they may become inaccessible/unmanageable.\n\n## Plan\n1. **Update CRD Storage Version**: Change the CRD so that `v1` is `storage: true` and `v1alpha1` is `storage: false`. Keep both `served: true` for now to allow the migration.\n   ```bash\n   kubectl patch crd tickets.nimbus.kubearena.example --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/versions/0/storage\", \"value\": false}, {\"op\": \"replace\", \"path\": \"/spec/versions/1/storage\", \"value\": true}]'\n   ```\n2. **Migrate Existing Resources**: Force the API server to rewrite the existing `Ticket` resources in etcd from `v1alpha1` to `v1`.\n   ```bash\n   kubectl get tickets.nimbus.kubearena.example -A -o json | kubectl replace -f -\n   ```\n3. **Disable v1alpha1 Serving**: Now that resources are stored as `v1`, set `v1alpha1` to `served: false`.\n   ```bash\n   kubectl patch crd tickets.nimbus.kubearena.example --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/versions/0/served\", \"value\": false}]'\n   ```\n\n## Verification\n1. **Check CRD Configuration**: Verify `v1` is the only storage version and `v1alpha1` is not served.\n   ```bash\n   kubectl get crd tickets.nimbus.kubearena.example -o jsonpath='{.spec.versions}'\n   ```\n   *Expected: `v1alpha1` has `served: false, storage: false`; `v1` has `served: true, storage: true`.*\n2. **Verify Resource Persistence**: Ensure the 5 tickets in `ops-58bb` still exist.\n   ```bash\n   kubectl get tickets.nimbus.kubearena.example -n ops-58bb\n   ```\n   *Expected: 5 resources listed.*\n3. **Verify Storage Version**: Check the CRD status to confirm `v1` is now the stored version.\n   ```bash\n   kubectl get crd tickets.nimbus.kubearena.example -o jsonpath='{.status.storedVersions}'\n   ```\n   *Expected: `[\"v1\"]` (after the migration and a subsequent update/read).*\n\n## Constraints and risks\n- **Constraint**: The CRD must not be deleted and recreated.\n- **Risk**: If `served: false` is applied to `v1alpha1` before the resources are migrated to `v1` in etcd, the resources may become unreachable. The plan mitigates this by updating the storage version and performing a \"read-write\" cycle on all resources before disabling the old version.",
+ "tokens_in": 5193,
+ "tokens_out": 769,
+ "latency_s": 42.6408917773515
+}

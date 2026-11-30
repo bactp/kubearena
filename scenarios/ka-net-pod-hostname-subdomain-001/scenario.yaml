@@ -1,0 +1,155 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-net-pod-hostname-subdomain-001
+revision: 1
+title: Give a Deployment's Pod a stable DNS name behind a headless Service
+status: validated
+family_id: PF-NET-002
+difficulty:
+  level: 2
+  rationale: A pod DNS record needs two cooperating fields (hostname and subdomain naming the headless Service); fixing only one leaves a different, wrong name resolvable.
+tags:
+- dns
+- headless-service
+- hostname
+- subdomain
+- pod-networking
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-01
+    secondary_competencies:
+    - CKA-NET-06
+    mapping_rationale: 'Connectivity between Pods by stable name: how a pod gets its own DNS record through a headless Service.'
+  ckad:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKAD-SNW-02
+    mapping_rationale: Providing access to an application (one specific pod) through a Service-backed name.
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: mesh-
+    svc:
+      type: choice
+      choices:
+      - peers
+      - members
+      - cluster
+      - nodes
+    host:
+      type: choice
+      choices:
+      - primary
+      - leader
+      - origin
+      - anchor
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Headless Service {{svc}} selects the pods of Deployment db (agnhost web server on port 80, replicas 1). The db pod template sets hostname db-0 and no subdomain. Deployment client (busybox) idles for the verifier to use as a client.
+  fixtures:
+  - fixtures/db.yaml
+  - fixtures/client.yaml
+  faults:
+  - id: hostname_stale
+    category: misconfiguration
+    layer: object
+    description: pod hostname is db-0 instead of the required name
+  - id: subdomain_missing
+    category: missing-resource
+    layer: object
+    description: pod has no subdomain naming the headless Service, so no per-pod DNS record is published
+constraints:
+- id: keep_service
+  description: Do not modify the Service.
+  enforced_by: invariant
+  invariant: service_unchanged
+- id: keep_workloads
+  description: Do not change the images or arguments of db and client.
+  enforced_by: invariant
+  invariant: workloads_unchanged
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: pod_name_resolves
+  kind: goal
+  required: true
+  description: '{{host}}.{{svc}}.{{ns}}.svc.cluster.local resolves from the client'
+- id: pod_name_serves
+  kind: goal
+  required: true
+  description: That name answers HTTP and the answering pod's hostname is {{host}}
+- id: service_unchanged
+  kind: guard
+  required: true
+  description: Service unchanged
+- id: workloads_unchanged
+  kind: guard
+  required: true
+  description: db and client containers unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - pod_name_resolves
+    - pod_name_serves
+    must_pass:
+    - service_unchanged
+    - workloads_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-subdomain-only.sh
+  - reference/wrong-hostname-only.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

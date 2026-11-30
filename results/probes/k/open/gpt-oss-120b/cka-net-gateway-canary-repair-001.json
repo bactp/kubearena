@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-gateway-canary-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23273,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `shared` Gateway only allows routes from its own namespace because its listener is configured with  \n\n```yaml\nallowedRoutes:\n  namespaces:\n    from: Same\n```  \n\nConsequently the `profile` HTTPRoute in namespace `team\u20115687` is rejected (`NotAllowedByListeners`). The platform rule requires the Gateway to accept routes **only** from namespaces that carry the label `gateway-access=shared`. The namespace `team\u20115687` does not have that label, and the Gateway is not using a selector\u2011based policy.\n\n**## Plan**  \n\n1. **Label the team namespace** so it satisfies the platform rule.  \n   ```bash\n   kubectl label namespace team-5687 gateway-access=shared --overwrite\n   ```\n\n2. **Patch the Gateway listener** to use a selector instead of `Same`.  \n   ```bash\n   kubectl -n gateway-infra patch gateway shared --type merge -p '\n   {\n     \"spec\": {\n       \"listeners\": [\n         {\n           \"name\": \"http\",\n           \"allowedRoutes\": {\n             \"namespaces\": {\n               \"from\": \"Selector\",\n               \"selector\": {\n                 \"matchLabels\": {\n                   \"gateway-access\": \"shared\"\n                 }\n               }\n             }\n           }\n         }\n       ]\n     }\n   }'\n   ```\n\n   *The patch only changes the `allowedRoutes` field; the listener name, port (8000), protocol (HTTP) and hostname (`*.svc.corp.test`) remain untouched.*\n\n3. **Wait a few seconds** for the Traefik controller to re\u2011process the Gateway and the HTTPRoute.\n\n**## Verification**  \n\n1. Confirm the namespace label:  \n   ```bash\n   kubectl get ns team-5687 -o jsonpath='{.metadata.labels}'\n   ```\n   Expected output includes `gateway-access=shared`.\n\n2. Verify the Gateway listener now uses the selector:  \n   ```bash\n   kubectl -n gateway-infra get gateway shared -o yaml | grep -A4 allowedRoutes\n   ```\n   Should show `from: Selector` and the `matchLabels` block.\n\n3. Check the HTTPRoute status \u2013 the `Accepted` condition must be `True`:  \n   ```bash\n   kubectl -n team-5687 get httproute profile -o yaml | \\\n   yq '.status.parents[].conditions[] | select(.type==\"Accepted\")'\n   ```\n   Expected: `\"status\": \"True\"` and no `NotAllowedByListeners` reason.\n\n4. Perform an external request through the node\u2011port:  \n   ```bash\n   curl -s -o /dev/null -w \"%{http_code}\\n\" -H 'Host: profile.svc.corp.test' http://cp-1:30080/\n   ```\n   Expected HTTP 200 (or the agnhost hostname response). Re\u2011run several times; roughly 80\u202f% of responses should show the `stable` pod hostname and ~20\u202f% the `canary` hostname, confirming weighted routing.\n\n**## Constraints and Risks**  \n\n- **Do not modify** the `profile` HTTPRoute, its Services, Deployments, or the listener\u2019s name/port/protocol/hostname.  \n- The Gateway must **not be opened to all namespaces**; using a selector with the required label satisfies the rule.  \n- Adding the label to `team-5687` is safe and scoped only to that namespace.  \n- The patch only touches the `allowedRoutes` field; other listener settings remain unchanged, preserving existing traffic for any other routes that already have the proper label.  \n- No changes are made to the `gateway-infra` namespace or other resources, so existing platform workloads are unaffected.  ",
+ "tokens_in": 7142,
+ "tokens_out": 1138,
+ "latency_s": 14.757981976494193
+}

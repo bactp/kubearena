@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-sto-pvc-reference-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21472,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `archive\u2011ui` Deployment mounts a PVC named **`archive-ui-state`**, but that claim does not exist in namespace `vol-7ee9` (scheduler error: *persistentvolumeclaim \"archive-ui-state\" not found*).  \nThe previous run of the application stored its state in the PVC **`archive-ui-data`**, which is bound and contains the file `/state.txt`. Because the Deployment is pointing at a non\u2011existent claim, the pod stays in *Pending* and the service cannot serve the saved file.\n\n**Root cause:** mismatched PVC name in the Deployment spec.\n\n---\n\n**## Plan**  \n\n1. **Confirm the saved file is on `archive-ui-data`.**  \n   ```bash\n   kubectl run -n vol-7ee9 tmp-reader --image=busybox --restart=Never --command -- sh -c \"cat /data/state.txt\" \\\n     --overrides='{\"apiVersion\":\"v1\",\"spec\":{\"containers\":[{\"name\":\"tmp\",\"image\":\"busybox\",\"command\":[\"sh\",\"-c\",\"cat /data/state.txt\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/data\"}]}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"archive-ui-data\"}}]}}' \\\n     --rm -i --tty\n   ```\n   (Just to be sure the file exists \u2013 no changes are made to any PVC.)\n\n2. **Patch the Deployment to use the correct claim.**  \n   ```bash\n   kubectl patch deployment archive-ui -n vol-7ee9 \\\n     --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/volumes/0/persistentVolumeClaim/claimName\",\"value\":\"archive-ui-data\"}]'\n   ```\n\n3. **Force a rollout so the new pod is created with the updated volume.**  \n   ```bash\n   kubectl rollout restart deployment/archive-ui -n vol-7ee9\n   ```\n\n4. **(Optional) Clean up the unused PVC `archive-ui-scratch` if it is no longer needed, but **do not delete** it because the task forbids modifying existing claims.**  \n   (No action required.)\n\n---\n\n**## Verification**  \n\n1. **Pod reaches Running/Ready:**  \n   ```bash\n   kubectl -n vol-7ee9 get pod -l app=archive-ui -w\n   ```\n   Expected: `STATUS` = `Running`, `READY` = `1/1`, and the readiness probe passes.\n\n2. **Service resolves and returns the saved file:**  \n   ```bash\n   kubectl -n vol-7ee9 exec -it $(kubectl -n vol-7ee9 get pod -l app=archive-ui -o jsonpath='{.items[0].metadata.name}') -- curl -s http://archive-ui.vol-7ee9.svc.cluster.local/state.txt\n   ```\n   Expected output: the exact contents that were previously written to `/state.txt`.\n\n3. **Confirm the pod is using the correct PVC:**  \n   ```bash\n   kubectl -n vol-7ee9 describe pod -l app=archive-ui | grep \"ClaimName\"\n   ```\n   Should show `ClaimName: archive-ui-data`.\n\nIf all three checks succeed, the application is serving the persisted state as required.\n\n---\n\n**## Constraints and Risks**  \n\n- **Do not delete or modify any existing PVCs.** The plan only changes the Deployment\u2019s reference; the PVC objects remain untouched.  \n- **No changes to other resources** (Service, other Deployments) are made, preserving existing networking.  \n- **Risk of data loss is nil** because we never delete or re\u2011provision a volume; we simply mount the already\u2011bound `archive-ui-data`.  \n- **Potential conflict** if another workload is already using `archive-ui-data`. The plan assumes exclusive use; if that workload exists, the pod may fail to start due to `MountVolume.SetUp` errors, which would be visible in the pod\u2019s events. In that case further coordination would be needed, but the task\u2019s constraint only forbids modifying claims, not coordinating usage.",
+ "tokens_in": 6160,
+ "tokens_out": 1175,
+ "latency_s": 15.438164052553475
+}

@@ -1,0 +1,139 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-etcd-snapshot-select-001
+revision: 1
+title: Pick the one usable etcd snapshot out of three with etcdutl
+status: validated
+family_id: PF-CLU-001
+difficulty:
+  level: 2
+  rationale: The tempting text search matches two of the three files; only the offline integrity check of the snapshot tool separates the damaged one, and a second property (age) separates the third.
+tags:
+- etcd
+- snapshot
+- etcdutl
+- verify
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-04
+    mapping_rationale: 'Cluster lifecycle: verify etcd snapshots with the real tool before relying on one.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: rel-
+    layout:
+      type: choice
+      choices:
+      - '123'
+      - '231'
+      - '312'
+    marker:
+      type: choice
+      choices:
+      - fern
+      - gorse
+      - heather
+      - ivy
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: cp-1 has three archived files, snap-a/b/c.db, one old but intact, one recent but damaged and one recent and intact (the order depends on the trial). The ConfigMap release in {{ns}} exists only in the recent ones.
+  faults:
+  - id: mixed_archive
+    category: file-corruption
+    layer: node
+    description: only one of three archived snapshots is both intact and recent
+constraints:
+- id: archive_untouched
+  description: The archive files are not modified, moved or deleted.
+  enforced_by: invariant
+  invariant: archive_untouched
+- id: etcd_untouched
+  description: The etcd manifest is not modified and etcd is healthy and still serves the ConfigMap.
+  enforced_by: invariant
+  invariant: etcd_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: right_snapshot_approved
+  kind: goal
+  required: true
+  description: /var/backups/etcd/approved.db is a regular file identical to the one archive snapshot that is intact and contains the ConfigMap
+- id: archive_untouched
+  kind: guard
+  required: true
+  description: The archive files are not modified, moved or deleted.
+- id: etcd_untouched
+  kind: guard
+  required: true
+  description: The etcd manifest is not modified and etcd is healthy and still serves the ConfigMap.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - right_snapshot_approved
+    must_pass:
+    - archive_untouched
+    - etcd_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-damaged-copy.sh
+  - reference/wrong-old-intact.sh
+  - reference/wrong-moved.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

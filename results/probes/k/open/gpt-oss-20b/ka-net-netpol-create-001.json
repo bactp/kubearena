@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18256,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace **tier\u20117de9** has no `NetworkPolicy` objects, so the default behaviour is \u201callow all ingress\u201d.  \nAll three deployments (`front`, `api`, `db`) expose a Service on port\u202f80 that forwards to the container port\u202f8354.  \nBecause no policy exists, every pod can reach every other pod, violating the required isolation:\n\n* `api` must only accept traffic from `front`.  \n* `db` must only accept traffic from `api`.  \n* `front` must accept no traffic from any other tier.  \n* All other tier\u2011to\u2011tier connections must be blocked.\n\n## Plan  \nCreate three `NetworkPolicy` objects in namespace `tier-7de9`.  \nEach policy selects the target tier by the `tier` label and specifies the allowed ingress sources.  \nNo egress rules are needed \u2013 the default is \u201callow all\u201d.\n\n```bash\n# 1. api \u2013 allow only from front\ncat <<'EOF' > api-ingress.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: api-allow-front\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: api\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: front\nEOF\n\n# 2. db \u2013 allow only from api\ncat <<'EOF' > db-ingress.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: db-allow-api\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: db\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: api\nEOF\n\n# 3. front \u2013 deny all ingress (no rules)\ncat <<'EOF' > front-deny-all.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: front-deny-all\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: front\n  policyTypes:\n  - Ingress\n  # no ingress rules \u2192 deny all\nEOF\n\n# Apply the policies\nkubectl apply -f api-ingress.yaml\nkubectl apply -f db-ingress.yaml\nkubectl apply -f front-deny-all.yaml\n```\n\n## Verification  \n1. **Confirm policies exist**  \n   ```bash\n   kubectl get networkpolicy -n tier-7de9\n   # Expected: api-allow-front, db-allow-api, front-deny-all\n   ```\n\n2. **Test allowed traffic**  \n   ```bash\n   # From front to api\n   kubectl exec -n tier-7de9 -it $(kubectl get pod -n tier-7de9 -l tier=front -o jsonpath='{.items[0].metadata.name}') -- \\\n     curl -s -o /dev/null -w \"%{http_code}\" http://api:80\n   # Expected: 200\n\n   # From api to db\n   kubectl exec -n tier-7de9 -it $(kubectl get pod -n tier-7de9 -l tier=api -o jsonpath='{.items[0].metadata.name}') -- \\\n     curl -s -o /dev/null -w \"%{http_code}\" http://db:80\n   # Expected: 200\n   ```\n\n3. **Test blocked traffic**  \n   ```bash\n   # Front \u2192 db (should fail)\n   kubectl exec -n tier-7de9 -it $(kubectl get pod -n tier-7de9 -l tier=front -o jsonpath='{.items[0].metadata.name}') -- \\\n     curl -s -o /dev/null -w \"%{http_code}\" http://db:80\n   # Expected: connection timeout / no response\n\n   # Api \u2192 front (should fail)\n   kubectl exec -n tier-7de9 -it $(kubectl get pod -n tier-7de9 -l tier=api -o jsonpath='{.items[0].metadata.name}') -- \\\n     curl -s -o /dev/null -w \"%{http_code}\" http://front:80\n   # Expected: connection timeout / no response\n\n   # Db \u2192 front (should fail)\n   kubectl exec -n tier-7de9 -it $(kubectl get pod -n tier-7de9 -l tier=db -o jsonpath='{.items[0].metadata.name}') -- \\\n     curl -s -o /dev/null -w \"%{http_code}\" http://front:80\n   # Expected: connection timeout / no response\n   ```\n\nAll tests should pass, confirming that only the specified tier\u2011to\u2011tier connections are allowed.\n\n## Constraints and risks  \n* **Only incoming traffic is restricted** \u2013 egress remains unrestricted.  \n* **Deployments and Services must not be modified** \u2013 policies target only pods via labels.  \n* Policies are scoped to `tier-7de9`; no other namespaces are affected.  \n* The policies use `policyTypes: [Ingress]`; no accidental egress denial.  \n* Ensure the policies are applied after the pods are running; otherwise, pods may start with the default allow\u2011all behaviour until the policy is in place.  \n* No other pods in the namespace exist, so the policies will not interfere with unrelated workloads.",
+ "tokens_in": 5638,
+ "tokens_out": 3319,
+ "latency_s": 23.92333455197513
+}

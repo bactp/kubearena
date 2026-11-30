@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-lb-pending-nodeport-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17363,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Service `docs-lb` is of type `LoadBalancer`, which automatically creates a `NodePort` to route traffic from the nodes to the service. However, the current configuration has `allocateLoadBalancerNodePorts: false`. In many Kubernetes environments, when this is false and no external load balancer is providing the port mapping, the `nodePort` is either not assigned or assigned randomly.\n\nThe users are attempting to access the application on port **31519**, but the Service manifest shows that no `nodePort` has been explicitly defined for the `http` port. Therefore, the nodes are not listening on port 31519.\n\n## Plan\nI will patch the `docs-lb` Service to explicitly assign `nodePort: 31519` to the `http` port.\n\n```bash\nkubectl patch svc docs-lb -n edge-7ee9 --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/ports/0/nodePort\", \"value\": 31519}]'\n```\n*Note: Since `nodePort` is currently missing from the spec, if `replace` fails, I will use `add` or a full `kubectl edit/apply` to ensure the field is present.*\n\nAlternatively, using `kubectl patch` with a merge strategy:\n```bash\nkubectl patch svc docs-lb -n edge-7ee9 -p '{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":8346,\"nodePort\":31519}]}}'\n```\n\n## Verification\n1. Run `kubectl get svc docs-lb -n edge-7ee9` and verify that the `PORT(S)` column shows `80:31519/TCP`.\n2. Run `kubectl get svc docs-lb -n edge-7ee9 -o yaml` and verify `spec.ports[0].nodePort` is `31519`.\n3. (Simulated) Access `http://<node-ip>:31519/` to confirm the response `docs-edge-ok`.\n\n## Constraints and risks\n- **Constraints**: The Service type remains `LoadBalancer`, the name `docs-lb` is unchanged, and the `ClusterIP` is preserved. No new services or deployment changes are made.\n- **Risks**: If port 31519 were already in use by another service (though not indicated in the captured state), the patch would fail. Since the cluster is small (one node), this is the only way to expose the service without a cloud provider.",
+ "tokens_in": 6338,
+ "tokens_out": 566,
+ "latency_s": 33.878495438955724
+}

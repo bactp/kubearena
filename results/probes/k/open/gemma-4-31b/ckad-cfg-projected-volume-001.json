@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-cfg-projected-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19689,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `kiosk` Deployment currently mounts a single volume named `site` sourced from the ConfigMap `kiosk-page` at `/etc/site`. To include a file from a Secret in the same directory using only one volume, a standard `configMap` or `secret` volume source is insufficient as they are mutually exclusive. The solution is to use a **projected volume**, which allows combining multiple sources (ConfigMaps, Secrets, etc.) into a single directory.\n\n## Plan\n1.  Modify the `kiosk` Deployment in namespace `proj-58bb`.\n2.  Change the volume source for the volume named `site` from `configMap` to `projected`.\n3.  Add the `kiosk-page` ConfigMap to the projected volume to maintain `index.html`.\n4.  Add the `kiosk-token` Secret to the projected volume, specifically mapping the key `token` to the path `token.txt`.\n\n**Command:**\n```bash\nkubectl patch deployment kiosk -n proj-58bb --type='json' -p='[\n  {\n    \"op\": \"replace\",\n    \"path\": \"/spec/template/spec/volumes/0\",\n    \"value\": {\n      \"name\": \"site\",\n      \"projected\": {\n        \"sources\": [\n          {\n            \"configMap\": {\n              \"name\": \"kiosk-page\"\n            }\n          },\n          {\n            \"secret\": {\n              \"name\": \"kiosk-token\",\n              \"items\": [\n                {\n                  \"key\": \"token\",\n                  \"path\": \"token.txt\"\n                }\n              ]\n            }\n          }\n        ]\n      }\n    }\n  }\n]'\n```\n\n## Verification\n1.  Check the pod status to ensure the rollout completed:\n    `kubectl get pods -n proj-58bb`\n2.  Verify the contents of the directory `/etc/site` in the running pod:\n    `kubectl exec -n proj-58bb <pod-name> -- ls /etc/site`\n    *Expected output: `index.html token.txt`*\n3.  Verify the content of `token.txt` matches the secret:\n    `kubectl exec -n proj-58bb <pod-name> -- cat /etc/site/token.txt`\n\n## Constraints and risks\n*   **Constraint:** Must use only one volume. (Achieved via `projected` volume).\n*   **Constraint:** Keep the image (`busybox:1.36.1`) and mount path (`/etc/site`). (Maintained).\n*   **Risk:** Incorrectly patching the volume index or name could cause the pod to fail to start (CrashLoopBackOff) due to missing volume mounts.\n*   **Risk:** If the Secret `kiosk-token` does not exist or the key `token` is missing, the pod will fail to start.",
+ "tokens_in": 7214,
+ "tokens_out": 654,
+ "latency_s": 38.06168615166098
+}

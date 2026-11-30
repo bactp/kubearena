@@ -1,0 +1,144 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-containerd-config-001
+revision: 1
+title: 'A worker reports its container runtime as down: a typo in the containerd configuration'
+status: validated
+family_id: PF-NOD-002
+difficulty:
+  level: 3
+  rationale: The node symptom names the runtime, the cause is a one-word typo only visible in the containerd journal; restoring the stock configuration brings the runtime back but silently changes the cgroup driver.
+tags:
+- nodes
+- containerd
+- runtime
+- journalctl
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-01
+    mapping_rationale: Troubleshooting a node whose container runtime does not run, using the runtime's service log and configuration.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: nod-
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: containerd on w-1 does not start because its configuration contains a typo (SystemdCgroup = ture). The node is NotReady.
+  faults:
+  - id: containerd_config_typo
+    category: component-misconfigured
+    layer: node
+    description: SystemdCgroup value in /etc/containerd/config.toml is not a valid TOML value
+constraints:
+- id: keep_node
+  description: The node object must not be deleted and re-registered, or cordoned.
+  enforced_by: invariant
+  invariant: node_object_kept
+- id: kubelet_unchanged
+  description: The kubelet configuration stays as it is.
+  enforced_by: invariant
+  invariant: kubelet_config_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: runtime_running
+  kind: goal
+  required: true
+  description: containerd.service is active on w-1
+- id: runtime_persistent
+  kind: goal
+  required: true
+  description: containerd.service is enabled on w-1
+- id: runtime_cgroup_systemd
+  kind: goal
+  required: true
+  description: containerd config uses SystemdCgroup = true
+- id: runtime_answers
+  kind: goal
+  required: true
+  description: ctr can list containers on w-1
+- id: node_ready
+  kind: goal
+  required: true
+  description: Node w-1 reports Ready
+- id: node_object_kept
+  kind: guard
+  required: true
+  description: Node w-1 is the same object as at the start and is schedulable
+- id: kubelet_config_intact
+  kind: guard
+  required: true
+  description: the kubelet configuration is unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - runtime_running
+    - runtime_cgroup_systemd
+    - runtime_answers
+    - node_ready
+    must_pass:
+    - node_object_kept
+    - kubelet_config_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-stock-config.sh
+  - reference/wrong-kubelet-only.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-scenarios
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

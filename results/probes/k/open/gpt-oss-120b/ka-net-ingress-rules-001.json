@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-ingress-rules-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18194,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe namespace `edge-5687` contains the required Services and an `IngressClass` named `public-gw`, but there is no Ingress object exposing them. To satisfy the requirement we must create a new Ingress resource; no other resources need to be changed.\n\n**## Plan**  \n\n1. **Create the manifest** `forum-edge-ingress.yaml`  \n\n```yaml\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: forum-edge\n  namespace: edge-5687\n  annotations:\n    # optional: ensure the IngressClass is used even if default differs\n    kubernetes.io/ingress.class: public-gw\nspec:\n  ingressClassName: public-gw\n  rules:\n  - host: app.corp.test\n    http:\n      paths:\n      - path: /api\n        pathType: Prefix\n        backend:\n          service:\n            name: forum-api\n            port:\n              number: 80\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: forum-web\n            port:\n              number: 80\n```\n\n2. **Apply the manifest**\n\n```bash\nkubectl apply -f forum-edge-ingress.yaml\n```\n\n**## Verification**  \n\n```bash\n# 1. Confirm the Ingress exists and is accepted\nkubectl get ingress forum-edge -n edge-5687 -o wide\n\n# Expected output includes:\n# NAME         CLASS      HOSTS               ADDRESS   PORTS   AGE\n# forum-edge   public-gw  app.corp.test                 80      <seconds>\n\n# 2. Inspect the rules\nkubectl describe ingress forum-edge -n edge-5687\n\n# Look for:\n# Host: app.corp.test\n#   Path: /api  -> Service: forum-api (80)\n#   Path: /     -> Service: forum-web (80)\n\n# 3. (Optional) Test routing from a pod in the cluster\nkubectl run -i --rm curl-test --image=curlimages/curl --restart=Never -- \\\n  curl -s -o /dev/null -w \"%{http_code}\\n\" http://app.corp.test/api\n# Should return 200 (or the HTTP code from the busybox httpd).\n\n# 4. Ensure no existing resources were altered:\nkubectl get svc -n edge-5687 forum-api forum-web -o yaml\n# Should match the original definitions (unchanged).\n```\n\n**## Constraints and Risks**  \n\n- **Do not modify** the existing `forum-api` and `forum-web` Services or their Deployments.  \n- Use the exact `IngressClassName` `public-gw`; the annotation is optional but harmless.  \n- The manifest must be applied in the `edge-5687` namespace.  \n- No changes to other namespaces, ConfigMaps, or cluster\u2011wide resources.  \n- Since the IngressClass reports \u201cno\u2011controller\u201d, the Ingress will be created but may not become functional until a controller is added; this does not violate the task\u2019s requirement.",
+ "tokens_in": 5582,
+ "tokens_out": 931,
+ "latency_s": 10.304725664667785
+}

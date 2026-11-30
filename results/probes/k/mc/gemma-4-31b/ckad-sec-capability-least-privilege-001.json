@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ckad-sec-capability-least-privilege-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17958,
+ "n_options": 6,
+ "correct": "D",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The application is crashing with `httpd: bind: Permission denied` because it is trying to bind to port 80, which is a privileged port (below 1024). In Linux, binding to privileged ports requires the `CAP_NET_BIND_SERVICE` capability.\n\nThe current configuration drops all capabilities (`capabilities: {drop: [\"ALL\"]}`) and sets `net.ipv4.ip_unprivileged_port_start` to `1024`, meaning any port below 1024 requires the specific capability.\n\nTo fix this with the least privilege:\n1. Keep `allowPrivilegeEscalation: false`.\n2. Keep the container non-privileged.\n3. Add exactly one capability: `NET_BIND_SERVICE`.\n4. Keep all other capabilities dropped.\n\n- **Script A** makes the container privileged and allows escalation, violating requirements.\n- **Script B** adds two capabilities (`NET_BIND_SERVICE` and `NET_RAW`), violating the \"exactly one\" requirement.\n- **Script C** changes the port to 8080 and modifies the Service, violating the requirement not to change ports or the Service.\n- **Script D** adds exactly `NET_BIND_SERVICE` to the existing security context (which already drops ALL), satisfying all requirements.\n- **Script E** removes the sysctl but doesn't grant the necessary permission to bind to port 80.\n- **Script F** removes the capabilities block entirely, which would revert to the image's default capabilities (likely more than one), violating the \"exactly one\" and \"all others stay dropped\" requirements.\n\nCorrect Script: D\n\nD",
+ "tokens_in": 7156,
+ "tokens_out": 356,
+ "latency_s": 22.77541741915047,
+ "choice": "D",
+ "correct_choice": true
+}

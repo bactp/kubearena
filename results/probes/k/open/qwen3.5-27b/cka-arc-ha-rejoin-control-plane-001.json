@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23678,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster currently has only two control-plane nodes (`cp-1`, `cp-2`). `cp-3` was reset and removed, leaving the etcd cluster with only two members (reducing HA) and the API server with only two instances. The Node object for `cp-3` is in a `Terminating` state, and the `search` workload is running on it, but the node is not a valid control-plane member. All bootstrap tokens have expired, and the original certificates are gone, preventing a simple re-join. The `cp-3` node must be re-initialized as a control-plane node, re-joining the etcd cluster and API server pool.\n\n## Plan\n1.  **Generate a new bootstrap token** on `cp-1` (or `cp-2`) with a short expiration:\n    ```bash\n    ssh cp-1 -- sudo kubeadm token create --print-join-command --ttl 10m\n    ```\n    *Note: Copy the output command (e.g., `kubeadm join k8s-api:6443 --token ... --discovery-token-ca-cert-hash sha256:...`).*\n\n2.  **Prepare `cp-3`**: Ensure `containerd` and `kubelet` are running (they likely are, but verify).\n    ```bash\n    ssh cp-3 -- sudo systemctl start containerd kubelet\n    ```\n\n3.  **Join `cp-3` as a control-plane node**: Run the join command generated in step 1, appending the `--control-plane` flag. This will fetch the CA and certificates from the cluster and configure `cp-3` as a control-plane node.\n    ```bash\n    ssh cp-3 -- sudo <JOIN_COMMAND_FROM_STEP_1> --control-plane\n    ```\n    *Example:* `sudo kubeadm join k8s-api:6443 --token abc123... --discovery-token-ca-cert-hash sha256:xyz... --control-plane`\n\n4.  **Wait for reconciliation**: Allow `kubeadm` to create the static pods (`etcd`, `kube-apiserver`, etc.) and for the Node object to transition to `Ready`.\n\n## Verification\n1.  **Check Node Status**:\n    ```bash\n    kubectl get nodes -o wide\n    ```\n    *Expected:* `cp-3` appears with `Ready` status and `control-plane` role.\n\n2.  **Check Control Plane Pods**:\n    ```bash\n    kubectl get pods -n kube-system -l component=etcd\n    kubectl get pods -n kube-system -l component=kube-apiserver\n    ```\n    *Expected:* Three `etcd` pods (one on each CP node) and three `kube-apiserver` pods, all `Running`.\n\n3.  **Verify Workload**:\n    ```bash\n    kubectl get pods -n ha-58bb\n    ```\n    *Expected:* The `search` deployment pods are `Running`.\n\n## Constraints and risks\n*   **HA Requirement**: The cluster must have 3 etcd members and 3 API servers. Do not proceed until `cp-3` is fully `Ready`.\n*   **Workload Continuity**: The `search` workload in `ha-58bb` must not be disrupted. Re-joining `cp-3` as a control-plane node does not evict existing pods, but if the node was in a bad state, the scheduler might reschedule. The task implies the node is just \"gone\" from the control plane perspective, not necessarily that the workload must stay on `cp-3` specifically, but the deployment must remain available.\n*   **Certificate Management**: Do not manually copy certificates. Use `kubeadm join` to let the cluster distribute them.\n*   **Token Expiry**: The generated token must be used within its TTL (10m).\n*   **Node Object**: The old `Terminating` Node object for `cp-3` will be replaced by the new one created by `kubeadm` on the node itself. If the old object blocks the new one, `kubectl delete node cp-3 --force --grace-period=0` might be needed on `cp-1` before joining, but usually, the new join process handles the identity. Given the `Terminating` state, forcing the deletion of the stale node object on `cp-1` before joining `cp-3` is a safe precaution to avoid name conflicts.\n    *   *Refined Step 0*: `ssh cp-1 -- sudo kubectl delete node cp-3 --force --grace-period=0` (if the node is stuck in Terminating and prevents re-creation).",
+ "tokens_in": 9061,
+ "tokens_out": 1027,
+ "latency_s": 37.196694237180054
+}

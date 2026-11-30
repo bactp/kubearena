@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-two-layer-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13372,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe CoreDNS `Corefile` is configured for the wrong cluster domain:\n\n```yaml\nkubernetes cluster.lcl in-addr.arpa ip6.arpa {\n```\n\nThe actual cluster domain (as used by the API server and pods) is **`cluster.local`**.  \nBecause the `kubernetes` plugin never matches queries ending in `.cluster.local`, those look\u2011ups fall through to the `forward . /etc/resolv.conf` stanza, which points to the node\u2019s resolver that has no knowledge of in\u2011cluster services. Consequently `kubernetes.default.svc.cluster.local` cannot be resolved.  \n\nThe `cache` block also disables caching for `cluster.local`, but the primary failure is the mismatched zone name.\n\n**## Plan**  \n\n1. **Patch the CoreDNS ConfigMap** \u2013 replace the wrong zone with the correct one.  \n   ```bash\n   kubectl -n kube-system patch configmap coredns \\\n     --type='json' \\\n     -p='[{\"op\":\"replace\",\"path\":\"/data/Corefile\",\"value\":\"\\\n.:53 {\\\n    errors\\\n    health { lameduck 5s }\\\n    ready\\\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\\\n        pods insecure\\\n        fallthrough in-addr.arpa ip6.arpa\\\n        ttl 30\\\n    }\\\n    prometheus :9153\\\n    forward . /etc/resolv.conf { max_concurrent 1000 }\\\n    cache 30 {\\\n        # keep default caching; optional: remove disable lines\\\n    }\\\n    loop\\\n    reload\\\n    loadbalance\\\n}\"}]'\n   ```\n\n   *Only the `kubernetes` line is changed; the rest of the file (forwarding, health, etc.) stays untouched.*\n\n2. **Trigger a CoreDNS rollout** so the new configuration is loaded without deleting the `kube-dns` Service.  \n   ```bash\n   kubectl -n kube-system rollout restart deployment coredns\n   ```\n\n3. **Wait for pods to become Ready** (readiness probe must pass).  \n   ```bash\n   kubectl -n kube-system wait --for=condition=available --timeout=60s deployment/coredns\n   ```\n\n**## Verification**  \n\n1. **Check CoreDNS pods are Ready**  \n   ```bash\n   kubectl -n kube-system get pods -l k8s-app=kube-dns\n   ```\n   *All pods should show `READY 1/1` and `STATUS Running`.*\n\n2. **Test in\u2011cluster DNS from a temporary pod**  \n   ```bash\n   kubectl run -i --tty dns-test --image=busybox --restart=Never --rm -- sh\n   # inside the pod\n   nslookup kubernetes.default.svc.cluster.local\n   ```\n   Expected output: an A record pointing to the Kubernetes service IP (e.g., `10.96.0.1`). No \u201cserver can't find\u201d errors.\n\n3. **Confirm CoreDNS logs show no zone\u2011mismatch errors**  \n   ```bash\n   kubectl -n kube-system logs -l k8s-app=kube-dns\n   ```\n   *No repeated \u201czone not found\u201d or similar messages.*\n\n**## Constraints and Risks**  \n\n- **Do not delete or recreate the `kube-dns` Service** \u2013 the plan only patches the ConfigMap and restarts the Deployment, preserving the existing ClusterIP.  \n- **Forwarding to the node\u2019s resolver must stay unchanged** \u2013 the `forward . /etc/resolv.conf` stanza is left intact.  \n- **Temporary DNS disruption** while CoreDNS pods restart is expected; the rollout is quick (<30\u202fs) and does not affect the Service IP.  \n- No other resources (NetworkPolicies, RBAC, etc.) are modified, so existing workloads remain unaffected.",
+ "tokens_in": 4498,
+ "tokens_out": 1195,
+ "latency_s": 12.891229157336056
+}

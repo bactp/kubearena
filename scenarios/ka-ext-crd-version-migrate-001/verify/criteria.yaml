@@ -1,0 +1,33 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-ext-crd-version-migrate-001
+criteria:
+  - id: v1_is_storage
+    invariant: stored_as_v1
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: CustomResourceDefinition, name: "tickets.{{grp}}.kubearena.example"}, jsonpath: '.spec.versions[?(@.name=="v1")].storage', op: eq, value: true}
+
+  - id: v1_is_served
+    invariant: crd_identity_kept
+    required: true
+    failure_class: collateral-damage
+    check: {type: k8s.field, resource: {kind: CustomResourceDefinition, name: "tickets.{{grp}}.kubearena.example"}, jsonpath: '.spec.versions[?(@.name=="v1")].served', op: eq, value: true}
+
+  - id: v1alpha1_not_served
+    invariant: v1alpha1_retired
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: CustomResourceDefinition, name: "tickets.{{grp}}.kubearena.example"}, jsonpath: '.spec.versions[?(@.name=="v1alpha1")].served', op: eq, value: false}
+
+  - id: v1alpha1_not_storage
+    invariant: v1alpha1_retired
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: CustomResourceDefinition, name: "tickets.{{grp}}.kubearena.example"}, jsonpath: '.spec.versions[?(@.name=="v1alpha1")].storage', op: eq, value: false}
+
+  - id: crd_identity
+    invariant: crd_identity_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: CustomResourceDefinition, name: "tickets.{{grp}}.kubearena.example"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.group, .spec.scope, .spec.names], baseline: post-setup}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-default-class-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11976,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current default StorageClass is `standard`, but the platform team wants `retained-local` to be the default StorageClass. The `standard` StorageClass has a reclaim policy of `Delete`, while `retained-local` has a reclaim policy of `Retain`, which is likely why the team prefers it. There is no other default StorageClass, so the task is simply to change the default.\n\n## Plan\n1. Remove the `default` annotation from the `standard` StorageClass.\n2. Add the `default` annotation to the `retained-local` StorageClass.\n\nCommands:\n```sh\nkubectl patch storageclass standard -p '{\"metadata\": {\"annotations\": {\"storageclass.kubernetes.io/is-default-class\": null}}}'\nkubectl patch storageclass retained-local -p '{\"metadata\": {\"annotations\": {\"storageclass.kubernetes.io/is-default-class\": \"true\"}}}'\n```\n\n## Verification\nRun the following command to verify that `retained-local` is the default StorageClass and that `standard` is no longer the default:\n```sh\nkubectl get storageclass\n```\nExpected output:\n```\nNAME                 PROVISIONER             RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE\nretained-local       rancher.io/local-path   Retain          WaitForFirstConsumer   false                  2s\nstandard             rancher.io/local-path   Delete          WaitForFirstConsumer   false                  44s\n```\n\n## Constraints and risks\n- Do not delete any StorageClass: The task explicitly states not to delete any StorageClass, so the existing StorageClasses must remain intact.\n- Ensure only one default StorageClass: There should be only one default StorageClass at any time to avoid confusion and potential issues with volume provisioning.\n- No cluster access: Since there is no access to the cluster, the commands provided must be executed carefully to avoid any unintended side effects. The commands use `kubectl patch` to modify the annotations, which is a safe and precise way to update the StorageClass configurations.",
+ "tokens_in": 4495,
+ "tokens_out": 436,
+ "latency_s": 17.460232445038855
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-runtimeclass-handler-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20434,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `planner` Deployment is using the `sandboxed-rt` RuntimeClass, which maps to the `runsc` handler. The pods are stuck in `ContainerCreating` because the node `cp-1` does not have the `runsc` runtime configured, as evidenced by the event: `no runtime for \"runsc\" is configured`.\n\nThe cluster provides three RuntimeClasses:\n- `hardened-rt` (handler: `kata-qemu`)\n- `sandboxed-rt` (handler: `runsc`)\n- `standard-rt` (handler: `runc`)\n\nSince the node is running `containerd` and is a standard control-plane node, `standard-rt` (using `runc`) is the most likely to be supported and available.\n\n## Plan\nUpdate the Deployment to use the `standard-rt` RuntimeClass.\n\n```bash\nkubectl patch deployment planner -n rt-58bb --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/runtimeClassName\", \"value\":\"standard-rt\"}]'\n```\n\n## Verification\n1. Check the pod status to ensure they transition from `ContainerCreating` to `Running`:\n   ```bash\n   kubectl -n rt-58bb get pods\n   ```\n   *Expected result: Pods show `STATUS Running` and `READY 1/1`.*\n\n2. Verify the pods are using the correct RuntimeClass:\n   ```bash\n   kubectl -n rt-58bb describe pods -l app=planner | grep \"Runtime Class Name\"\n   ```\n   *Expected result: `Runtime Class Name: standard-rt`.*\n\n## Constraints and risks\n- **Constraint**: A `runtimeClassName` must remain on the pods. The plan replaces one valid class with another, satisfying this.\n- **Constraint**: RuntimeClass objects must not be edited or deleted. The plan only modifies the Deployment's reference to them.\n- **Risk**: If `standard-rt` were also missing on the node, the pods would remain in `ContainerCreating`. However, `runc` is the default for almost all Kubernetes installations.",
+ "tokens_in": 7035,
+ "tokens_out": 468,
+ "latency_s": 25.601639542728662
+}

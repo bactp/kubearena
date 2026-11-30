@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kubeadm-join-worker-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23073,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe node `w-1` was reset and is no longer part of the cluster. The `inventory` Deployment in namespace `join-58bb` has a `nodeSelector` pinning it to `w-1`, which is why the pod is `Pending`. All bootstrap tokens have been removed, so a new token must be generated on the control plane (`cp-1`) to allow `w-1` to join.\n\n## Plan\n1. **Generate a join command** on the control plane:\n   `ssh cp-1 \"sudo kubeadm token create --print-join-command\"`\n2. **Join the worker node** using the output from the previous step:\n   `ssh w-1 \"sudo <JOIN_COMMAND_FROM_STEP_1>\"`\n3. **Verify node status** and pod scheduling.\n\n## Verification\n1. **Check node status**:\n   `kubectl get nodes`\n   *Expected: `w-1` is listed with status `Ready`.*\n2. **Check pod status**:\n   `kubectl get pods -n join-58bb -o wide`\n   *Expected: The `inventory` pod is `Running` and assigned to node `w-1`.*\n\n## Constraints and risks\n* **Security**: Must use a bootstrap token (temporary) rather than providing administrative credentials (like `admin.conf`) to the worker node.\n* **Naming**: The node must be joined as `w-1` to satisfy the `nodeSelector` of the `inventory` Deployment.\n* **Stability**: Joining a node is a standard operation and should not impact the existing control plane or other workloads.",
+ "tokens_in": 9317,
+ "tokens_out": 353,
+ "latency_s": 24.157357627525926
+}

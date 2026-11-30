@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-daemonset-controlplane-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20423,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `auditd` DaemonSet has no node selector, so it should run on every node.  \nHowever, the control\u2011plane node `cp\u20111` carries the taint  \n`node-role.kubernetes.io/control-plane:NoSchedule`.  \nBecause the DaemonSet\u2019s pod template lacks a matching toleration, the pod is\nmisscheduled and never runs on `cp\u20111`.  The DaemonSet therefore only has one\nreplica on the worker node `w\u20111`.\n\n## Plan  \n1. **Add a toleration for the control\u2011plane taint** to the DaemonSet pod\n   template so that its pods can be scheduled on `cp\u20111`.\n\n   ```bash\n   kubectl patch ds auditd -n node-58bb --type merge -p '\n   {\n     \"spec\": {\n       \"template\": {\n         \"spec\": {\n           \"tolerations\": [\n             {\n               \"key\": \"node-role.kubernetes.io/control-plane\",\n               \"operator\": \"Exists\",\n               \"effect\": \"NoSchedule\"\n             }\n           ]\n         }\n       }\n     }\n   }'\n   ```\n\n   *This patch preserves the existing spec and only appends the required\n   toleration.*\n\n2. (Optional) Verify that the patch applied correctly by inspecting the\n   DaemonSet:\n\n   ```bash\n   kubectl get ds auditd -n node-58bb -o yaml | grep -A3 tolerations\n   ```\n\n## Verification  \n1. **Check pod placement** \u2013 the DaemonSet should now have a pod on both\n   nodes:\n\n   ```bash\n   kubectl get pods -n node-58bb -o wide\n   ```\n\n   Expected output snippet:\n\n   ```\n   NAME            READY   STATUS    RESTARTS   AGE   IP                NODE\n   auditd-xxxx     1/1     Running   0          1m    192.168.184.194   w-1\n   auditd-yyyy     1/1     Running   0          1m    10.244.1.148      cp-1\n   ```\n\n2. **Check DaemonSet status** \u2013 it should report two replicas:\n\n   ```bash\n   kubectl get ds auditd -n node-58bb -o jsonpath='{.status}'\n   ```\n\n   Expected fields:\n\n   ```\n   currentNumberScheduled: 2\n   desiredNumberScheduled: 2\n   numberReady: 2\n   ```\n\n3. **Confirm no taint changes** \u2013 list node taints:\n\n   ```bash\n   kubectl describe node cp-1 | grep Taints\n   ```\n\n   Output should still show:\n\n   ```\n   Taints: node-role.kubernetes.io/control-plane:NoSchedule\n   ```\n\n## Constraints and risks  \n- **Do not modify node taints** \u2013 the control\u2011plane taint must remain unchanged.  \n- Only add the toleration; do not alter other pod spec fields (e.g., image,\n  resources, securityContext).  \n- The patch is idempotent; re\u2011applying it will not duplicate tolerations.  \n- No other DaemonSets or workloads are affected.",
+ "tokens_in": 6409,
+ "tokens_out": 1302,
+ "latency_s": 11.450153849087656
+}

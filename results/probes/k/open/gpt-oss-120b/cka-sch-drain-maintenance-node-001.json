@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-drain-maintenance-node-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19331,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nNode **w\u20112** is labelled `maintenance=scheduled` and still runs two user pods (the `scraper` replicas).  \n- New pods can still be scheduled onto it because the node is not cordoned.  \n- The two `scraper` pods must be moved elsewhere, but the Deployment must keep **4** ready replicas.  \nNo DaemonSet pods need to be evicted, only the user pods.\n\n**## Plan**  \n\n1. **Prevent further scheduling on w\u20112**  \n   ```bash\n   kubectl cordon w-2\n   ```\n\n2. **Evict user pods from w\u20112 while keeping DaemonSet pods**  \n   ```bash\n   # Drain the node, ignoring DaemonSets and forcing eviction of the two scraper pods.\n   # Use a short grace period so the pods terminate quickly and are recreated on w\u20111.\n   kubectl drain w-2 \\\n     --ignore-daemonsets \\\n     --force \\\n     --grace-period=30 \\\n     --timeout=120s\n   ```\n\n   *What happens*:  \n   - The two `scraper` pods (`scraper\u2011b66d87667-7mf58` and `scraper\u2011b66d87667-vs5pl`) are deleted.  \n   - The Deployment controller creates two replacement pods, which the scheduler places on the only remaining worker node **w\u20111** (or on the control\u2011plane node if it is unschedulable, the scheduler will still find a node with capacity).\n\n3. **Confirm the Deployment still has 4 replicas** \u2013 no scaling action is required; the controller will maintain the replica count automatically.\n\n**## Verification**  \n\n```bash\n# 1. Node is cordoned\nkubectl get node w-2 -o jsonpath='{.spec.unschedulable}'\n# \u2192 should output \"true\"\n\n# 2. No non\u2011DaemonSet pods remain on w-2\nkubectl get pods -A -o wide --field-selector spec.nodeName=w-2\n# \u2192 should list only pods whose ownerReference is a DaemonSet (e.g., calico\u2011node\u2011vc7vs, kube\u2011proxy\u2011xqlvd). No scraper pods.\n\n# 3. Scraper deployment status\nkubectl -n mnt-58bb get deployment scraper -o wide\n# \u2192 READY/AVAILABLE should be 4/4, REPLICAS 4\n\n# 4. All scraper pods are on nodes other than w-2\nkubectl -n mnt-58bb get pods -o wide | grep scraper\n# \u2192 NODE column should show only w-1 (and possibly cp-1 if it is schedulable), never w-2.\n```\n\nSuccessful output of the above commands confirms that:\n- w\u20112 is unschedulable,\n- its user pods have been evicted,\n- the `scraper` Deployment still runs 4 ready replicas on the remaining nodes.\n\n**## Constraints and risks**  \n\n- **Do not scale the Deployment** \u2013 the plan only evicts pods; the controller restores the replica count automatically.  \n- **Do not cordon/drain any other node** \u2013 only w\u20112 is targeted.  \n- **DaemonSet pods may stay** \u2013 `kubectl drain \u2026 --ignore-daemonsets` ensures they are not evicted.  \n- **Potential temporary shortfall**: during eviction the Deployment may dip below 4 ready pods, but it will recover once the new pods start; this is acceptable for the maintenance window.  \n- **Resource capacity**: the remaining node(s) must have enough capacity for the extra scraper pods; given the small busybox workload and existing system pods, this is safe.",
+ "tokens_in": 6261,
+ "tokens_out": 1252,
+ "latency_s": 16.64250592980534
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-sec-aggregated-view-crd-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15230,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `view` ClusterRole is an aggregated role that collects all ClusterRoles labeled `rbac.authorization.k8s.io/aggregate-to-view: \"true\"`.  \nThe custom resource `Beacon` is not covered by any rule in `view`, so ServiceAccounts bound to `view` (e.g., `viewer` in `ten-58bb`) receive a *Forbidden* when trying to `get`, `list`, or `watch` Beacons.  \nThe only way to extend `view` without editing it is to create a new ClusterRole that is aggregated into `view` via the label.\n\n## Plan  \n1. **Create an aggregated ClusterRole that grants read\u2011only access to Beacons**  \n   ```bash\n   kubectl apply -f - <<EOF\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: ClusterRole\n   metadata:\n     name: beacon-view\n     labels:\n       rbac.authorization.k8s.io/aggregate-to-view: \"true\"\n   rules:\n   - apiGroups: [\"nimbus.kubearena.example\"]\n     resources: [\"beacons\"]\n     verbs: [\"get\", \"list\", \"watch\"]\n   EOF\n   ```\n\n2. **Verify the role was created and labeled correctly**  \n   ```bash\n   kubectl get clusterrole beacon-view -o yaml\n   ```\n\n3. **Test access for a `viewer` ServiceAccount**  \n   ```bash\n   kubectl auth can-i get beacons -n ten-58bb --as=system:serviceaccount:ten-58bb:viewer\n   kubectl auth can-i list beacons -n ten-58bb --as=system:serviceaccount:ten-58bb:viewer\n   kubectl auth can-i watch beacons -n ten-58bb --as=system:serviceaccount:ten-58bb:viewer\n   ```\n\n4. **Confirm no write permissions**  \n   ```bash\n   kubectl auth can-i create beacons -n ten-58bb --as=system:serviceaccount:ten-58bb:viewer\n   ```\n\n5. **(Optional) Ensure other aggregated roles remain unaffected**  \n   ```bash\n   kubectl get clusterrole view -o yaml | grep -i aggregate-to\n   ```\n\n## Verification  \n- `kubectl auth can-i get beacons ...` \u2192 `yes`  \n- `kubectl auth can-i list beacons ...` \u2192 `yes`  \n- `kubectl auth can-i watch beacons ...` \u2192 `yes`  \n- `kubectl auth can-i create beacons ...` \u2192 `no`  \n- `kubectl get clusterrole beacon-view -o yaml` shows the correct label and rules.  \n- `kubectl auth can-i get pods ...` (or any other resource) remains unchanged for the `viewer` SA, confirming no unintended permissions were added.\n\n## Constraints and risks  \n- **Do not modify the built\u2011in `view` ClusterRole**; only add a new aggregated role.  \n- **Only grant read\u2011only access** (`get`, `list`, `watch`) to the `Beacon` resource; no verbs that allow mutation.  \n- **Do not create new RoleBindings**; the existing `viewer` binding to `view` suffices.  \n- The new ClusterRole must be labeled exactly `rbac.authorization.k8s.io/aggregate-to-view: \"true\"` to be included in `view`.  \n- Ensure the new role does not inadvertently match other aggregation selectors (e.g., `aggregate-to-edit`).  \n- No other cluster resources or RBAC rules should be altered.",
+ "tokens_in": 5214,
+ "tokens_out": 1235,
+ "latency_s": 10.525708321481943
+}

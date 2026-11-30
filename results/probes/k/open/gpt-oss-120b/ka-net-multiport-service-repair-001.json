@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-multiport-service-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18407,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `relay` Service maps its ports incorrectly:\n\n| Service port | current `targetPort` | pod port / name |\n|--------------|---------------------|-----------------|\n| 80 (http)    | `web\u2011http` (non\u2011existent) | 8253 (named **http**) |\n| 9090 (admin) | 8253 (http)         | 8673 (named **admin**) |\n\n* `web\u2011http` is not defined on the pod, so the Service creates no endpoint for port\u202f80.  \n* Port\u202f9090 is pointed at the pod\u2019s **http** port (8253) instead of the **admin** port (8673).  \n\nConsequently the Service only has endpoints for port\u202f8253 and both URLs return \u201cconnection refused\u201d from inside the cluster.\n\n**Root cause:** mismatched `targetPort` values in the Service definition.\n\n---\n\n**## Plan**  \n\n1. **Patch the Service** so that each Service port points to the correct pod port (by name, which is stable).  \n   ```bash\n   kubectl -n mp-58bb patch service relay --type='json' -p='[\n     {\"op\":\"replace\",\"path\":\"/spec/ports/0/targetPort\",\"value\":\"http\"},\n     {\"op\":\"replace\",\"path\":\"/spec/ports/1/targetPort\",\"value\":\"admin\"}\n   ]'\n   ```\n   *Port\u202f80 \u2192 targetPort **http** (8253); Port\u202f9090 \u2192 targetPort **admin** (8673).*\n\n   The patch keeps the Service\u2019s name, `clusterIP`, and other fields untouched, satisfying the \u201cdo not delete/re\u2011create\u201d rule.\n\n2. **Wait for the Endpoints object to refresh** (a few seconds).  \n\n3. **(Optional) Verify the Service object** to ensure the ports are now correct:\n   ```bash\n   kubectl -n mp-58bb get service relay -o yaml | grep -A3 \"ports:\"\n   ```\n\n---\n\n**## Verification**  \n\n1. **Check Endpoints** \u2013 both ports should be listed:\n   ```bash\n   kubectl -n mp-58bb get endpoints relay -o yaml\n   ```\n   Expected snippet:\n   ```yaml\n   subsets:\n   - addresses:\n     - ip: 192.168.193.146\n     - ip: 192.168.193.147\n     ports:\n     - name: http\n       port: 8253\n       protocol: TCP\n     - name: admin\n       port: 8673\n       protocol: TCP\n   ```\n\n2. **Test from inside the cluster**:\n   ```bash\n   kubectl -n mp-58bb run -i --rm test --image=busybox --restart=Never -- \\\n     sh -c 'wget -qO- http://relay:80 && echo && wget -qO- http://relay:9090 && echo'\n   ```\n   Expected output:\n   ```\n   main-ok\n   admin-ok\n   ```\n\n   If both strings appear, the Service is correctly exposing the two pages.\n\n---\n\n**## Constraints and risks**  \n\n* **Do not delete/re\u2011create the Service** \u2013 we only patch it, preserving the existing `clusterIP`.  \n* **Do not modify the Deployment** \u2013 the pod definition (container ports, command) remains unchanged.  \n* **No impact on other consumers** \u2013 only the `targetPort` values are corrected; the Service name and selector stay the same, so existing traffic patterns are unaffected.  \n* **Risk**: a brief moment where the Service may have incomplete endpoints while the patch propagates; this is acceptable for a test environment.  ",
+ "tokens_in": 6026,
+ "tokens_out": 1326,
+ "latency_s": 17.33362259157002
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-traffic-policy-local-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20942,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `weather` Service is configured with `externalTrafficPolicy: Local` and `internalTrafficPolicy: Local`.\n\n1.  **`externalTrafficPolicy: Local`**: When a request hits a NodePort on a node that does not host any pods matching the Service selector (like `cp-1`), the node drops the traffic instead of forwarding it to a node that has the pods. This explains why `http://cp-1:31519/` fails.\n2.  **`internalTrafficPolicy: Local`**: When a pod (like `monitor` on `cp-1`) tries to access the Service via its ClusterIP, the kube-proxy only routes the traffic to pods on the *same* node. Since `weather` pods only run on `w-1`, the request from `cp-1` fails.\n\n## Plan\nChange both traffic policies to `Cluster` (the default) to allow cross-node routing for both internal and external traffic.\n\n1.  Patch the `weather` service in namespace `geo-7ee9`:\n    ```bash\n    kubectl patch svc weather -n geo-7ee9 -p '{\"spec\":{\"externalTrafficPolicy\":\"Cluster\",\"internalTrafficPolicy\":\"Cluster\"}}'\n    ```\n\n## Verification\n1.  **Internal connectivity**: Exec into the `monitor` pod on `cp-1` and curl the service.\n    ```bash\n    kubectl exec -n geo-7ee9 deploy/monitor -- wget -qO- http://weather.geo-7ee9.svc.cluster.local/\n    ```\n    *Expected result: `weather-ok`*\n\n2.  **External connectivity (NodePort)**: Curl the NodePort on `cp-1` from the workstation.\n    ```bash\n    curl http://<cp-1-ip>:31519/\n    ```\n    *Expected result: `weather-ok`*\n\n## Constraints and risks\n- **Constraints**: The Deployment placement (pinned to `w-1`), Service name, ClusterIP, type, and NodePort remain unchanged.\n- **Risks**: Changing `externalTrafficPolicy` to `Cluster` causes the source IP of external requests to be replaced by the node's internal IP (SNAT). However, the task requirements prioritize reachability over source IP preservation.",
+ "tokens_in": 7407,
+ "tokens_out": 499,
+ "latency_s": 27.34041245561093
+}

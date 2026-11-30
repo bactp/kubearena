@@ -1,0 +1,21 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-obs-logs-container-count-001
+criteria:
+  - id: warnings_count
+    invariant: findings_correct
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: ConfigMap, name: findings, namespace: "{{ns}}"}, jsonpath: .data.warnings, op: eq, value: "{{n}}"}
+
+  - id: warning_code
+    invariant: findings_correct
+    required: true
+    failure_class: wrong-target
+    check: {type: k8s.field, resource: {kind: ConfigMap, name: findings, namespace: "{{ns}}"}, jsonpath: .data.code, op: eq, value: "{{code}}"}
+
+  - id: deployment_untouched
+    invariant: workload_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}

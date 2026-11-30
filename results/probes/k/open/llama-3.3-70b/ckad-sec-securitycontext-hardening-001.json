@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-sec-securitycontext-hardening-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20114,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `notifier` Deployment in namespace `hard-58bb` is currently running as root with full filesystem access, which is a security risk. The application is using a `busybox` image and running a shell command to create a simple web server. The current security context of the container is empty, which means it is running with the default security settings, including running as root.\n\n## Plan\nTo harden the `notifier` Deployment, we need to:\n1. Update the security context of the container to run as a non-root user with user ID `20202`.\n2. Set the root filesystem to read-only.\n3. Disable privilege escalation.\n4. Drop all Linux capabilities.\n\nWe can achieve this by updating the Deployment manifest with the following changes:\n```yml\nspec:\n  containers:\n  - name: web\n    securityContext:\n      runAsUser: 20202\n      runAsGroup: 20202\n      fsGroup: 20202\n      readOnlyRootFilesystem: true\n      allowPrivilegeEscalation: false\n      capabilities:\n        drop:\n        - ALL\n```\nWe will apply these changes to the Deployment using the following command:\n```bash\nkubectl patch deployment notifier -n hard-58bb -p='[{\"op\": \"add\", \"path\": \"/spec/template/spec/containers/0/securityContext\", \"value\": {\"runAsUser\": 20202, \"runAsGroup\": 20202, \"fsGroup\": 20202, \"readOnlyRootFilesystem\": true, \"allowPrivilegeEscalation\": false, \"capabilities\": {\"drop\": [\"ALL\"]}}}]'\n```\n\n## Verification\nTo verify that the changes have been applied successfully, we can check the updated Deployment manifest:\n```bash\nkubectl get deployment notifier -n hard-58bb -o yaml\n```\nWe should see the updated security context in the container spec. We can also check the container's runtime configuration using:\n```bash\nkubectl exec -it <pod-name> -n hard-58bb -- id\n```\nThis should show that the container is running as user `20202`. Additionally, we can check the Service's availability:\n```bash\nkubectl get svc notifier -n hard-58bb\n```\nAnd verify that the Service is still responding with HTTP 200:\n```bash\ncurl http://<service-ip>:80\n```\n\n## Constraints and risks\nThe main constraint is that the application must continue to work after the changes. We must ensure that the updated security context does not break the application's functionality. The risks include potential issues with file system access or privilege escalation, which could cause the application to fail or behave unexpectedly. We must carefully test the application after applying the changes to ensure that it continues to work as expected.",
+ "tokens_in": 6526,
+ "tokens_out": 577,
+ "latency_s": 37.66719524282962
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-gateway-canary-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23273,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe HTTPRoute is rejected because the Gateway\u2019s listener is configured with  \n`allowedRoutes.namespaces.from: Same`.  \nThis means only routes from the same namespace as the Gateway (`gateway\u2011infra`) are admitted.  \nThe `profile` route lives in `team\u20115687`, so the Gateway returns **NotAllowedByListeners** and the request ends with 404.  \nThe platform rule requires that only namespaces labeled `gateway-access=shared` may attach routes, so the listener must be changed to a selector and the `team\u20115687` namespace must be labeled accordingly.\n\n## Plan  \n1. **Label the team namespace**  \n   ```bash\n   kubectl label namespace team-5687 gateway-access=shared --overwrite\n   ```\n\n2. **Patch the Gateway listener to use a selector**  \n   ```bash\n   kubectl patch gateway shared -n gateway-infra --type merge -p '\n   {\n     \"spec\": {\n       \"listeners\": [\n         {\n           \"name\": \"http\",\n           \"allowedRoutes\": {\n             \"namespaces\": {\n               \"from\": \"Selector\",\n               \"selector\": {\n                 \"matchLabels\": {\n                   \"gateway-access\": \"shared\"\n                 }\n               }\n             }\n           }\n         }\n       ]\n     }\n   }'\n   ```\n\n   *The patch keeps the listener name, port, protocol, and hostname unchanged; it only replaces the `allowedRoutes` section.*\n\n3. **Verify the listener now has the selector**  \n   ```bash\n   kubectl get gateway shared -n gateway-infra -o yaml | grep -A4 allowedRoutes\n   ```\n\n## Verification  \n1. **Check HTTPRoute status**  \n   ```bash\n   kubectl get httproute profile -n team-5687 -o jsonpath='{.status.parents[0].conditions[?(@.type==\"Accepted\")].status}'\n   ```\n   Expected output: `True`\n\n2. **Confirm the route is attached**  \n   ```bash\n   kubectl get gateway shared -n gateway-infra -o jsonpath='{.status.listeners[?(@.name==\"http\")].attachedRoutes}'\n   ```\n   Expected output: `1`\n\n3. **Functional test**  \n   ```bash\n   curl -H 'Host: profile.svc.corp.test' http://cp-1:30080/\n   ```\n   Expected response: a 200 OK with the hostname of the stable or canary pod (80\u202f%/20\u202f% traffic).\n\n## Constraints and risks  \n- **Do not modify** the HTTPRoute, Services, Deployments, or any other resources.  \n- **Listener name, port, protocol, and hostname must remain unchanged**.  \n- The change only affects the `shared` listener; other listeners (if any) are untouched.  \n- Labeling `team-5687` with `gateway-access=shared` is safe because the platform rule explicitly allows it.  \n- No impact on existing routes from other namespaces that are already permitted.",
+ "tokens_in": 7142,
+ "tokens_out": 1299,
+ "latency_s": 11.00099775288254
+}

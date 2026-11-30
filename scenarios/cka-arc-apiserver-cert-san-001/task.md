@@ -1,0 +1,3 @@
+The cluster's API is going to be reached from outside under the DNS name `{{altname}}` and the IP address `{{altip}}`. Its serving certificate does not list them yet, so TLS clients that use those names would refuse the connection.
+
+On the control-plane node `cp-1` (`ssh cp-1`, you have sudo there), issue a new serving certificate for the API server that is valid for the new name and the new address **in addition to** the names it already has, signed by the existing cluster CA, and make sure the running API server presents it. The CA, the API server's other settings and `/etc/kubernetes/admin.conf` must stay as they are.

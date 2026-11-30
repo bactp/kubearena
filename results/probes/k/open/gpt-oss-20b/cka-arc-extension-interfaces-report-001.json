@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-extension-interfaces-report-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12395,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster is in a usable state but lacks a `cluster-interfaces` ConfigMap in the `ifc-7de9` namespace.  \nThe required information is available from the current node, DaemonSet, and StorageClass data:\n\n| Key | Source | Value |\n|-----|--------|-------|\n| `runtime` | Node `CONTAINER-RUNTIME` | `containerd://2.2.1` |\n| `cni` | DaemonSet that provides pod networking | `calico-node` |\n| `provisioner` | Default StorageClass provisioner | `rancher.io/local-path` |\n| `kubelet` | Node `VERSION` | `v1.35.9` |\n\nNo other changes are needed.\n\n## Plan  \n1. **Create the ConfigMap**  \n   ```bash\n   kubectl create configmap cluster-interfaces \\\n     -n ifc-7de9 \\\n     --from-literal=runtime=containerd://2.2.1 \\\n     --from-literal=cni=calico-node \\\n     --from-literal=provisioner=rancher.io/local-path \\\n     --from-literal=kubelet=v1.35.9\n   ```\n\n   *If the ConfigMap already exists, replace it:*\n   ```bash\n   kubectl apply -f - <<EOF\n   apiVersion: v1\n   kind: ConfigMap\n   metadata:\n     name: cluster-interfaces\n     namespace: ifc-7de9\n   data:\n     runtime: containerd://2.2.1\n     cni: calico-node\n     provisioner: rancher.io/local-path\n     kubelet: v1.35.9\n   EOF\n   ```\n\n## Verification  \n1. Retrieve the ConfigMap and confirm its contents:\n   ```bash\n   kubectl get configmap cluster-interfaces -n ifc-7de9 -o yaml\n   ```\n   Expected output snippet:\n   ```yaml\n   data:\n     runtime: containerd://2.2.1\n     cni: calico-node\n     provisioner: rancher.io/local-path\n     kubelet: v1.35.9\n   ```\n\n2. Optional: list the ConfigMap to ensure it exists:\n   ```bash\n   kubectl get configmap -n ifc-7de9\n   ```\n\n## Constraints and risks  \n- **Do not modify any resources in `kube-system`.**  \n- Only create or replace the `cluster-interfaces` ConfigMap in `ifc-7de9`.  \n- Preserve existing data in the namespace; the ConfigMap should not delete or alter other ConfigMaps.  \n- Ensure the namespace `ifc-7de9` exists before creation.  \n- The command must use the exact values reported by the node; any deviation will fail the architecture review.",
+ "tokens_in": 4227,
+ "tokens_out": 1010,
+ "latency_s": 7.166517900303006
+}

@@ -1,0 +1,4 @@
+# Hints
+1. Look at what exists: `kubectl get crd | grep cnlab`, `kubectl -n notice-system get pods` and `kubectl -n notice-system logs deploy/notice-operator`. The log says what the operator cannot do.
+2. A custom resource can only be created once its CRD is installed and established. Check which of the files in `~/operator` has not been applied yet; apply `crd.yaml`, then `kubectl wait --for=condition=Established crd/notices.ops.cnlab.io`, then apply `sample-notice.yaml`.
+3. When the sample exists the operator reconciles within a few seconds: `kubectl -n {{ns}} get notices` shows the phase, `kubectl -n {{ns}} get configmap {{name}}-notice -o yaml` the message. No permission change is needed (`kubectl auth can-i create configmaps -n {{ns}} --as=system:serviceaccount:notice-system:notice-operator` says yes).

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-topology-spread-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18509,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `sessions` Deployment in the `spr-58bb` namespace is currently pinned to nodes with the label `rack: r1` using a node selector. This causes all four pods to be scheduled on the same node (`w-1`), which violates the requirement for an even spread across racks. The task requires that the number of pods in any rack must never differ by more than one, and a pod must stay unscheduled rather than break that rule.\n\n## Plan\n1. **Remove the node selector** from the `sessions` Deployment to allow pods to be scheduled on any node.\n2. **Add a Pod Topology Spread Constraint** to ensure an even distribution of pods across racks. This will guarantee that the number of pods in any rack differs by no more than one.\n\nHere are the exact commands and manifests to achieve this:\n\n1. **Edit the Deployment** to remove the node selector and add the topology spread constraint:\n```yaml\nkubectl edit deployment sessions -n spr-58bb\n```\nUpdate the spec.template.spec.nodeSelector to be empty and add the topologySpreadConstraints:\n```yaml\nspec:\n  template:\n    spec:\n      nodeSelector: {}\n      topologySpreadConstraints:\n      - maxSkew: 1\n        topologyKey: rack\n        whenUnsatisfiable: DoNotSchedule\n        labelSelector:\n          matchLabels:\n            app: sessions\n```\n\n## Verification\n1. **Check the status of the pods** to ensure they are evenly distributed across the racks:\n```sh\nkubectl get pods -n spr-58bb -o wide\n```\nExpected output should show pods distributed across `w-1` and `w-2` with no more than two pods on any single node.\n\n2. **Verify the topology spread constraints** are applied correctly:\n```sh\nkubectl describe deployment sessions -n spr-58bb\n```\nLook for the `topologySpreadConstraints` section in the output to confirm the constraints are set as specified.\n\n## Constraints and risks\n- **Constraints**:\n  - The number of pods in any rack must never differ by more than one.\n  - A pod must stay unscheduled rather than break the distribution rule.\n  - All four replicas must be running on both workers (`w-1` and `w-2`).\n\n- **Risks**:\n  - If the topology spread constraints are not set correctly, pods might not be distributed evenly, leading to an imbalance.\n  - Removing the node selector without adding the topology spread constraints could result in pods being scheduled on the same node, violating the distribution requirement.\n  - Ensure that the `rack` label is correctly applied to the worker nodes to avoid scheduling issues.",
+ "tokens_in": 6711,
+ "tokens_out": 565,
+ "latency_s": 23.136637575924397
+}

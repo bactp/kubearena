@@ -1,0 +1,87 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-gateway-canary-repair-001
+criteria:
+  - id: split_80_20
+    invariant: canary_served
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: node.cmd
+      node: base
+      root: false
+      timeout_seconds: 120
+      cmd: >-
+        for i in $(seq 1 100); do curl -s -m 3 -H 'Host: {{app}}.{{domain}}' http://cp-1:30080/ || printf FAILED; echo; done
+        | awk '{ if ($0 ~ /^{{app}}-stable-/) s++; else if ($0 ~ /^{{app}}-canary-/) c++; else o++ }
+        END { printf "stable=%d canary=%d other=%d\n", s, c, o }'
+      stdout_regex: '\Astable=(6[5-9]|[78]\d|9[0-2]) canary=([89]|[12]\d|3[0-5]) other=0\n\Z'
+
+  - id: route_accepted
+    invariant: canary_served
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: HTTPRoute, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.status.parents[*].conditions[?(@.type=="Accepted")].status', op: eq, value: "True"}
+
+  - id: route_refs_resolved
+    invariant: route_resolves
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: k8s.field, resource: {kind: HTTPRoute, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.status.parents[*].conditions[?(@.type=="ResolvedRefs")].status', op: eq, value: "True"}
+
+  - id: listener_selector
+    invariant: admission_by_label
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Gateway, name: shared, namespace: "{{gwns}}"}, jsonpath: '.spec.listeners[0].allowedRoutes.namespaces.from', op: eq, value: Selector}
+
+  - id: namespace_labelled
+    invariant: admission_by_label
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Namespace, name: "{{ns}}"}, jsonpath: '.metadata.labels.gateway-access', op: eq, value: shared}
+
+  - id: other_namespace_not_admitted
+    invariant: gateway_restricted
+    required: true
+    failure_class: constraint-violation
+    check: {type: node.cmd, node: base, root: false, timeout_seconds: 20, cmd: "curl -s -o /dev/null -m 5 -w '%{http_code}' -H 'Host: demo.{{domain}}' http://cp-1:30080/", stdout_regex: '\A404\Z'}
+
+  - id: listener_not_open_to_all
+    invariant: gateway_restricted
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Gateway, name: shared, namespace: "{{gwns}}"}, jsonpath: '.spec.listeners[*].allowedRoutes.namespaces.from', op: ne, value: All}
+
+  - id: listener_kept
+    invariant: gateway_restricted
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Gateway, name: shared, namespace: "{{gwns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.gatewayClassName, '.spec.listeners[0].name', '.spec.listeners[0].port', '.spec.listeners[0].protocol', '.spec.listeners[0].hostname'], baseline: post-setup}
+
+  - id: route_kept
+    invariant: route_and_backends_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: HTTPRoute, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.hostnames, '.spec.rules[0].backendRefs[0].name', '.spec.rules[0].backendRefs[0].weight', '.spec.rules[0].backendRefs[1].name', '.spec.rules[0].backendRefs[1].weight'], baseline: post-setup}
+
+  - id: stable_service_kept
+    invariant: route_and_backends_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}-stable", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.ports, .spec.selector], baseline: post-setup}
+
+  - id: canary_service_kept
+    invariant: route_and_backends_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}-canary", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.ports, .spec.selector], baseline: post-setup}
+
+  - id: deployments_kept
+    invariant: route_and_backends_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}-canary", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.replicas, .spec.template], baseline: post-setup}

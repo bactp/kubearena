@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-hostnetwork-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20003,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `client` pod runs with `hostNetwork: true` **and** an explicit `dnsPolicy: ClusterFirst`.  \nWhen a pod uses the host network, `ClusterFirst` makes the pod inherit the node\u2019s `/etc/resolv.conf`, which does **not** contain the cluster DNS IP (the `kube-dns`/`coredns` service). Consequently the name `quotes-api` cannot be resolved and `wget` reports *\u201cbad address 'quotes-api'\u201d*.  \n\n**## Plan**  \n\n1. **Patch the Deployment** \u2013 change the DNS policy to the one that works with host\u2011network pods: `ClusterFirstWithHostNet` (or simply remove the field to let the default apply).  \n\n```bash\n# Patch the client deployment\nkubectl -n hn-7de9 patch deployment client \\\n  --type=json \\\n  -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/dnsPolicy\",\"value\":\"ClusterFirstWithHostNet\"}]'\n```\n\n2. **Force a rollout** (the patch triggers it automatically, but ensure the new pods start).  \n\n```bash\nkubectl -n hn-7de9 rollout restart deployment client\n```\n\n3. **Wait for the new pod to become Ready**  \n\n```bash\nkubectl -n hn-7de9 rollout status deployment client\n```\n\n**## Verification**  \n\n1. **Check that the pod has the new DNS policy**  \n\n```bash\nkubectl -n hn-7de9 get pod -l app=client -o jsonpath='{.items[0].spec.dnsPolicy}'\n# should output: ClusterFirstWithHostNet\n```\n\n2. **Confirm DNS resolution works inside the pod**  \n\n```bash\nPOD=$(kubectl -n hn-7de9 get pod -l app=client -o name | head -n1)\nkubectl -n hn-7de9 exec $POD -- nslookup quotes-api\n# should return the service IP 10.104.40.82\n```\n\n3. **Observe the client logs** \u2013 they must now show `OK` lines and no `FAIL`.  \n\n```bash\nkubectl -n hn-7de9 logs deployment/client --tail=5\n# Expected output example:\n# OK 10:12:01\n# OK 10:12:03\n# OK 10:12:05\n# ...\n```\n\nIf the logs show repeated `OK` entries and the `nslookup` succeeds, the task is complete.\n\n**## Constraints and risks**  \n\n- **Host network must remain enabled** \u2013 the patch does not modify `hostNetwork:true`.  \n- **Service name and backend must stay unchanged** \u2013 only the client\u2019s DNS policy is altered.  \n- No changes to the `quotes\u2011api` Deployment/Service are made, preserving its health.  \n- The only impact is on the client pod\u2019s DNS resolution; other functionality of the client (which only needs to call `quotes-api`) is unaffected.",
+ "tokens_in": 6059,
+ "tokens_out": 1300,
+ "latency_s": 17.145070983096957
+}

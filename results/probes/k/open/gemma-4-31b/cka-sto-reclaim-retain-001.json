@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-reclaim-retain-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15217,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe PersistentVolume `orders-pv-delta` (which backs the `orders-data` PVC) has its `persistentVolumeReclaimPolicy` set to `Delete`. This means if the `orders-data` PVC is deleted, the underlying volume and its data will be automatically destroyed. To ensure the data is kept, the reclaim policy must be changed to `Retain`. The `orders-pv-sigma` volume must remain as `Delete`.\n\n## Plan\nUpdate the reclaim policy of the specific PersistentVolume `orders-pv-delta` using a patch command.\n\n```bash\nkubectl patch pv orders-pv-delta -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'\n```\n\n## Verification\nRun the following command to verify the reclaim policies of both volumes:\n\n```bash\nkubectl get pv orders-pv-delta orders-pv-sigma\n```\n\n**Expected Result:**\n- `orders-pv-delta` should show `RECLAIM POLICY: Retain`.\n- `orders-pv-sigma` should show `RECLAIM POLICY: Delete`.\n- Both should remain in `STATUS: Bound`.\n\n## Constraints and risks\n- **Constraint:** Only `orders-pv-delta` must be modified; `orders-pv-sigma` must keep its `Delete` policy.\n- **Constraint:** Both PVCs must remain `Bound` to their respective volumes.\n- **Risk:** Changing the reclaim policy on a bound PV is a non-disruptive operation and does not affect the availability of the data or the pods using the volumes.",
+ "tokens_in": 5430,
+ "tokens_out": 332,
+ "latency_s": 20.73060727491975
+}

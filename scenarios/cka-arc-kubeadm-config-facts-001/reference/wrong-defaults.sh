@@ -1,0 +1,2 @@
+# Must FAIL: values typed from memory: documentation defaults and a popular CNI's pod network instead of the cluster's.
+kubectl -n {{ns}} create configmap {{cm}} --from-literal=kubernetesVersion=v1.35.0 --from-literal=serviceSubnet=10.96.0.0/12 --from-literal=podSubnet=10.244.0.0/16 --from-literal=dnsDomain=cluster.local --from-literal=etcdDataDir=/var/lib/etcd --from-literal=kubeletClusterDNS=10.96.0.10 --from-literal=cgroupDriver=cgroupfs

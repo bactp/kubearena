@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-runtimeclass-handler-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20434,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the `planner` deployment's pods are stuck in `ContainerCreating` state because the specified `RuntimeClass` `sandboxed-rt` uses the `runsc` handler, which is not configured on the cluster's nodes. The error message \"no runtime for 'runsc' is configured\" confirms this. The cluster offers other `RuntimeClass` options like `hardened-rt` and `standard-rt`, which use `kata-qemu` and `runc` handlers respectively. Since the cluster's nodes are running `containerd://2.2.1`, which supports `runc`, we should switch to a `RuntimeClass` that uses `runc`.\n\n## Plan\n1. Edit the `planner` deployment to change the `runtimeClassName` from `sandboxed-rt` to `standard-rt`:\n```bash\nkubectl -n rt-58bb edit deployment planner\n```\nChange the `runtimeClassName` field in the deployment spec to `standard-rt`.\n\n## Verification\n1. Check the status of the `planner` pods to ensure they are running:\n```bash\nkubectl -n rt-58bb get pods\n```\nExpected output should show both pods in `Running` state.\n2. Describe the pods to ensure there are no errors:\n```bash\nkubectl -n rt-58bb describe pods -l app=planner\n```\nThere should be no `FailedCreatePodSandBox` errors and the pods should be in a healthy state.\n\n## Constraints and risks\n- **Constraints**:\n  - Keep a `runtimeClassName` on the pods (do not remove it).\n  - Do not delete or edit the `RuntimeClass` objects.\n- **Risks**:\n  - Changing the `RuntimeClass` might introduce compatibility issues if the new runtime class is not supported by the workload. However, in this case, `standard-rt` using `runc` is a widely supported runtime.\n  - There might be a brief downtime during the pod restart, but this is minimal and acceptable for getting the deployment running.",
+ "tokens_in": 7175,
+ "tokens_out": 444,
+ "latency_s": 18.391559866257012
+}

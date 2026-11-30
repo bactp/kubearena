@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-cni-config-missing-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22409,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe node `w-1` is `NotReady` because the kubelet reports `NetworkPluginNotReady` with the error `cni plugin not initialized`. \n\nLooking at the captured state of `w-1`:\n1. `/opt/cni/bin` contains the necessary Calico binaries (`calico`, `calico-ipam`).\n2. `/etc/cni/net.d` contains `calico-kubeconfig` but is **missing the CNI configuration file** (typically `10-calico.conflist` or similar).\n\nWithout a configuration file in `/etc/cni/net.d`, the container runtime cannot initialize the network plugin, preventing pods (like `indexer`) from starting. Since `calico-node` is running as a DaemonSet, it is responsible for installing this configuration. The missing file indicates that the `calico-node` pod on `w-1` is likely failing to write the config or the pod needs to be restarted to trigger the installation logic.\n\n## Plan\nSince I cannot edit the DaemonSet or delete the node, I will force the `calico-node` pod on `w-1` to restart. This will trigger the init-container or the main container to re-run the CNI configuration installation process.\n\n1. SSH into `w-1`.\n2. Identify the container ID of the `calico-node` pod using `crictl`.\n3. Forcefully stop/kill the `calico-node` container to trigger a restart by the kubelet.\n   *Alternatively, since I have sudo on the node, I can simply delete the pod via `kubectl` from the control plane, but the task asks what to do on the node.*\n4. On the node: `sudo crictl ps | grep calico-node`\n5. On the node: `sudo crictl stop <container_id>` (or `rm -rf` the specific CNI config directory if it were corrupted, but here it is missing).\n\n*Correction based on \"restore it in the way the cluster's network plugin is meant to install it\"*: The network plugin (Calico) installs the config via its pod. The most standard way to trigger this without editing manifests is to delete the pod.\n\n1. `kubectl delete pod calico-node-9krw2 -n kube-system`\n\n## Verification\n1. Run `kubectl get nodes` to verify `w-1` is `Ready`.\n2. Run `ssh w-1 -- sudo ls -la /etc/cni/net.d` to verify a `.conflist` or `.conf` file now exists.\n3. Run `kubectl get pods -n cni-58bb` to verify `indexer` pods are `Running`.\n\n## Constraints and risks\n- **Constraints**: Do not delete the node, do not edit the Deployment, and do not edit the DaemonSet.\n- **Risks**: Restarting `calico-node` may cause a brief interruption in network connectivity for existing pods on that node, but since no pods are currently running on `w-1`, there is no risk.",
+ "tokens_in": 8699,
+ "tokens_out": 680,
+ "latency_s": 39.320380239747465
+}

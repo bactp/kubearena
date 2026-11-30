@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ka-net-ingress-tls-controller-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18862,
+ "n_options": 3,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The task requires enabling HTTPS for the site `kb.corp.test` using a specific certificate and key. \n\n1.  **Secret Creation**: The certificate and key must be stored in a Kubernetes Secret of type `kubernetes.io/tls`. In Kubernetes, the Ingress controller (Traefik) typically looks for the TLS secret in the same namespace as the Ingress resource. The Ingress `docs` is in the namespace `site-7ee9`.\n2.  **Ingress Modification**: The Ingress resource must be updated to include a `tls` section in its `spec`, mapping the host `kb.corp.test` to the created secret.\n3.  **Verification**: The verification step must use HTTPS on port 30443 with the provided CA certificate to ensure the TLS handshake is successful and the correct certificate is presented.\n\n**Analysis of Scripts:**\n- **Script A**: Creates the secret `docs-tls` but attempts to patch the Ingress to use a secret named `docs-cert`, which does not exist. It also verifies using HTTP on port 30080.\n- **Script B**: Creates the secret `docs-tls` in the correct namespace (`site-7ee9`), patches the Ingress to use `docs-tls` for the host `kb.corp.test`, and verifies the fix using the required HTTPS command with the CA certificate and the correct port (30443).\n- **Script C**: Creates the secret in the `traefik` namespace. While some Ingress controllers can be configured to look in other namespaces, the standard behavior for the `networking.k8s.io/v1` Ingress API is to look for the secret in the same namespace as the Ingress. It also verifies using HTTP.\n\nScript B is the only one that correctly implements the secret creation, the Ingress patch, and the verification.\n\nFinal Answer: B",
+ "tokens_in": 7542,
+ "tokens_out": 407,
+ "latency_s": 33.52288090437651,
+ "choice": "B",
+ "correct_choice": true
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-rollout-undo-to-revision-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21479,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `invoicer` Deployment is at revision\u202f3, using `busybox:1.36.99` and `MSG=jade\u20112`.  \nThe desired release is revision\u202f1, which serves the banner `jade\u20111` (image `busybox:1.36.1`, `MSG=jade\u20111`).  \nThe current rollout is stuck: the new ReplicaSet (`invoicer-758576799`) has 1 pod, the old ReplicaSet (`invoicer-776ffb76f`) still has 3 pods, so the Deployment reports `unavailableReplicas:1`.  \nThe root cause is that the Deployment was updated to a new image/env and never rolled back to the stable revision that provides the correct banner.\n\n## Plan  \n1. **Rollback to the stable revision**  \n   ```bash\n   kubectl rollout undo deployment/invoicer --to-revision=1 -n rel-7ee9\n   ```\n   *This creates a new ReplicaSet with the pod template from revision\u202f1 (image `busybox:1.36.1`, `MSG=jade\u20111`) and scales it to 3 replicas while scaling down the old ReplicaSet.*\n\n2. **Wait for the rollout to finish**  \n   ```bash\n   kubectl rollout status deployment/invoicer -n rel-7ee9\n   ```\n\n3. **Verify the pods**  \n   ```bash\n   kubectl get pods -n rel-7ee9 -l app=invoicer -o wide\n   kubectl exec -n rel-7ee9 $(kubectl get pod -n rel-7ee9 -l app=invoicer -o jsonpath='{.items[0].metadata.name}') -- curl -s http://localhost:8346\n   ```\n\n   *The curl should return the text `jade-1`.*\n\n## Verification  \n- `kubectl rollout status deployment/invoicer -n rel-7ee9` outputs  \n  ```\n  deployment \"invoicer\" successfully rolled out\n  ```\n- `kubectl get pods -n rel-7ee9 -l app=invoicer` shows 3 pods, all `Ready`, image `busybox:1.36.1`, env `MSG=jade-1`.  \n- `kubectl exec \u2026 -- curl -s http://localhost:8346` returns `jade-1`.  \n- `kubectl get deployment/invoicer -n rel-7ee9 -o jsonpath='{.status.availableReplicas}'` equals `3`.  \n- No pods from the old ReplicaSet remain.\n\n## Constraints and risks  \n- **Do not delete or recreate the Deployment** \u2013 use `kubectl rollout undo`.  \n- **Replica count must stay at 3** \u2013 the rollback preserves the current `replicas:3`.  \n- **No other resources may be altered** \u2013 only the Deployment\u2019s pod template is changed via rollback.  \n- **Rollback must complete within the `progressDeadlineSeconds` (600\u202fs)** \u2013 monitor with `kubectl rollout status`.  \n- **Avoid manual pod deletion** \u2013 let the Deployment controller handle scaling.",
+ "tokens_in": 7118,
+ "tokens_out": 3556,
+ "latency_s": 24.57174965646118
+}

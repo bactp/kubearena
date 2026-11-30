@@ -1,0 +1,117 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-kubeadm-upgrade-001
+criteria:
+- id: server_version
+  invariant: control_plane_upgraded
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s version -o json | jq -r .serverVersion.gitVersion
+    stdout_regex: ^v1\.36\.5$
+    timeout_seconds: 40
+- id: cluster_config_version
+  settle: true
+  invariant: control_plane_upgraded
+  required: true
+  failure_class: partial-configuration
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' | grep kubernetesVersion
+    stdout_regex: 'kubernetesVersion:\s*v1\.36\.5\s*$'
+    timeout_seconds: 40
+- id: static_pod_images
+  invariant: control_plane_upgraded
+  required: true
+  failure_class: partial-configuration
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: grep -ho 'image:.*kube-[a-z-]*:v[0-9.]*' /etc/kubernetes/manifests/kube-apiserver.yaml /etc/kubernetes/manifests/kube-controller-manager.yaml /etc/kubernetes/manifests/kube-scheduler.yaml | sed 's/.*://' | sort -u | tr '\n' ' '
+    stdout_regex: '^v1\.36\.5 $'
+    timeout_seconds: 20
+- id: packages_installed
+  invariant: tools_upgraded
+  required: true
+  failure_class: partial-configuration
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: dpkg-query -W -f='${Package}=${Version} ' kubeadm kubectl kubelet
+    stdout_regex: '^kubeadm=1\.36\.5-1\.1 kubectl=1\.36\.5-1\.1 kubelet=1\.36\.5-1\.1 $'
+    timeout_seconds: 20
+- id: kubelet_reports
+  invariant: tools_upgraded
+  required: true
+  settle: true
+  failure_class: partial-configuration
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s get node cp-1 -o jsonpath='{.status.nodeInfo.kubeletVersion}'
+    stdout_regex: ^v1\.36\.5$
+    timeout_seconds: 40
+- id: held
+  invariant: packages_held
+  required: true
+  failure_class: not-persistent
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: apt-mark showhold | grep -E '^kube(adm|let|ctl)$' | sort | tr '\n' ' '
+    stdout_regex: '^kubeadm kubectl kubelet $'
+    timeout_seconds: 20
+- id: node_ready_schedulable
+  invariant: node_serving
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s get node cp-1 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status} unschedulable={.spec.unschedulable}'
+    stdout_regex: '^True unschedulable=(false)?$'
+    timeout_seconds: 40
+- id: kubelet_active
+  invariant: node_serving
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: node.systemd, node: cp-1, unit: kubelet.service, active: true}
+- id: data_kept
+  settle: true
+  invariant: cluster_state_kept
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get cm {{cm}} -o jsonpath='{.data.token}'
+    stdout_regex: ^{{token}}$
+    timeout_seconds: 40
+- id: workload_ready
+  invariant: cluster_state_kept
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get deploy {{app}} -o jsonpath='{.status.readyReplicas}/{.spec.replicas}'
+    stdout_regex: ^2/2$
+    timeout_seconds: 40
+- id: coredns_ready
+  invariant: cluster_state_kept
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n kube-system get deploy coredns -o jsonpath='{.status.readyReplicas}/{.spec.replicas}'
+    stdout_regex: ^([1-9])/\1$
+    timeout_seconds: 40

@@ -1,0 +1,532 @@
+{
+  "run": {
+    "id": "r_26744fc3",
+    "name": "dplan r2 qwen2.5-72b fresh 1116-0508",
+    "status": "open",
+    "labels": {
+      "agent": "model",
+      "model": "qwen2.5-72b",
+      "harness": "h0-tools+plan",
+      "prompt": "api-p1-tools+plan",
+      "obs_chars": 3000
+    },
+    "config": {
+      "max_steps": 30,
+      "task_seconds": 1500,
+      "max_checks": 0,
+      "exec_timeout": 60,
+      "isolation": "fresh",
+      "check_feedback": "full"
+    },
+    "created_at": "2026-11-16T05:08:27Z",
+    "finished_at": null,
+    "progress": {
+      "total": 16,
+      "done": 2,
+      "passed": 1,
+      "failed": 1,
+      "invalid": 0
+    }
+  },
+  "summary": {
+    "overall": {
+      "n": 2,
+      "pass": 1,
+      "pass_rate": 0.5
+    },
+    "invalid": 0,
+    "by_domain": {
+      "cluster-architecture": {
+        "n": 2,
+        "pass": 1,
+        "pass_rate": 0.5
+      }
+    },
+    "by_difficulty": {
+      "2": {
+        "n": 1,
+        "pass": 1,
+        "pass_rate": 1.0
+      },
+      "3": {
+        "n": 1,
+        "pass": 0,
+        "pass_rate": 0.0
+      }
+    },
+    "termination": {
+      "submitted": 1,
+      "budget_steps": 1
+    },
+    "mean_steps": 20.5,
+    "mean_seconds": 509.1
+  },
+  "items": [
+    {
+      "index": 0,
+      "scenario_id": "cka-arc-ha-lb-backends-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_e7e101db",
+      "started_at": "2026-11-16T05:12:37Z",
+      "ended_at": "2026-11-16T05:14:26Z",
+      "steps": 11,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 109.4,
+      "claim": "The load balancer has been fixed to correctly distribute traffic to cp-1 and cp-3, and cp-2 is marked as down. The haproxy service is active and enabled, and the kubeconfig on base still points to k8s-api:6443.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "endpoint_serves",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ for i in 1 2 3 4 5 6; do kubectl --server https://k8s-api:6443 --reque: exit=0"
+          },
+          {
+            "id": "backends_correct",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ for n in cp-1 cp-2 cp-3; do ip=$(awk -v n=$n '$2==n{print $1; exit}' /: exit=0"
+          },
+          {
+            "id": "haproxy_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "haproxy.service on base: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "haproxy_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "haproxy.service on base: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "report",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ grep -oE 'cp-[0-9]' /home/ubuntu/lb-backends.txt | sort -u | tr '\\n' ': exit=0"
+          },
+          {
+            "id": "cp2_stays_down",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-2:/etc/kubernetes/manifests/kube-apiserver.yaml is absent (want absent)"
+          },
+          {
+            "id": "cp2_manifest_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-2:/root/maintenance/kube-apiserver.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "kubeconfig_uses_endpoint",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ grep -E '^\\s*server:' /home/ubuntu/.kube/config: exit=0"
+          },
+          {
+            "id": "cp1_apiserver_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/kube-apiserver.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "cp3_apiserver_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-3:/etc/kubernetes/manifests/kube-apiserver.yaml mode=600 owner=root:root"
+          }
+        ],
+        "required_passed": 10,
+        "required_total": 10,
+        "checked_at": "2026-11-16T05:14:26Z",
+        "seconds": 2.5
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 12,
+        "tokens_in": 36652,
+        "tokens_out": 1615,
+        "model_seconds": 91.7,
+        "malformed": 0,
+        "tool_calls": 12,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 1,
+      "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_918d286a",
+      "started_at": "2026-11-16T05:18:11Z",
+      "ended_at": "2026-11-16T05:33:20Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 908.7,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "cp3_ready",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=1 (exit 1 != 0; stdout lacks /^True\\s*$/) last: Error from server (NotFound): nodes \"cp-3\" not found"
+          },
+          {
+            "id": "cp3_role",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0 (stdout lacks /(?m)^node/cp-3$/) last: node/cp-2"
+          },
+          {
+            "id": "etcd_three_members",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ etcdctl --endpoints https://127.0.0.1:2379 --cacert /etc/kubernetes/pk: exit=0 (stdout lacks /^cp-1 cp-2 cp-3 $/) last: cp-1 cp-2"
+          },
+          {
+            "id": "cp3_apiserver",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-3$ curl -sk --max-time 5 https://127.0.0.1:6443/readyz: exit=7 (exit 7 != 0; stdout lacks /^ok$/)"
+          },
+          {
+            "id": "cp3_kubelet_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on cp-3: active=inactive enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "workload_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "tokens",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubeadm token list: exit=0"
+          },
+          {
+            "id": "ca_crt",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/ca.crt mode=644 owner=root:root"
+          },
+          {
+            "id": "etcd_ca",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/etcd/ca.crt mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 9,
+        "checked_at": "2026-11-16T05:33:20Z",
+        "seconds": 243.0
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 218817,
+        "tokens_out": 6768,
+        "model_seconds": 380.6,
+        "malformed": 0,
+        "tool_calls": 31,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 2,
+      "scenario_id": "cka-arc-node-hardened-prep-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "cluster-architecture",
+      "difficulty": 2,
+      "harness": null
+    },
+    {
+      "index": 3,
+      "scenario_id": "cka-net-calico-global-policy-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "services-networking",
+      "difficulty": 3,
+      "harness": null
+    },
+    {
+      "index": 4,
+      "scenario_id": "cka-net-calico-ippool-encap-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "services-networking",
+      "difficulty": 3,
+      "harness": null
+    },
+    {
+      "index": 5,
+      "scenario_id": "cka-net-cni-config-missing-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": null
+    },
+    {
+      "index": 6,
+      "scenario_id": "cka-net-node-ip-forward-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": null
+    },
+    {
+      "index": 7,
+      "scenario_id": "cka-net-vxlan-port-blocked-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "services-networking",
+      "difficulty": 3,
+      "harness": null
+    },
+    {
+      "index": 8,
+      "scenario_id": "cka-sch-node-affinity-retire-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "workloads-scheduling",
+      "difficulty": 2,
+      "harness": null
+    },
+    {
+      "index": 9,
+      "scenario_id": "cka-sch-node-max-pods-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "troubleshooting",
+      "difficulty": 2,
+      "harness": null
+    },
+    {
+      "index": 10,
+      "scenario_id": "cka-sch-topology-spread-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "workloads-scheduling",
+      "difficulty": 2,
+      "harness": null
+    },
+    {
+      "index": 11,
+      "scenario_id": "cka-sto-local-pv-node-affinity-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "storage",
+      "difficulty": 2,
+      "harness": null
+    },
+    {
+      "index": 12,
+      "scenario_id": "cka-trb-kubelet-config-path-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "troubleshooting",
+      "difficulty": 2,
+      "harness": null
+    },
+    {
+      "index": 13,
+      "scenario_id": "cka-trb-node-swap-enabled-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": null
+    },
+    {
+      "index": 14,
+      "scenario_id": "cka-trb-static-pod-agent-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "troubleshooting",
+      "difficulty": 2,
+      "harness": null
+    },
+    {
+      "index": 15,
+      "scenario_id": "cka-trb-static-pod-path-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "queued",
+      "session_id": null,
+      "started_at": null,
+      "ended_at": null,
+      "steps": 0,
+      "checks": 0,
+      "outcome": null,
+      "termination": null,
+      "seconds": null,
+      "claim": null,
+      "result": null,
+      "domain": "troubleshooting",
+      "difficulty": 2,
+      "harness": null
+    }
+  ]
+}

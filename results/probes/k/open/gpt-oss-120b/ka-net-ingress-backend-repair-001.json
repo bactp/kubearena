@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-ingress-backend-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19139,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe Ingress `portal` is invalid for the following reasons:\n\n1. **Wrong Service name** \u2013 it points to `portal\u2011svc`, but the only Service that exists is named `portal`.  \n2. **Wrong IngressClass** \u2013 the Ingress uses `shared-edge-legacy` while the cluster only has an IngressClass called `shared-edge`.  \n3. **Port referenced by number** \u2013 the spec uses `port: { number: 80 }`. The task requires referencing the Service port **by its name**. The Service defines a port named `http` (port\u202f8080 \u2192 targetPort\u202f80).  \n\nBecause of these mismatches the controller would reject the object (the `describe` output already shows \u201cservices\u202f\u201cportal\u2011svc\u201d not found\u201d).\n\n---\n\n**## Plan** \u2013 patch the existing Ingress (no delete/re\u2011create).\n\n```bash\n# 1. Verify the Service port name (already known, but keep for safety)\nkubectl -n web-7ee9 get svc portal -o jsonpath='{.spec.ports[0].name}'\n# \u2192 should output: http\n\n# 2. Patch the Ingress in a single JSON\u2011Patch operation\nkubectl -n web-7ee9 patch ingress portal \\\n  --type=json -p='[\n    {\"op\":\"replace\",\"path\":\"/spec/ingressClassName\",\"value\":\"shared-edge\"},\n    {\"op\":\"replace\",\"path\":\"/spec/rules/0/http/paths/0/backend/service/name\",\"value\":\"portal\"},\n    {\"op\":\"replace\",\"path\":\"/spec/rules/0/http/paths/0/backend/service/port\",\"value\":{\"name\":\"http\"}}\n  ]'\n```\n\nExplanation of the three operations:\n\n| Op | Path | New value |\n|----|------|-----------|\n| replace | `/spec/ingressClassName` | `\"shared-edge\"` \u2013 matches the existing IngressClass |\n| replace | `/spec/rules/0/http/paths/0/backend/service/name` | `\"portal\"` \u2013 correct Service name |\n| replace | `/spec/rules/0/http/paths/0/backend/service/port` | `{\"name\":\"http\"}` \u2013 reference the Service port by its name |\n\nThe host (`portal.web-7ee9.kubearena.example`) and the path (`/`) remain untouched.\n\n---\n\n**## Verification**  \n\n```bash\n# 1. Show the patched Ingress\nkubectl -n web-7ee9 describe ingress portal\n```\n\nExpected relevant sections:\n\n```\nName:             portal\nNamespace:        web-7ee9\nIngress Class:    shared-edge\nRules:\n  Host                               Path  Backends\n  ----                               ----  --------\n  portal.web-7ee9.kubearena.example\n                                     /   portal (http)\n```\n\nThe backend line should now read `portal (http)` (service name `portal`, port name `http`) and **no error** about missing service.\n\n```bash\n# 2. Ensure the Ingress object validates (no events)\nkubectl -n web-7ee9 get events --field-selector involvedObject.kind=Ingress,involvedObject.name=portal\n# \u2192 should show no Warning/Error events.\n```\n\nIf both checks pass, the Ingress is correctly formed for a controller of class `shared-edge` and will route traffic to Service `portal` on its `http` port.\n\n---\n\n**## Constraints and Risks**  \n\n| Requirement | How it is respected |\n|-------------|----------------------|\n| **Do not delete/re\u2011create the Ingress** | We use `kubectl patch`, which updates the existing object in\u2011place. |\n| **Keep host and path rule** | Patch only touches `ingressClassName`, service name, and port; host (`portal.web-7ee9.kubearena.example`) and path (`/`) are untouched. |\n| **Reference Service port by name** | The patch sets `port: {name:\"http\"}` as required. |\n| **Do not modify Service or Deployment** | No commands touch `svc/portal` or the Deployment. |\n| **No impact on other resources** | Only the Ingress `portal` in namespace `web-7ee9` is altered. |\n\nPotential risk: an incorrect JSON\u2011Patch path would cause the patch to fail, leaving the Ingress unchanged. The provided paths match the current object structure (as shown by `kubectl get ingress -o yaml`), so the patch should succeed. If the API server rejects the patch (e.g., due to admission controllers), the error will be visible immediately and no other resources will be affected.",
+ "tokens_in": 6091,
+ "tokens_out": 1284,
+ "latency_s": 16.798865413293242
+}

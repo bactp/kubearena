@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-rollout-pause-batch-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16166,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `mailer` Deployment in namespace `roll-5687` currently lacks the required environment variable `MSG`, does not have a CPU limit set for its container, and is not configured to use the `rollout-sa` ServiceAccount. These changes need to be applied in a single rollout to avoid multiple revisions and ensure production stability.\n\n## Plan\nTo apply all three changes in a single rollout, follow these steps:\n\n1. **Edit the Deployment YAML**:\n   - Add the environment variable `MSG` with the value `release-r13`.\n   - Set the CPU limit to `100m` for the container.\n   - Change the ServiceAccount to `rollout-sa`.\n\n2. **Apply the updated Deployment**:\n   - Use `kubectl apply` to update the Deployment.\n\nHere is the updated Deployment manifest:\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: mailer\n  namespace: roll-5687\n  annotations:\n    deployment.kubernetes.io/revision: \"2\"\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: mailer\n  template:\n    metadata:\n      labels:\n        app: mailer\n    spec:\n      serviceAccountName: rollout-sa\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        imagePullPolicy: IfNotPresent\n        command:\n        - sh\n        - -c\n        - mkdir -p /tmp/w && echo ok > /tmp/w/index.html && exec httpd -f -p 8285 -h /tmp/w\n        env:\n        - name: MSG\n          value: \"release-r13\"\n        resources:\n          limits:\n            cpu: \"100m\"\n        readinessProbe:\n          failureThreshold: 3\n          periodSeconds: 2\n          successThreshold: 1\n          tcpSocket:\n            port: 8285\n          timeoutSeconds: 1\n        terminationMessagePath: /dev/termination-log\n        terminationMessagePolicy: File\n      dnsPolicy: ClusterFirst\n      restartPolicy: Always\n      schedulerName: default-scheduler\n      securityContext: {}\n      terminationGracePeriodSeconds: 2\n```\n\n3. **Apply the updated manifest**:\n   ```sh\n   kubectl apply -f updated-mailer-deployment.yaml -n roll-5687\n   ```\n\n## Verification\nAfter applying the changes, run the following commands to verify the task is complete:\n\n1. **Check the Deployment revision**:\n   ```sh\n   kubectl get deployment mailer -n roll-5687 -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}'\n   ```\n   Expected result: `2`\n\n2. **Verify the environment variable**:\n   ```sh\n   kubectl get pod -n roll-5687 -o jsonpath='{.items[0].spec.containers[0].env[?(@.name==\"MSG\")].value}'\n   ```\n   Expected result: `release-r13`\n\n3. **Check the CPU limit**:\n   ```sh\n   kubectl get pod -n roll-5687 -o jsonpath='{.items[0].spec.containers[0].resources.limits.cpu}'\n   ```\n   Expected result: `100m`\n\n4. **Confirm the ServiceAccount**:\n   ```sh\n   kubectl get pod -n roll-5687 -o jsonpath='{.items[0].spec.serviceAccountName}'\n   ```\n   Expected result: `rollout-sa`\n\n5. **Ensure all pods are running and ready**:\n   ```sh\n   kubectl get pods -n roll-5687\n   ```\n   Expected result:\n   ```\n   NAME                       READY   STATUS    RESTARTS   AGE\n   mailer-dfd8f4c9f-6wdl9      1/1     Running   0          <age>\n   mailer-dfd8f4c9f-vgnmb      1/1     Running   0          <age>\n   mailer-dfd8f4c9f-wmqfj      1/1     Running   0          <age>\n   ```\n\n## Constraints and risks\n- **Single Rollout**: The Deployment must be updated in a single rollout to avoid multiple revisions. This is achieved by editing the manifest and applying it in one step.\n- **No Pausing**: The Deployment should not be left paused during the update process. Ensure the `kubectl apply` command completes successfully.\n- **Production Stability**: The changes must be fully rolled out without any disruptions to the running application. The rolling update strategy with `maxSurge: 25%` and `maxUnavailable: 25%` ensures minimal downtime.\n- **ServiceAccount Usage**: The `rollout-sa` ServiceAccount must be used by the pods. Verify that this ServiceAccount exists and is correctly referenced in the Deployment.\n- **Resource Limits**: Adding a CPU limit may affect the performance of the application if the limit is too restrictive. Ensure the limit is appropriate for the application's workload.",
+ "tokens_in": 5827,
+ "tokens_out": 1098,
+ "latency_s": 84.43771749200096
+}

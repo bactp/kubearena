@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-cfg-subpath-refresh-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17074,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe landing page is served from a ConfigMap (`landing-page`) that is mounted into the pods via a *subPath* (`/www/index.html`). Updating the ConfigMap does not automatically refresh the file inside a pod when the volume is used with `subPath`. Therefore, after changing the ConfigMap the running pods will continue to serve the old text (\u201cbeta preview\u201d) until they are restarted (or the deployment is rolled out).\n\n**## Plan**  \n\n1. **Patch the existing ConfigMap** \u2013 keep the object, just change its data.  \n   ```bash\n   kubectl -n pub-7ee9 patch configmap landing-page \\\n     --type merge -p '{\"data\":{\"index.html\":\"summer sale\"}}'\n   ```\n\n2. **Trigger a rolling restart of the Deployment** so the pods remount the updated ConfigMap.  \n   ```bash\n   kubectl -n pub-7ee9 rollout restart deployment/landing\n   ```\n\n3. **Wait for the rollout to finish**.  \n   ```bash\n   kubectl -n pub-7ee9 rollout status deployment/landing\n   ```\n\n4. **(Optional) Verify the ConfigMap version** \u2013 the `resourceVersion` should have changed, confirming the patch.  \n   ```bash\n   kubectl -n pub-7ee9 get configmap landing-page -o yaml | grep resourceVersion\n   ```\n\n**## Verification**  \n\n1. **Check that the pods have been recreated** (new `RESTARTS` count or new pod names).  \n   ```bash\n   kubectl -n pub-7ee9 get pods -l app=landing -o wide\n   ```\n\n2. **Confirm the file inside a pod is the new content**.  \n   ```bash\n   POD=$(kubectl -n pub-7ee9 get pods -l app=landing -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n pub-7ee9 exec \"$POD\" -- cat /www/index.html\n   ```\n   Expected output: `summer sale`\n\n3. **Make an HTTP request through the Service** (port\u2011forward or `curl` from another pod).  \n   ```bash\n   kubectl -n pub-7ee9 port-forward svc/landing 8080:80 &\n   sleep 2\n   curl -s http://localhost:8080\n   kill %1\n   ```\n   Expected response body: `summer sale`\n\nIf the above commands return the new text, the task is complete.\n\n**## Constraints and risks**  \n\n- **Do not delete the ConfigMap** \u2013 we only patch it.  \n- **Do not modify other resources** (Ingress, Service, Deployment spec) except the required restart.  \n- Rolling restart may cause a brief period where only one replica is ready; the deployment\u2019s `maxUnavailable: 25%` ensures at most one pod is down at a time, which is acceptable.  \n- No changes to image, ports, or probes are made, preserving existing health\u2011check behavior.",
+ "tokens_in": 5546,
+ "tokens_out": 1022,
+ "latency_s": 13.64136179536581
+}

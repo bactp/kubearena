@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-hostnetwork-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20003,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe client pod runs with `hostNetwork: true`.  \nIn a host\u2011networked pod the pod inherits the node\u2019s `/etc/resolv.conf`.  \nThe node\u2019s DNS is configured for external names only, so the short name\n`quotes\u2011api` cannot be resolved.  \n`wget` therefore fails with \u201cbad address \u2018quotes\u2011api\u2019\u201d, even though the\nService and backend are healthy.  \nThe pod\u2019s `dnsPolicy` is the default `ClusterFirst`, which does **not**\ninject the cluster DNS into a host\u2011networked pod.\n\n## Plan  \n1. Patch the `client` Deployment to use `dnsPolicy: ClusterFirstWithHostNet`\n   so that the cluster DNS is injected into the pod\u2019s `/etc/resolv.conf`.  \n2. Let the Deployment roll out the new pod.  \n3. Verify that the pod can resolve `quotes\u2011api` and that the client logs\n   show `OK`.\n\n```bash\n# 1. Patch the Deployment\nkubectl -n hn-7de9 patch deployment client \\\n  --type=json \\\n  -p='[{\"op\":\"add\",\"path\":\"/spec/template/spec/dnsPolicy\",\"value\":\"ClusterFirstWithHostNet\"}]'\n\n# 2. Wait for the rollout to finish\nkubectl -n hn-7de9 rollout status deployment/client\n\n# 3. Verify DNS resolution inside the pod\nPOD=$(kubectl -n hn-7de9 get pod -l app=client -o jsonpath='{.items[0].metadata.name}')\nkubectl -n hn-7de9 exec $POD -- nslookup quotes-api\n\n# 4. Check the client logs for success\nkubectl -n hn-7de9 logs deployment/client --tail=5\n```\n\n## Verification  \n- `nslookup quotes-api` inside the client pod should return the Service IP\n  `10.104.40.82`.  \n- The last 5 lines of the client logs should contain only `OK` entries, e.g.:\n\n```\nOK 10:10:12\nOK 10:10:14\nOK 10:10:16\nOK 10:10:18\nOK 10:10:20\n```\n\n- `kubectl -n hn-7de9 exec $POD -- cat /etc/resolv.conf` should show a\n  nameserver entry pointing to the cluster DNS (e.g., `10.96.0.10`).\n\n## Constraints and risks  \n- **Must keep** `hostNetwork: true` (required for node\u2011interface visibility).  \n- **Must not** change the Service name or the backend deployment.  \n- The patch only modifies the DNS policy; it will trigger a pod restart,\n  which is acceptable.  \n- No other resources are touched, so cluster stability is preserved.",
+ "tokens_in": 6059,
+ "tokens_out": 1473,
+ "latency_s": 12.351097637787461
+}

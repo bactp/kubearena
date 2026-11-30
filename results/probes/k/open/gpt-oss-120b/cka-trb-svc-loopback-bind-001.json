@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-svc-loopback-bind-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17681,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `billing` pods start the HTTP server with  \n\n```\nBIND_ADDRESS=127.0.0.1\nexec httpd -f -v -p \"${BIND_ADDRESS}:${LISTEN_PORT}\" -h /srv/www\n```  \n\nso the server listens only on the *loop\u2011back* interface inside the container.  \nKubernetes Services forward traffic to the pod\u2019s **IP address** (e.g. `192.168.193.134`).  \nBecause nothing is bound to that address, connections that arrive via the Service are refused, while the readiness probe (which also uses `127.0.0.1`) succeeds.  \n\n**Root cause:** the container binds to `127.0.0.1` instead of `0.0.0.0`, making the pod unreachable from other pods.\n\n---\n\n**## Plan**  \n\n1. **Patch the Deployment to bind on all interfaces** \u2013 change the `BIND_ADDRESS` env var from `127.0.0.1` to `0.0.0.0`.  \n   ```bash\n   kubectl -n lb-58bb patch deployment billing \\\n     --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/env/0/value\",\"value\":\"0.0.0.0\"}]'\n   ```\n\n2. **Force a rolling restart** (the patch already triggers a rollout, but to be explicit):  \n   ```bash\n   kubectl -n lb-58bb rollout restart deployment billing\n   ```\n\n3. **Wait for the new pods to become Ready**:  \n   ```bash\n   kubectl -n lb-58bb rollout status deployment billing --watch\n   ```\n\n4. **Confirm the server is listening on the pod IP** (optional sanity check):  \n   ```bash\n   POD=$(kubectl -n lb-58bb get pods -l app=billing -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n lb-58bb exec \"$POD\" -- netstat -tlnp | grep 8607\n   ```\n   Expected line: `0.0.0.0:8607` (or `*:8607`).\n\n5. **Test Service connectivity from another pod**:  \n   ```bash\n   kubectl run -i --rm test-client -n default --image=busybox --restart=Never -- \\\n     wget -qO- http://billing.lb-58bb.svc.cluster.local\n   ```\n   The output should contain `billing ok`.\n\nNo other resources (Service, replica count, image, command, readiness probe) are modified.\n\n---\n\n**## Verification**  \n\n| Command | Expected result |\n|---------|-----------------|\n| `kubectl -n lb-58bb get pods -l app=billing -o wide` | Two pods `Ready`\u202f/\u202f`Running` with new `RESTARTS`\u202f>\u202f0 |\n| `kubectl -n lb-58bb get endpointslices -l kubernetes.io/service-name=billing` | Same IPs, `READY` count\u202f=\u202f2 |\n| `kubectl -n lb-58bb exec <pod> -- curl -s http://127.0.0.1:8607` | Returns `billing ok` |\n| `kubectl -n lb-58bb exec <pod> -- curl -s http://<pod\u2011IP>:8607` | Returns `billing ok` (shows non\u2011loopback bind) |\n| `kubectl run -i --rm test-client -n default --image=busybox --restart=Never -- wget -qO- http://billing.lb-58bb.svc.cluster.local` | Prints `billing ok` (Service reachable) |\n| `kubectl describe svc billing` | Unchanged (ClusterIP\u202f10.96.34.12, port\u202f80\u21928607) |\n\nWhen the above commands succeed, the Service is functional and the task is complete.\n\n---\n\n**## Constraints and Risks**  \n\n* **Service** `billing` must remain unchanged \u2013 we only patch the Deployment.  \n* **Deployment** must keep its replica count (2), image (`busybox:1.36.1`), command, and readiness probe \u2013 the patch only alters an environment variable, preserving those items.  \n* Rolling restart may briefly interrupt traffic; the Service will still have the old pods until they terminate, satisfying the \u201ckeep 2 replicas\u201d requirement.  \n* No changes to NetworkPolicies, ConfigMaps, or other namespaces are made, so existing cluster components remain untouched.  ",
+ "tokens_in": 5872,
+ "tokens_out": 1443,
+ "latency_s": 19.316928959451616
+}

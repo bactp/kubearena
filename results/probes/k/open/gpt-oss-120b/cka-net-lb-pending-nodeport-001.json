@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-lb-pending-nodeport-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17363,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe Service `docs\u2011lb` is of type **LoadBalancer** but its spec contains  \n\n```yaml\nspec:\n  allocateLoadBalancerNodePorts: false\n```  \n\nWhen this flag is false Kubernetes does **not** allocate a NodePort for the Service, even though a LoadBalancer would normally expose one. Consequently no port 31519 is opened on the node, so `http://<node>:31519/` cannot reach the pods.\n\n**## Plan**  \n\n1. **Patch the Service** \u2013 enable node\u2011port allocation and request the specific port 31519.  \n   ```bash\n   kubectl -n edge-7ee9 patch svc docs-lb \\\n     --type=merge -p '{\n       \"spec\": {\n         \"allocateLoadBalancerNodePorts\": true,\n         \"ports\": [\n           {\n             \"name\": \"http\",\n             \"port\": 80,\n             \"targetPort\": 8346,\n             \"protocol\": \"TCP\",\n             \"nodePort\": 31519\n           }\n         ]\n       }\n     }'\n   ```\n\n   * This keeps the Service name, type (`LoadBalancer`) and its existing `clusterIP`.  \n   * The Service will now have a NodePort\u202f31519 while still being a LoadBalancer, so when a cloud\u2011provider LB appears it will obtain an external IP automatically.\n\n2. **(Optional) Verify that the node\u2011port is allowed** \u2013 the default NodePort range is 30000\u201132767, and 31519 falls inside it, so no further action is required.\n\n**## Verification**  \n\n1. Confirm the Service now has a NodePort:  \n   ```bash\n   kubectl -n edge-7ee9 get svc docs-lb -o yaml | grep nodePort\n   ```\n   Expected output fragment:  \n   ```yaml\n   nodePort: 31519\n   ```\n\n2. Test connectivity from the node (or any machine that can reach the node\u2019s IP):  \n   ```bash\n   curl -s http://$(kubectl get node -o jsonpath='{.items[0].status.addresses[?(@.type==\"InternalIP\")].address}'):31519\n   ```\n   Expected response body contains `docs-edge-ok`.\n\n3. Verify the Service still reports type LoadBalancer and unchanged ClusterIP:  \n   ```bash\n   kubectl -n edge-7ee9 get svc docs-lb -o wide\n   ```\n   Should show `TYPE` = `LoadBalancer`, `CLUSTER-IP` unchanged, and `PORT(S)` column like `80:31519/TCP`.\n\n**## Constraints and risks**  \n\n| Requirement | How it is satisfied |\n|-------------|---------------------|\n| Keep Service `docs-lb` as **LoadBalancer** with same name & ClusterIP | Patch modifies only `spec.allocateLoadBalancerNodePorts` and the port definition; `metadata.name`, `metadata.namespace`, `spec.type`, and `spec.clusterIP` remain untouched. |\n| No new Services, no changes to the Deployment | Only a `kubectl patch` on the existing Service is performed. |\n| Port 31519 must be reachable on nodes | The patch explicitly sets `nodePort: 31519`. |\n| Future load\u2011balancer provisioning must still work | `type: LoadBalancer` is unchanged; once a cloud provider implements a LB, it will allocate an external IP while preserving the allocated NodePort. |\n| NodePort must be within allowed range | 31519 \u2208 30000\u201132767 (default range). |\n\n**Risk mitigation** \u2013 The patch is reversible; if needed you can revert with:\n\n```bash\nkubectl -n edge-7ee9 patch svc docs-lb \\\n  --type=merge -p '{\"spec\":{\"allocateLoadBalancerNodePorts\":false}}'\n```\n\nNo other resources are touched, so the existing application and its pods remain unaffected. Once the patch is applied and the curl test succeeds, the task is complete.",
+ "tokens_in": 5668,
+ "tokens_out": 1333,
+ "latency_s": 18.174502816051245
+}

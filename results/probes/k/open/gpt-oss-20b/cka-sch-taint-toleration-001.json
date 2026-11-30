@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-taint-toleration-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21286,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `forecast` pods are pending because the node `w-1` carries the taint  \n`dedicated=research:NoSchedule`.  \nThe Deployment\u2019s pod template has a `nodeSelector: dedicated=research` but **no toleration** for that taint, so the scheduler rejects the pods (\u201c2 node(s) had untolerated taint(s)\u201d).  \nThe taint must remain, and the pods must run only on this node.\n\n## Plan  \n1. Add a toleration for the `dedicated=research:NoSchedule` taint to the Deployment\u2019s pod template.  \n2. Apply the change with a JSON patch (keeps existing fields intact).  \n\n```bash\n# Add the required toleration\nkubectl -n ded-58bb patch deployment forecast \\\n  --type=json \\\n  -p='[{\"op\":\"add\",\"path\":\"/spec/template/spec/tolerations\",\"value\":[{\"key\":\"dedicated\",\"operator\":\"Equal\",\"value\":\"research\",\"effect\":\"NoSchedule\"}]}]'\n```\n\n*If the Deployment already had tolerations, use `op\":\"add\"` with the appropriate path or merge manually.*\n\n## Verification  \n1. Check that the Deployment shows the new toleration:\n\n```bash\nkubectl -n ded-58bb get deployment forecast -o yaml | grep -A3 tolerations\n```\n\nExpected output snippet:\n\n```\nspec:\n  template:\n    spec:\n      tolerations:\n      - key: dedicated\n        operator: Equal\n        value: research\n        effect: NoSchedule\n```\n\n2. Verify pods are scheduled on `w-1`:\n\n```bash\nkubectl -n ded-58bb get pods -o wide\n```\n\nBoth `forecast-8499556bc8-6h95z` and `forecast-8499556bc8-wzc4h` should show `NODE: w-1` and `STATUS: Running`.\n\n3. Ensure no other pods are scheduled on other nodes for this Deployment:\n\n```bash\nkubectl -n ded-58bb get pods -o wide | grep forecast | awk '{print $6}' | sort | uniq -c\n```\n\nOutput should be:\n\n```\n2 w-1\n```\n\n4. Check recent events for successful scheduling:\n\n```bash\nkubectl get events -n ded-58bb --sort-by=.lastTimestamp | tail -n 5\n```\n\nLook for `SuccessfulCreate` and `Scheduled` events for the two pods.\n\n## Constraints and risks  \n- **Do not remove** the `dedicated=research:NoSchedule` taint; it must stay to protect the node.  \n- The Deployment must keep `replicas: 2` and the existing `nodeSelector: dedicated=research`.  \n- The patch must not overwrite any other tolerations or pod spec fields.  \n- No other workloads should be affected; only the `forecast` Deployment is modified.",
+ "tokens_in": 6063,
+ "tokens_out": 1022,
+ "latency_s": 8.464459836483002
+}

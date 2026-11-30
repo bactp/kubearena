@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-and-or-peers-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19337,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe current `contracts\u2011ingress` policy contains two separate `from` peers:\n\n```yaml\ningress:\n- from:\n  - namespaceSelector: {matchLabels: {env: prod}}\n  - podSelector: {matchLabels: {role: api}}\n```\n\nIn a NetworkPolicy, the list of peers is **OR**\u2011ed: traffic is allowed if it matches *any* peer.  \nThus the policy currently permits:\n\n* any pod in any namespace labeled `env=prod` (any role), **or**\n* any pod with label `role=api` in any namespace.\n\nConsequently, pods that are not `role=api` in `vault\u201158bb-prod` and `role=api` pods in other namespaces are still allowed to reach the `contracts` service.  \nThe rule needs an **AND** condition: only pods that are both `role=api` **and** in a namespace with `env=prod`.\n\n## Plan  \n1. **Create a new manifest** that replaces the `from` list with a single peer that contains both selectors.  \n2. **Apply the updated policy** (keeping the same name and namespace).  \n3. **Verify** that the policy now only allows the intended pods.\n\n```bash\ncat <<'EOF' > contracts-ingress.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: contracts-ingress\n  namespace: vault-58bb\nspec:\n  podSelector:\n    matchLabels:\n      app: contracts\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - namespaceSelector:\n        matchLabels:\n          env: prod\n      podSelector:\n        matchLabels:\n          role: api\n    ports:\n    - port: 8507\n      protocol: TCP\nEOF\n\nkubectl apply -f contracts-ingress.yaml\n```\n\n## Verification  \n1. **Check the policy**:\n\n```bash\nkubectl get networkpolicy contracts-ingress -n vault-58bb -o yaml\n```\n\nEnsure it shows the single peer with both selectors and port 8507.\n\n2. **Test allowed traffic** (from a `role=api` pod in `vault-58bb-prod`):\n\n```bash\nkubectl exec -n vault-58bb-prod api-fbd6c9bcb-8lrc4 -- \\\n  curl -s -o /dev/null -w \"%{http_code}\" http://contracts:80\n```\n\nExpected output: `200`.\n\n3. **Test blocked traffic** (from a `role=api` pod in `vault-58bb` or any non\u2011api pod in `vault-58bb-prod`):\n\n```bash\nkubectl exec -n vault-58bb api-fbd6c9bcb-4b8sv -- \\\n  curl -s -o /dev/null -w \"%{http_code}\" http://contracts:80\n```\n\nExpected output: `000` (connection refused / timeout).\n\n4. **Confirm no other pods can reach the service** by attempting the same curl from a pod in `vault-58bb-staging` or a non\u2011api pod in `vault-58bb-prod`.\n\nAll tests should pass, indicating the policy now enforces the exact rule.\n\n## Constraints and risks  \n- **Do not delete** the existing `contracts-ingress` policy; only edit it.  \n- **Do not modify** any pod or namespace labels.  \n- The policy must continue to allow the `role=api` pods in `vault-58bb-prod` to function.  \n- The service port mapping (80 \u2192 8507) remains unchanged; the policy still references the pod\u2019s listening port (8507).  \n- Ensure the applied manifest does not inadvertently drop the `policyTypes` or `podSelector` fields, which would render the policy ineffective.",
+ "tokens_in": 5821,
+ "tokens_out": 1559,
+ "latency_s": 13.306261036545038
+}

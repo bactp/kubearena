@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-job-cronjob-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 10632,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `cron-7ee9` namespace exists but contains no `CronJob` or related workload. To satisfy the task we must create a `CronJob` with the required schedule, image, command, concurrency policy, and history limits, and then manually trigger a one\u2011off `Job` derived from that `CronJob`. No other resources are present that would interfere.\n\n## Plan\n1. **Create the CronJob manifest** (`cronjob-snapshot.yaml`):\n   ```yaml\n   apiVersion: batch/v1\n   kind: CronJob\n   metadata:\n     name: snapshot\n     namespace: cron-7ee9\n   spec:\n     schedule: \"0 */6 * * *\"\n     concurrencyPolicy: Forbid          # never run overlapping jobs\n     successfulJobsHistoryLimit: 2\n     failedJobsHistoryLimit: 1\n     jobTemplate:\n       spec:\n         template:\n           spec:\n             restartPolicy: OnFailure\n             containers:\n             - name: snapshot\n               image: busybox:1.36.1\n               command: [\"sh\", \"-c\", \"echo done-c7e1\"]\n   ```\n\n2. **Apply the manifest**  \n   ```bash\n   kubectl apply -f cronjob-snapshot.yaml\n   ```\n\n3. **Verify the CronJob is created**  \n   ```bash\n   kubectl get cronjob snapshot -n cron-7ee9 -o wide\n   ```\n\n4. **Trigger an immediate run** (creates a Job named `snapshot-now` from the CronJob template):  \n   ```bash\n   kubectl create job snapshot-now --from=cronjob/snapshot -n cron-7ee9\n   ```\n\n5. **Wait for the Job to finish** (max 60\u202fs):  \n   ```bash\n   kubectl wait --for=condition=complete job/snapshot-now -n cron-7ee9 --timeout=60s\n   ```\n\n6. **Check the Job\u2019s pod log** to confirm the expected output:  \n   ```bash\n   POD=$(kubectl get pod -l job-name=snapshot-now -n cron-7ee9 -o jsonpath='{.items[0].metadata.name}')\n   kubectl logs \"$POD\" -n cron-7ee9\n   ```\n\n7. **Confirm history limits** (optional, after a few runs):  \n   ```bash\n   kubectl get jobs -n cron-7ee9\n   ```\n\n## Verification\n- `kubectl get cronjob snapshot -n cron-7ee9` shows the schedule `0 */6 * * *`, `concurrencyPolicy=Forbid`, and the history limits set to 2/1.\n- `kubectl get job snapshot-now -n cron-7ee9` shows `COMPLETIONS=1` and `STATUS=Complete`.\n- The pod log retrieved in step\u202f6 contains exactly the line `done-c7e1`.\n- No additional Jobs are running concurrently (the `snapshot-now` pod is the only pod for that Job).\n- After multiple scheduled runs, `kubectl get jobs -n cron-7ee9` lists at most two successful Jobs and one failed Job, confirming the history limits.\n\n## Constraints and Risks\n- **Namespace isolation**: All resources must be created in `cron-7ee9`; other namespaces must remain untouched.\n- **No overlapping runs**: `concurrencyPolicy: Forbid` guarantees a new schedule is skipped while a previous run is active.\n- **History limits**: Must not exceed 2 successful and 1 failed Job; the manifest enforces this.\n- **Minimal impact**: The CronJob only runs a short `busybox` command, so it won\u2019t consume significant resources or affect cluster stability.\n- **Idempotency**: Re\u2011applying the manifest is safe; it will update the CronJob without deleting existing successful/failed Jobs.",
+ "tokens_in": 3769,
+ "tokens_out": 1125,
+ "latency_s": 11.761000229045749
+}

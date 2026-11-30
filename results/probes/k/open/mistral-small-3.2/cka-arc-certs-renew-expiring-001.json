@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-certs-renew-expiring-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23661,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that the API server's serving certificate (`apiserver.crt`) and the API server's client certificate for the kubelet (`apiserver-kubelet-client.crt`) are expiring in 9 days. The task requires renewing these certificates using `kubeadm` while ensuring the API server is running and ready after the renewal.\n\n## Plan\n1. **Renew the certificates**:\n   - Use `kubeadm certs renew` to renew the `apiserver` and `apiserver-kubelet-client` certificates.\n   - The command will be: `sudo kubeadm certs renew apiserver apiserver-kubelet-client`.\n\n2. **Restart the API server**:\n   - Restart the API server to ensure it picks up the new certificates.\n   - The command will be: `sudo systemctl restart kubelet`.\n\n## Verification\n1. **Check certificate expiration**:\n   - Run `sudo kubeadm certs check-expiration` to verify that the renewed certificates have new expiration dates.\n   - Expected output should show the new expiration dates for `apiserver` and `apiserver-kubelet-client`.\n\n2. **Check API server status**:\n   - Run `kubectl get pods -n kube-system` to ensure the `kube-apiserver-cp-1` pod is running and ready.\n   - Expected output should show the `kube-apiserver-cp-1` pod in the `Running` state with `1/1` ready.\n\n3. **Check API server readiness**:\n   - Run `kubectl get events -n kube-system --sort-by=.lastTimestamp | tail -n 20` to check for any recent events related to the API server.\n   - Expected output should not show any errors related to the API server's readiness probe.\n\n## Constraints and risks\n- **Constraints**:\n  - The certificates must be renewed using `kubeadm` and the existing CA.\n  - The API server's manifest and CAs must remain unchanged.\n  - The running API server must present the renewed serving certificate, and the API must be ready afterwards.\n  - The API server's names, the CA, and the node's `admin.conf` must keep working.\n\n- **Risks**:\n  - Restarting the API server may cause a brief downtime, which could affect the availability of the Kubernetes API.\n  - If the renewal process fails, the API server may not start correctly, leading to cluster unavailability.\n  - Ensure that the `kubeadm` commands are run correctly to avoid any misconfiguration.",
+ "tokens_in": 9461,
+ "tokens_out": 549,
+ "latency_s": 25.407924393191934
+}

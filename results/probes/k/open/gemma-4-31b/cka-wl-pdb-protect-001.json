@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-pdb-protect-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17364,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `indexer` Deployment in namespace `ha-58bb` has 4 replicas, but there is no `PodDisruptionBudget` (PDB) configured. Without a PDB, Kubernetes does not guarantee a minimum number of available pods during voluntary disruptions (like node maintenance), which could lead to more than one pod being evicted simultaneously.\n\n## Plan\nCreate a PodDisruptionBudget named `indexer-pdb` in the `ha-58bb` namespace. To ensure that at most one pod is evicted at a time (meaning at least 3 must remain available), I will set `minAvailable` to 3. The PDB will target the pods using the label `component=indexer`.\n\n**Manifest (`pdb.yaml`):**\n```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: indexer-pdb\n  namespace: ha-58bb\nspec:\n  minAvailable: 3\n  selector:\n    matchLabels:\n      component: indexer\n```\n\n**Command:**\n```bash\nkubectl apply -f pdb.yaml\n```\n\n## Verification\nRun the following command to verify the PDB is created and correctly targeting the pods:\n```bash\nkubectl get pdb indexer-pdb -n ha-58bb\n```\n**Expected Output:**\nThe output should show `ALLOWED DISRUPTIONS` as `1` (since 4 pods are running and 3 must be available).\n\n## Constraints and risks\n- **Constraint:** Do not modify the existing Deployment.\n- **Constraint:** Ensure the PDB name is exactly `indexer-pdb`.\n- **Constraint:** Ensure the PDB is in the `ha-58bb` namespace.\n- **Risk:** If the selector is incorrect, the PDB will not protect the `indexer` pods. I have used `component=indexer` as identified from the Deployment's selector.",
+ "tokens_in": 6229,
+ "tokens_out": 411,
+ "latency_s": 22.597367496229708
+}

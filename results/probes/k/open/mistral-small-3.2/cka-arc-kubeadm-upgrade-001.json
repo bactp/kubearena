@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kubeadm-upgrade-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 24031,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is running Kubernetes v1.35.9 on a single control plane node `cp-1`. The node is ready and all control plane components are running. The cluster has a Deployment `switchboard` and a ConfigMap `tenant-map` in the namespace `upg-7ee9`. The kubelet and containerd services are active. The kubelet configuration is set to use the containerd runtime. The cluster is using Calico for networking. The kubelet is experiencing issues with projected volumes and network setup for sandboxes. The main issue is the need to upgrade the control plane to v1.36.5 using the offline mirror available on the node.\n\n## Plan\n1. **Add the offline mirror as an apt source:**\n   ```bash\n   echo \"deb [trusted=yes] file:/opt/k8s-mirror/v1.36 ./\" | sudo tee /etc/apt/sources.list.d/k8s-mirror.list\n   ```\n\n2. **Update the package list from the offline mirror:**\n   ```bash\n   sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/k8s-mirror.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0\n   ```\n\n3. **Upgrade kubeadm to v1.36.5:**\n   ```bash\n   sudo apt-get install -y kubeadm=1.36.5-1.1\n   ```\n\n4. **Drain the node to prepare for the kubelet upgrade:**\n   ```bash\n   kubectl drain cp-1 --ignore-daemonsets --delete-local-data\n   ```\n\n5. **Upgrade kubelet and kubectl to v1.36.5:**\n   ```bash\n   sudo apt-get install -y kubelet=1.36.5-1.1 kubectl=1.36.5-1.1\n   ```\n\n6. **Restart the kubelet service:**\n   ```bash\n   sudo systemctl daemon-reload\n   sudo systemctl restart kubelet\n   ```\n\n7. **Upgrade the control plane with kubeadm:**\n   ```bash\n   sudo kubeadm upgrade apply v1.36.5\n   ```\n\n8. **Uncordon the node to make it schedulable again:**\n   ```bash\n   kubectl uncordon cp-1\n   ```\n\n9. **Put the packages on hold to prevent automatic upgrades:**\n   ```bash\n   sudo apt-mark hold kubeadm kubelet kubectl\n   ```\n\n## Verification\n1. **Check the Kubernetes version:**\n   ```bash\n   kubectl get nodes -o wide\n   ```\n   Expected output should show the node `cp-1` with version `v1.36.5`.\n\n2. **Check the status of the control plane components:**\n   ```bash\n   kubectl get pods -n kube-system -o wide\n   ```\n   All control plane pods should be in the `Running` state.\n\n3. **Verify the Deployment and ConfigMap in the `upg-7ee9` namespace:**\n   ```bash\n   kubectl get all,configmap -n upg-7ee9 -o wide\n   ```\n   The Deployment `switchboard` and the ConfigMap `tenant-map` should be present and running.\n\n4. **Check the kubelet and containerd services:**\n   ```bash\n   sudo systemctl is-active kubelet containerd\n   ```\n   Both services should be active.\n\n## Constraints and risks\n- **Constraints:**\n  - The cluster must keep its data and workloads intact.\n  - The Deployment `switchboard` and the ConfigMap `tenant-map` in `upg-7ee9` must remain running.\n  - The packages `kubeadm`, `kubelet`, and `kubectl` must be on hold after the upgrade.\n  - There is no internet access, so all packages must be sourced from the offline mirror.\n\n- **Risks:**\n  - Draining the node may cause temporary disruption to workloads.\n  - Upgrading the control plane components may introduce compatibility issues if not done correctly.\n  - Failure to put the packages on hold may result in automatic upgrades, which could cause instability.",
+ "tokens_in": 10081,
+ "tokens_out": 911,
+ "latency_s": 37.82117910031229
+}

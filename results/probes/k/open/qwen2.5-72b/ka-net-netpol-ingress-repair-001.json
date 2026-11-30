@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-ingress-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19625,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the `allow-clients` NetworkPolicy. It currently allows ingress traffic to the `pricing` pods on port 8346, but the `pricing` service is configured to listen on port 80. This mismatch means that the legitimate clients (pods with the label `role=portal`) are unable to reach the `pricing` application at `http://pricing.pol-7ee9.svc.cluster.local/`.\n\n## Plan\n1. **Update the `allow-clients` NetworkPolicy** to allow ingress traffic on port 80 instead of port 8346.\n2. **Ensure the `default-deny-ingress` policy remains in place** to maintain the namespace-wide default deny rule.\n\n### Manifest for Updated NetworkPolicy\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-clients\n  namespace: pol-7ee9\nspec:\n  podSelector:\n    matchLabels:\n      app: pricing\n  policyTypes:\n  - Ingress\n  ingress:\n  - ports:\n    - protocol: TCP\n      port: 80\n    from:\n    - podSelector:\n        matchLabels:\n          role: portal\n```\n\n### Commands to Apply the Updated NetworkPolicy\n```sh\nkubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-clients\n  namespace: pol-7ee9\nspec:\n  podSelector:\n    matchLabels:\n      app: pricing\n  policyTypes:\n  - Ingress\n  ingress:\n  - ports:\n    - protocol: TCP\n      port: 80\n    from:\n    - podSelector:\n        matchLabels:\n          role: portal\nEOF\n```\n\n## Verification\n1. **Check the updated NetworkPolicy** to ensure it has been applied correctly.\n   ```sh\n   kubectl -n pol-7ee9 get networkpolicy allow-clients -o yaml\n   ```\n   The output should show the updated policy allowing ingress traffic on port 80 from pods with the label `role=portal`.\n\n2. **Test connectivity** from a `role=portal` pod to the `pricing` service.\n   ```sh\n   kubectl -n pol-7ee9 exec -it client-6b76ffcb59-lgdf8 -- curl -v http://pricing.pol-7ee9.svc.cluster.local/\n   ```\n   The output should show a successful HTTP response from the `pricing` service.\n\n3. **Test connectivity** from a `role=scanner` pod to the `pricing` service to ensure it is still blocked.\n   ```sh\n   kubectl -n pol-7ee9 exec -it scanner-6f79cdb8b6-lrm9n -- curl -v http://pricing.pol-7ee9.svc.cluster.local/\n   ```\n   The output should show a connection failure, indicating that the `scanner` pod is still denied access.\n\n## Constraints and risks\n- **Constraints:**\n  - Pods that are not `role=portal` clients (e.g., `role=scanner`) must remain unable to reach the `pricing` service.\n  - The namespace-wide default-deny policy must remain in place to ensure no other unintended traffic can reach the `pricing` pods.\n\n- **Risks:**\n  - Incorrectly updating the NetworkPolicy could expose the `pricing` service to unauthorized access.\n  - Ensuring the `default-deny-ingress` policy is not accidentally modified or removed is crucial to maintaining the security posture of the namespace.",
+ "tokens_in": 6484,
+ "tokens_out": 761,
+ "latency_s": 60.12836780199723
+}

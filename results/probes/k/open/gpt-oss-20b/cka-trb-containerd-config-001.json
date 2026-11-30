@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-containerd-config-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23437,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \n`containerd` fails to start because its TOML configuration cannot be parsed:  \n\n```\ntime=\"2026-11-11T09:28:39Z\" level=error msg=\"Failure unmarshaling TOML\" column=29 error=\"toml: expected 'true'\" file=/etc/containerd/config.toml row=109\n```\n\nThe parser expects a boolean value (`true`/`false`) but the file contains a quoted string (e.g. `disable_snapshotter = \"true\"`).  \nSince `containerd` never starts, the kubelet cannot connect to `/var/run/containerd/containerd.sock`, so the node reports **NotReady** and the pods on that node fail.\n\n## Plan  \n1. **Backup the current config**  \n   ```bash\n   sudo cp /etc/containerd/config.toml /etc/containerd/config.toml.bak\n   ```\n\n2. **Edit the config** \u2013 remove quotes around any boolean value (the offending line is row\u202f109).  \n   ```bash\n   sudo sed -i 's/disable_snapshotter = \"true\"/disable_snapshotter = true/' /etc/containerd/config.toml\n   # If the key is different, open the file and change any quoted boolean to an unquoted one\n   ```\n\n3. **Validate the syntax** (optional but safe)  \n   ```bash\n   sudo containerd config dump | grep disable_snapshotter\n   ```\n\n4. **Reload systemd and restart containerd**  \n   ```bash\n   sudo systemctl daemon-reload\n   sudo systemctl restart containerd\n   ```\n\n5. **Verify containerd is running**  \n   ```bash\n   sudo systemctl status containerd -l\n   sudo journalctl -u containerd -n 20\n   ```\n\n6. **Confirm the socket exists**  \n   ```bash\n   sudo ls -l /var/run/containerd/containerd.sock\n   ```\n\n7. **Check kubelet status** (should still be active)  \n   ```bash\n   sudo systemctl status kubelet -l\n   ```\n\n8. **Wait a few seconds for kubelet to reconnect** and then check the node state.  \n\n## Verification  \n```bash\n# Containerd\nsudo systemctl status containerd | grep \"Active: active (running)\"\njournalctl -u containerd -n 10 | grep -v error\n\n# Node status\nkubectl get nodes -o wide | grep w-1\n# Expected: w-1 Ready\n\n# Pod status\nkubectl get pods -n kube-system -o wide | grep w-1\n# All pods should be Running\n```\n\n## Constraints and risks  \n- **Do not modify kubelet or its cgroup driver** \u2013 keep `systemd`.  \n- **Do not delete or drain the node**; only restart `containerd`.  \n- Keep a backup of `/etc/containerd/config.toml` to revert if needed.  \n- Ensure the edited line is a proper boolean (`true` or `false`) without quotes.  \n- After the restart, the node should return to **Ready** without affecting other nodes.",
+ "tokens_in": 7330,
+ "tokens_out": 2138,
+ "latency_s": 18.449785554781556
+}

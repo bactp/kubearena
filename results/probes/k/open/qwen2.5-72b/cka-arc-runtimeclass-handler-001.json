@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-runtimeclass-handler-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20434,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the fact that the `planner` Deployment is using the `sandboxed-rt` RuntimeClass, which specifies the `runsc` handler. However, the cluster's node (`cp-1`) does not have the `runsc` runtime configured. This is evident from the events indicating that the pods are failing to start due to the absence of the `runsc` runtime.\n\n## Plan\nTo resolve this issue, we need to change the `runtimeClassName` in the `planner` Deployment to a RuntimeClass that the cluster's nodes can actually run. The available RuntimeClasses are `hardened-rt` (handler: `kata-qemu`), `sandboxed-rt` (handler: `runsc`), and `standard-rt` (handler: `runc`). Since `runsc` is not configured, we will use `standard-rt` as it is the most commonly supported runtime.\n\n### Steps\n1. Patch the `planner` Deployment to change the `runtimeClassName` to `standard-rt`.\n2. Verify that the pods are now starting and running.\n\n### Commands\n```yaml\n# Patch the Deployment to change the runtimeClassName\nkubectl -n rt-58bb patch deployment planner --patch '{\"spec\": {\"template\": {\"spec\": {\"runtimeClassName\": \"standard-rt\"}}}}'\n```\n\n## Verification\nAfter applying the patch, we will verify that the pods are running and the Deployment is healthy.\n\n### Commands\n```sh\n# Check the status of the pods\nkubectl -n rt-58bb get pods\n\n# Describe the pods to ensure they are running without issues\nkubectl -n rt-58bb describe pods -l app=planner\n\n# Check the status of the Deployment\nkubectl -n rt-58bb get deployment planner\n```\n\n### Expected Results\n- The `kubectl -n rt-58bb get pods` command should show both pods in the `Running` state.\n- The `kubectl -n rt-58bb describe pods -l app=planner` command should not show any `FailedCreatePodSandBox` events, and the `State` of the containers should be `Running`.\n- The `kubectl -n rt-58bb get deployment planner` command should show that the Deployment has 2 available replicas.\n\n## Constraints and risks\n- **Keep a `runtimeClassName` on the pods**: The solution involves changing the `runtimeClassName` to a different value, but it ensures that the `runtimeClassName` is still present.\n- **Do not delete or edit the RuntimeClass objects**: The solution only changes the `runtimeClassName` in the Deployment, not the RuntimeClass objects themselves.\n- **Ensure the chosen RuntimeClass is supported by the cluster's nodes**: The `standard-rt` RuntimeClass uses the `runc` handler, which is supported by the cluster's nodes as indicated by the `containerd://2.2.1` runtime.\n- **Minimize downtime**: The patch operation will trigger a rolling update, ensuring that the pods are updated one at a time, minimizing downtime for the application.",
+ "tokens_in": 6868,
+ "tokens_out": 650,
+ "latency_s": 47.499212859002
+}

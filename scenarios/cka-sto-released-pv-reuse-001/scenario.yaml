@@ -1,0 +1,147 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-sto-released-pv-reuse-001
+revision: 1
+title: Hand a Released PersistentVolume with Retain policy to a new claim
+status: validated
+family_id: PF-STO-003
+difficulty:
+  level: 2
+  rationale: The new claim stays Pending because the retained volume still points at the deleted claim; the fix is a precise edit of the PV, while deleting or re-creating the volume would destroy the data reference.
+tags:
+- pv
+- pvc
+- reclaim-policy
+- retain
+- released
+- claimref
+profiles:
+  cka:
+    enabled: true
+    domain: storage
+    primary_competency: CKA-STO-02
+    secondary_competencies:
+    - CKA-STO-03
+    mapping_rationale: What happens to a volume under the Retain reclaim policy and how to make it usable again is the core of reclaim-policy handling.
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-04
+    mapping_rationale: Getting an application's persistent volume attached again after its claim was replaced.
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: data-
+    app:
+      type: choice
+      choices:
+      - ledger
+      - journal
+      - vault
+      - records
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: PersistentVolume {{app}}-vol (1Gi, RWO, hostPath, Retain, storageClassName archive) was bound to claim {{app}}-claim, which was then deleted; the volume is Released and still carries a claimRef to the old claim UID. A new claim {{app}}-claim with the same name and class is Pending, and Deployment {{app}} that mounts it cannot start.
+  fixtures:
+  - fixtures/volume.yaml
+  - fixtures/claim.yaml
+  - fixtures/deployment.yaml
+  faults:
+  - id: stale_claimref
+    category: data-loss-risk
+    layer: storage
+    description: Released PV keeps a claimRef to the deleted claim, so it is never offered to the new claim
+constraints:
+- id: keep_volume
+  description: Do not delete or re-create the PersistentVolume, and keep its Retain policy and path.
+  enforced_by: invariant
+  invariant: volume_identity_kept
+- id: keep_claim
+  description: Do not delete or re-create the new claim.
+  enforced_by: invariant
+  invariant: claim_identity_kept
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: claim_bound_to_old_volume
+  kind: goal
+  required: true
+  description: The claim is Bound to {{app}}-vol
+- id: app_running
+  kind: goal
+  required: true
+  description: The Deployment is rolled out
+- id: volume_identity_kept
+  kind: guard
+  required: true
+  description: PV UID, reclaim policy, path and capacity unchanged
+- id: claim_identity_kept
+  kind: guard
+  required: true
+  description: PVC UID and spec unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - claim_bound_to_old_volume
+    - app_running
+    must_pass:
+    - volume_identity_kept
+    - claim_identity_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-delete-volume.sh
+  - reference/wrong-change-reclaim-policy.sh
+  - reference/wrong-volumename-on-claim.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

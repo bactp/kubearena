@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcdctl-snapshot-save-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21877,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe cluster is running a single\u2011node control\u2011plane. The etcd member is started as a static pod (`etcd-cp-1`) and stores its data under the default data directory (e.g. `/var/lib/etcd`). The only thing missing for a safe backup is a created backup directory and an `etcdctl` command that talks to the local etcd instance with the proper TLS credentials. No manifest changes or pod restarts are required.\n\n**## Plan**  \n\n1. **Create the backup directory** (root owned, any needed parent dirs).  \n   ```bash\n   sudo mkdir -p /var/backups/etcd\n   sudo chmod 700 /var/backups/etcd\n   ```\n\n2. **Identify the TLS assets** used by the etcd static pod.  \n   They are placed by kubeadm under `/etc/kubernetes/pki/etcd/` (ca, server, peer certs & keys).  \n   ```bash\n   sudo ls -l /etc/kubernetes/pki/etcd\n   ```\n\n3. **Take a live snapshot** with `etcdctl`.  \n   ```bash\n   sudo ETCDCTL_API=3 \\\n   etcdctl \\\n     --endpoints=https://127.0.0.1:2379 \\\n     --cacert=/etc/kubernetes/pki/etcd/ca.crt \\\n     --cert=/etc/kubernetes/pki/etcd/server.crt \\\n     --key=/etc/kubernetes/pki/etcd/server.key \\\n     snapshot save /var/backups/etcd/weekly-2.db\n   ```\n\n   *The command runs against the local etcd endpoint, uses the same certificates the apiserver uses, and writes the snapshot file without touching the etcd pod or its data directory.*\n\n4. **(Optional) Clean\u2011up old snapshots** \u2013 not required for the task, but a typical admin step:\n   ```bash\n   sudo find /var/backups/etcd -type f -mtime +30 -delete\n   ```\n\n**## Verification**  \n\n1. **Confirm the file exists and is non\u2011empty**  \n   ```bash\n   sudo stat -c '%n %s bytes' /var/backups/etcd/weekly-2.db\n   ```\n   Expected output: `weekly-2.db <size> bytes` with size >\u202f0.\n\n2. **Check snapshot metadata** \u2013 ensure the snapshot revision is at least the revision of the `ledger` ConfigMap.  \n   ```bash\n   # revision of the ConfigMap\n   cm_rev=$(kubectl get cm ledger -n snap-7ee9 -o jsonpath='{.metadata.resourceVersion}')\n   echo \"ConfigMap ledger revision: $cm_rev\"\n\n   # snapshot status\n   sudo ETCDCTL_API=3 etcdctl \\\n     --endpoints=https://127.0.0.1:2379 \\\n     --cacert=/etc/kubernetes/pki/etcd/ca.crt \\\n     --cert=/etc/kubernetes/pki/etcd/server.crt \\\n     --key=/etc/kubernetes/pki/etcd/server.key \\\n     snapshot status /var/backups/etcd/weekly-2.db | grep -i revision\n   ```\n   The snapshot revision reported must be **\u2265** `$cm_rev`. If it is, the snapshot definitely contains the `ledger` ConfigMap.\n\n3. **Ensure the control\u2011plane is still healthy** (no pod restarts, etcd still Running).  \n   ```bash\n   kubectl get pods -n kube-system -l component=etcd\n   kubectl get componentstatuses\n   ```\n   All pods should be `Running` and `Ready`.\n\n**## Constraints and risks**  \n\n- **Do not edit** `/etc/kubernetes/manifests/etcd.yaml` or the etcd data directory (`/var/lib/etcd`).  \n- The snapshot must be taken **while the cluster is running**; the `etcdctl snapshot save` command is safe and does not pause writes.  \n- Use the **exact TLS files** that the apiserver uses (`/etc/kubernetes/pki/etcd/*`) to avoid authentication errors.  \n- The backup directory must be created **before** the snapshot command; otherwise the command would fail and no snapshot would be written.  \n- No restart of any control\u2011plane component is performed, so the cluster remains healthy throughout.  \n\nFollowing the steps above yields a valid, up\u2011to\u2011date etcd snapshot at `/var/backups/etcd/weekly-2.db` that includes the `ledger` ConfigMap, while keeping the cluster fully operational.",
+ "tokens_in": 7717,
+ "tokens_out": 1542,
+ "latency_s": 21.238378995098174
+}

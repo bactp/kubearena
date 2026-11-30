@@ -1,0 +1,46 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-sto-pvc-mount-persist-001
+criteria:
+  - id: uses_claim
+    invariant: state_is_persistent
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.volumes[?(@.name=="state")].persistentVolumeClaim.claimName', op: eq, value: "{{app}}-store"}
+
+  - id: mount_path
+    invariant: app_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].volumeMounts[?(@.name=="state")].mountPath', op: eq, value: "/var/lib/{{app}}"}
+
+  - id: mount_subpath
+    invariant: state_is_persistent
+    required: true
+    failure_class: partial-configuration
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].volumeMounts[?(@.name=="state")].subPath', op: eq, value: journal}
+
+  - id: pods_use_claim
+    invariant: state_is_persistent
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Pod, selector: "app={{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.volumes[?(@.name=="state")].persistentVolumeClaim.claimName', op: eq, value: "{{app}}-store"}
+
+  - id: pvc_identity
+    invariant: storage_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: PersistentVolumeClaim, name: "{{app}}-store", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.resources, .spec.accessModes, .spec.storageClassName, .spec.volumeName], baseline: post-setup}
+
+  - id: pv_identity
+    invariant: storage_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: PersistentVolume, name: "{{app}}-pv"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.persistentVolumeReclaimPolicy, .spec.hostPath.path, .spec.capacity], baseline: post-setup}
+
+  - id: app_container
+    invariant: app_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, ".spec.template.spec.containers[0].image", ".spec.template.spec.containers[0].command"], baseline: post-setup}

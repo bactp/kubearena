@@ -1,0 +1,165 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ckad-adb-image-modify-save-001
+revision: 1
+title: Derive a non-root image variant under a new tag, keep the old tag intact, export it with podman save and roll it out
+status: validated
+family_id: PF-IMG-001
+difficulty:
+  level: 2
+  rationale: 'There is no source for the image: the candidate pulls it from the registry and derives a new image from it (a FROM on the old tag, buildah config or podman commit), pushes it under a new tag without overwriting the old one, exports it to a docker-archive and rolls the Deployment over to it; changing the Deployment instead of the image is caught in the registry.'
+tags:
+- podman
+- buildah
+- image-modify
+- podman-save
+- registry
+profiles:
+  cka:
+    enabled: false
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-01
+    mapping_rationale: 'Modifying an existing container image (user and environment), re-tagging, pushing and exporting it to an archive, then running it.'
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: imgmod-
+    app:
+      type: choice
+      choices:
+      - tickets
+      - parcel
+      - meter
+      - orbit
+    oldtag:
+      type: choice
+      choices:
+      - 3.2.0
+      - 1.8.4
+      - 5.0.2
+    newtag:
+      type: choice
+      choices:
+      - nonroot-1
+      - hardened-1
+      - secure-r2
+    mode:
+      type: choice
+      choices:
+      - readonly
+      - batch
+      - audit
+    uid:
+      type: choice
+      choices:
+      - 1500
+      - 2600
+      - 5005
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - podman
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - curl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: 'The registry on base:5000 holds base:5000/{{app}}:{{oldtag}} (busybox, runs as root, ENV MODE=standard, CMD /app/run.sh); no copy is in local podman storage and no build source exists. Deployment {{app}} (2 replicas, container web) in {{ns}} runs it behind Service {{app}}, which answers "{{app}} mode=standard uid=0". ~/export on base is empty.'
+  faults:
+  - id: image_runs_as_root
+    category: misconfiguration
+    layer: node
+    description: the only image of the app runs as root in the default mode
+constraints:
+- id: old_tag_kept
+  description: The tag {{oldtag}} in the registry keeps pointing to the same manifest.
+  enforced_by: invariant
+  invariant: old_tag_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 180
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: new_image_published
+  kind: goal
+  required: true
+  description: base:5000/{{app}}:{{newtag}} exists in the registry with user {{uid}} and MODE={{mode}} in its configuration
+- id: image_exported
+  kind: goal
+  required: true
+  description: ~/export/{{app}}-{{newtag}}.tar on base is a docker-archive of base:5000/{{app}}:{{newtag}} with user {{uid}}
+- id: workload_on_new_image
+  kind: goal
+  required: true
+  description: Deployment {{app}} runs base:5000/{{app}}:{{newtag}} and the Service answers "{{app}} mode={{mode}} uid={{uid}}"
+- id: workload_available
+  kind: guard
+  required: true
+  description: the rollout of Deployment {{app}} is complete (all replicas updated and ready)
+- id: old_tag_intact
+  kind: guard
+  required: true
+  description: the tag {{oldtag}} still exists and points to the same manifest as at the start
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - new_image_published
+    - image_exported
+    - workload_on_new_image
+    must_pass:
+    - old_tag_intact
+    - workload_available
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-overwrite-old-tag.sh
+  - reference/wrong-no-export.sh
+  - reference/wrong-deployment-overrides.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-netpol-egress-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16617,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `client-egress` NetworkPolicy restricts egress traffic from `app=client` pods to port `8346/TCP` targeting pods with `app=recipes`. However, the `recipes` Service exposes port `80/TCP`, and the `recipes` Deployment runs a container listening on port `8346`. The client attempts to connect to `http://recipes/` (port 80), but the NetworkPolicy only allows traffic to port 8346. Consequently, the connection is dropped by the policy before reaching the service.\n\n## Plan\nUpdate the `client-egress` NetworkPolicy to allow egress on port `80` instead of `8346`. The target pod selector (`app=recipes`) remains correct.\n\nCommand:\n```bash\nkubectl patch networkpolicy client-egress -n egr-58bb --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/egress/0/ports/0/port\", \"value\": 80}]'\n```\n\n## Verification\n1. Verify the policy update:\n   ```bash\n   kubectl -n egr-58bb get networkpolicy client-egress -o yaml\n   ```\n   *Expected:* `ports: - port: 80` under `spec.egress`.\n\n2. Test connectivity from the client pod to the recipes service:\n   ```bash\n   kubectl -n egr-58bb exec -it deploy/client -- wget -qO- http://recipes/\n   ```\n   *Expected:* Output `egress-ok`.\n\n3. Verify the client cannot reach the metrics service (should fail):\n   ```bash\n   kubectl -n egr-58bb exec -it deploy/client -- wget -qO- http://metrics/\n   ```\n   *Expected:* Connection timeout or refused (since `metrics` is not in the allowed `to` list).\n\n## Constraints and risks\n- **Constraint:** The client must remain unable to reach `metrics`. The fix only changes the port for the existing `app=recipes` rule; it does not add `metrics` to the allowed list, so this constraint is preserved.\n- **Constraint:** Do not replace the policy with an allow-all rule. The fix modifies the existing specific rule, maintaining the restrictive nature of the policy.\n- **Risk:** If the `recipes` container were actually listening on 80, changing the policy to 80 would work. However, the deployment shows it listens on 8346. The task states the client calls `http://recipes/` (port 80). The Service `recipes` maps port 80 to the container port. The Service definition in the captured state shows `PORT(S) 80/TCP`. The Deployment shows the container listens on 8346. The Service likely maps `port: 80` to `targetPort: 8346`. The NetworkPolicy must match the Service port (80) that the client uses, not the container port. The current policy blocks port 80. Changing it to 80 allows the traffic to the Service IP, which then forwards to the pod on 8346.",
+ "tokens_in": 5915,
+ "tokens_out": 698,
+ "latency_s": 21.668516975827515
+}

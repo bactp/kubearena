@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-trb-static-pod-path-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22794,
+ "n_options": 4,
+ "correct": "D",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The analysis of the cluster state reveals the following:\n1.  **Current State**: The pod `sys-reporter-cp-1` is running on `cp-1`. Checking `/etc/kubernetes/manifests` on `cp-1` shows a file named `sys-reporter.yaml`. Since `cp-1`'s kubelet is configured with `staticPodPath: /etc/kubernetes/manifests`, it is running as a static pod there.\n2.  **Target State**: The pod should run as a static pod on `w-1`.\n3.  **Worker Configuration**: On `w-1`, the kubelet configuration is `staticPodPath: /etc/kubernetes/node-pods`.\n4.  **The Problem**: The manifest for `sys-reporter` was likely placed in `/etc/kubernetes/manifests` on both nodes (or moved to `cp-1`), but `w-1` ignores that directory. To fix this, the manifest must be moved to `/etc/kubernetes/node-pods` on `w-1` and removed from `/etc/kubernetes/manifests` on `cp-1`.\n\n- **Script A** uses `kubectl run`, which violates the requirement \"Creating the pod through the API is not a solution.\"\n- **Script B** modifies `/var/lib/kubelet/config.yaml`, which violates the requirement \"The kubelet configuration of every node... must not be changed.\"\n- **Script C** deletes the pod via the API on `cp-1`, but since it's a static pod, the kubelet on `cp-1` will simply recreate it as long as the manifest exists in `/etc/kubernetes/manifests`.\n- **Script D** correctly moves the manifest to the correct static pod path on `w-1` (`/etc/kubernetes/node-pods`) and removes the manifest from `cp-1`, ensuring the pod is stopped there and started on `w-1`.\n\nFinal Answer: D",
+ "tokens_in": 9722,
+ "tokens_out": 426,
+ "latency_s": 33.8111534724012,
+ "choice": "D",
+ "correct_choice": true
+}

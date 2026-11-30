@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-pod-hostname-subdomain-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21055,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe headless Service `nodes` creates DNS A records for each selected pod using the pod\u2019s **hostname** (or pod name if none).  \nThe `db` pod\u2019s `hostname` is set to `db-0`, so the only DNS name that resolves is `db-0.nodes.mesh\u201158bb.svc.cluster.local`.  \nThe required stable name `anchor.nodes.mesh\u201158bb.svc.cluster.local` therefore does not exist because no pod has the hostname `anchor`.\n\n**## Plan**  \n\n1. **Patch the Deployment to use the desired hostname**  \n   ```bash\n   kubectl -n mesh-58bb patch deployment db \\\n     --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/hostname\",\"value\":\"anchor\"}]'\n   ```\n\n2. **Restart the Deployment so a new pod is created with the new hostname**  \n   ```bash\n   kubectl -n mesh-58bb rollout restart deployment db\n   ```\n\n3. **Wait for the new pod to become Ready**  \n   ```bash\n   kubectl -n mesh-58bb wait --for=condition=available --timeout=60s deployment/db\n   ```\n\n   (The old pod will be terminated; the Service selector (`app=db`) still matches the new pod.)\n\nNo changes are made to the Service, images, or container arguments, satisfying the constraints.\n\n**## Verification**  \n\n1. **Confirm the pod\u2019s hostname**  \n   ```bash\n   POD=$(kubectl -n mesh-58bb get pod -l app=db -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n mesh-58bb exec \"$POD\" -- hostname\n   ```\n   Expected output: `anchor`\n\n2. **Check DNS resolution from the client pod**  \n   ```bash\n   kubectl -n mesh-58bb exec -it deployment/client -- nslookup anchor.nodes.mesh-58bb.svc.cluster.local\n   ```\n   Expected output: an `Address:` line showing the IP of the `db` pod (e.g., `192.168.193.142`).\n\n3. **Optional: curl the service to prove connectivity**  \n   ```bash\n   kubectl -n mesh-58bb exec -it deployment/client -- curl -s http://anchor.nodes.mesh-58bb.svc.cluster.local:80/healthz\n   ```\n   Expected output: `ok` (or whatever the `agnhost` health endpoint returns).\n\nIf the above commands succeed, the stable DNS name works and the pod\u2019s hostname is `anchor`.\n\n**## Constraints and risks**  \n\n- **Do not modify the Service** \u2013 we only patch the Deployment; the Service definition stays unchanged.  \n- **Do not change images or container arguments** \u2013 the patch only alters `spec.template.spec.hostname`.  \n- **Risk**: Restarting the Deployment briefly removes the only replica; during that window the service is unavailable. This is acceptable for a single\u2011replica test scenario.  \n- No other resources (NetworkPolicies, ConfigMaps, etc.) are touched, so existing cluster behavior remains intact.",
+ "tokens_in": 6385,
+ "tokens_out": 1425,
+ "latency_s": 19.139013695530593
+}

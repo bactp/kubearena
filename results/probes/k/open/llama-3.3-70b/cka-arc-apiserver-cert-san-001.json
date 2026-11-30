@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-apiserver-cert-san-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19364,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster's API server is not accessible from outside due to the serving certificate not listing the new DNS name `control.lab.example` and IP address `192.0.2.77`. The current certificate only includes the names `cp-1`, `kubernetes`, `kubernetes.default`, `kubernetes.default.svc`, `kubernetes.default.svc.cluster.local`, and IP addresses `10.96.0.1` and `10.244.1.160`.\n\n## Plan\n1. Create a new certificate signing request (CSR) for the API server that includes the new DNS name and IP address.\n2. Sign the CSR with the existing cluster CA.\n3. Update the API server's configuration to use the new certificate.\n4. Restart the API server to apply the changes.\n\nThe exact commands are:\n```bash\n# Create a new CSR\nsudo openssl req -new -newkey rsa:2048 -nodes -keyout /etc/kubernetes/pki/apiserver.key -out /etc/kubernetes/pki/apiserver.csr -subj \"/CN=kubernetes\" -addext \"subjectAltName = DNS:cp-1, DNS:kubernetes, DNS:kubernetes.default, DNS:kubernetes.default.svc, DNS:kubernetes.default.svc.cluster.local, DNS:control.lab.example, IP:10.96.0.1, IP:10.244.1.160, IP:192.0.2.77\"\n\n# Sign the CSR with the existing cluster CA\nsudo openssl x509 -req -in /etc/kubernetes/pki/apiserver.csr -CA /etc/kubernetes/pki/ca.crt -CAkey /etc/kubernetes/pki/ca.key -CAcreateserial -out /etc/kubernetes/pki/apiserver.crt -days 365\n\n# Update the API server's configuration\nsudo sed -i 's/cert: \\/etc\\/kubernetes\\/pki\\/apiserver.crt/cert: \\/etc\\/kubernetes\\/pki\\/apiserver.crt\\n  - --tls-cert-file=/etc/kubernetes/pki/apiserver.crt/g' /etc/kubernetes/manifests/kube-apiserver.yaml\n\n# Restart the API server\nsudo systemctl daemon-reload\nsudo systemctl restart kubelet\n```\n\n## Verification\nTo verify that the task is complete, run the following command:\n```bash\nsudo openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -ext subjectAltName\n```\nThe output should include the new DNS name `control.lab.example` and IP address `192.0.2.77`.\n\n## Constraints and risks\nThe task requires updating the API server's configuration and certificate, which may cause temporary downtime. The existing cluster CA and other settings must remain unchanged. The new certificate must be valid for the new DNS name and IP address, in addition to the existing names. The API server's other settings and `/etc/kubernetes/admin.conf` must not be modified.",
+ "tokens_in": 6464,
+ "tokens_out": 599,
+ "latency_s": 44.00981146004051
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-sec-pss-restricted-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22079,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `ingest` Deployment in namespace `psa-58bb` fails to create pods because the namespace enforces the `restricted` Pod Security Admission (PSA) profile. The current pod template lacks the required `securityContext` settings. Specifically, the error messages indicate four violations:\n1. `allowPrivilegeEscalation` is not set to `false`.\n2. Capabilities are not dropped (must drop `[\"ALL\"]`).\n3. `runAsNonRoot` is not set to `true`.\n4. `seccompProfile` is not set to `RuntimeDefault` or `Localhost`.\n\nWithout these settings, the API server rejects pod creation.\n\n## Plan\nUpdate the `ingest` Deployment to include the necessary `securityContext` at both the pod and container levels. Since the `busybox` image runs as root by default, we must also specify a non-root user ID (e.g., `65534`) to satisfy `runAsNonRoot`.\n\nRun the following command to patch the deployment:\n\n```bash\nkubectl patch deployment ingest -n psa-58bb --type=merge -p '{\n  \"spec\": {\n    \"template\": {\n      \"spec\": {\n        \"securityContext\": {\n          \"runAsNonRoot\": true,\n          \"runAsUser\": 65534,\n          \"seccompProfile\": {\n            \"type\": \"RuntimeDefault\"\n          }\n        },\n        \"containers\": [\n          {\n            \"name\": \"web\",\n            \"securityContext\": {\n              \"allowPrivilegeEscalation\": false,\n              \"capabilities\": {\n                \"drop\": [\"ALL\"]\n              }\n            }\n          }\n        ]\n      }\n    }\n  }\n}'\n```\n\n## Verification\n1. Check that the Deployment has updated the ReplicaSet and pods are running:\n   ```bash\n   kubectl get pods -n psa-58bb -w\n   ```\n   *Expected:* Two pods transition to `Running` and `Ready`.\n\n2. Verify the Service is responding:\n   ```bash\n   kubectl run -n psa-58bb test --rm -it --image=busybox --restart=Never -- wget -qO- http://ingest:80/healthz\n   ```\n   *Expected:* Output `ok`.\n\n3. Confirm the Deployment status:\n   ```bash\n   kubectl get deployment ingest -n psa-58bb\n   ```\n   *Expected:* `2/2` Available.\n\n## Constraints and risks\n- **Constraint:** Do not change the namespace's Pod Security labels. The solution modifies the Deployment, not the Namespace.\n- **Risk:** The `busybox` image does not have a non-root user by default. Setting `runAsNonRoot: true` without `runAsUser` would cause the container to crash. Specifying `runAsUser: 65534` (nobody) mitigates this.\n- **Risk:** If the `httpd` command in the container requires root privileges to bind to port 8507 (unlikely for high ports, but possible if restricted), the container might fail. However, port 8507 is > 1024, so it should work for non-root users.",
+ "tokens_in": 6344,
+ "tokens_out": 725,
+ "latency_s": 21.732477960176766
+}

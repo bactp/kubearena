@@ -1,0 +1,21 @@
+# One shard of `kubearena selftest-vm`. Created by scripts/selftest-vm.sh (placeholders: __SHARD__, __NAME__, __IMAGE__, __WORKERS__).
+apiVersion: batch/v1
+kind: Job
+metadata: {name: __NAME__, namespace: kubearena, labels: {app: kubearena-selftest}}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 28800
+  template:
+    metadata: {labels: {app: kubearena-selftest}}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: kubearena-platform
+      containers:
+        - name: selftest
+          image: __IMAGE__
+          imagePullPolicy: IfNotPresent
+          args: ["kubearena", "selftest-vm", "--workers", "__WORKERS__", "--shard", "__SHARD__", "--out", "/tmp/out.json"]
+          envFrom: [{configMapRef: {name: kubearena-platform}}]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+          volumeMounts: [{name: work, mountPath: /var/run/kubearena}]
+      volumes: [{name: work, emptyDir: {}}]

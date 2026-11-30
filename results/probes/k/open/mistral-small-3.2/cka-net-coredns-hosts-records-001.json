@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-hosts-records-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16174,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current CoreDNS configuration does not include static entries for the specified hostnames (`historian.corp.lan` and `badge.corp.lan`). The Corefile only includes the default Kubernetes configuration and forwarding to the node's resolver. To make these hostnames resolvable within the cluster, static entries need to be added to the CoreDNS configuration.\n\n## Plan\n1. **Edit the CoreDNS ConfigMap**: Add a hosts block to the Corefile to include the static entries for the specified hostnames.\n2. **Apply the updated ConfigMap**: Update the CoreDNS ConfigMap in the kube-system namespace.\n\nThe exact commands or manifests to carry out the plan:\n\n```yaml\nkubectl -n kube-system edit configmap coredns\n```\n\nAdd the following block to the Corefile:\n\n```plaintext\nhistorian.corp.lan:53 {\n    file /etc/coredns/historian.corp.lan.db historian.corp.lan\n    log\n}\nbadge.corp.lan:53 {\n    file /etc/coredns/badge.corp.lan.db badge.corp.lan\n    log\n}\n```\n\nCreate the host files:\n\n```plaintext\n10.106.7.10 historian.corp.lan\n10.106.7.20 badge.corp.lan\n```\n\n## Verification\n1. **Check CoreDNS Pods**: Ensure that the CoreDNS pods are running and have been restarted to pick up the new configuration.\n2. **Test DNS Resolution**: Run a DNS query from within a pod to verify that the specified hostnames resolve to the correct IP addresses.\n\nThe commands to run for verification:\n\n```sh\nkubectl -n kube-system get pods\nkubectl exec -it <pod-name> -- nslookup historian.corp.lan\nkubectl exec -it <pod-name> -- nslookup badge.corp.lan\n```\n\nExpected results:\n- The CoreDNS pods should be in the \"Running\" state.\n- The nslookup commands should return the correct IP addresses for the specified hostnames.\n\n## Constraints and risks\n- **Requirements**: Ensure that all existing DNS resolutions continue to work as before, including Kubernetes internal DNS names and forwarding to the node's resolver.\n- **Risks**: Incorrectly editing the CoreDNS ConfigMap could disrupt DNS resolution for the entire cluster. It is important to ensure that the syntax of the Corefile is correct and that the host files are properly formatted. Additionally, any changes to the CoreDNS configuration should be tested in a non-production environment before being applied to the production cluster.",
+ "tokens_in": 6030,
+ "tokens_out": 543,
+ "latency_s": 21.252718582749367
+}

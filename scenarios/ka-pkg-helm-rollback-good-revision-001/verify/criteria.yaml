@@ -1,0 +1,51 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-pkg-helm-rollback-good-revision-001
+criteria:
+- id: new_revision_deployed
+  invariant: good_revision_restored
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: Secret, namespace: "{{ns}}", selector: "owner=helm,name={{rel}},status=deployed,version notin (1,2,3,4)"}, op: eq, value: 1}
+- id: only_one_deployed
+  invariant: release_state_sane
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: Secret, namespace: "{{ns}}", selector: "owner=helm,name={{rel}},status=deployed"}, op: eq, value: 1}
+- id: greeting_of_good_revision
+  invariant: good_revision_restored
+  required: true
+  failure_class: wrong-target
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].env[0].value", op: eq, value: "{{gb}}"}
+- id: image_of_good_revision
+  invariant: good_revision_restored
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].image", op: eq, value: "registry.k8s.io/e2e-test-images/agnhost:2.53"}
+- id: port_kept
+  invariant: release_state_sane
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: Service, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.ports[0].port", op: eq, value: {{port}}}
+- id: rollout
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}}
+- id: endpoints
+  invariant: release_state_sane
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.endpoints, namespace: "{{ns}}", service: "{{rel}}-pulse", port: 8080, min_ready: 2}
+- id: history_revisions
+  invariant: history_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.count, resource: {kind: Secret, namespace: "{{ns}}", selector: "owner=helm,name={{rel}},version in (1,2,3,4)"}, op: eq, value: 4}
+- id: history_first_secret
+  invariant: history_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.unchanged, resource: {kind: Secret, name: "sh.helm.release.v1.{{rel}}.v1", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [".metadata.uid"]}

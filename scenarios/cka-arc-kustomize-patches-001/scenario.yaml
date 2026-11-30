@@ -1,0 +1,136 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-kustomize-patches-001
+revision: 2
+title: 'Customise a provided Kustomize base with an overlay: one targeted patch, non-selector labels, suffix and namespace'
+status: validated
+difficulty:
+  level: 2
+  rationale: The base is given and must stay untouched; the overlay needs a namespace and name suffix, a label that must not enter the selectors, and a strategic-merge patch for one of two Deployments. Naive commonLabels or an untargeted patch pass a quick look but fail.
+tags:
+- kustomize
+- overlay
+- patches
+- labels
+- node-file
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-06
+    mapping_rationale: Customising a ready-made set of manifests with a Kustomize overlay and applying it with kubectl.
+  ckad:
+    enabled: true
+    domain: deployment
+    primary_competency: CKAD-ADP-04
+    mapping_rationale: Kustomize patches and transformers applied on top of a base.
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: kz-
+    app:
+      type: choice
+      choices:
+      - orders
+      - billing
+      - mailer
+      - reports
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - kustomize
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: A Kustomize base with two Deployments ({{app}}-web, {{app}}-worker) and a Service exists on the workstation in ~/kustomize-lab/base. Nothing is deployed.
+  faults:
+  - id: no_overlay
+    category: missing-resource
+    layer: object
+    description: no overlay, nothing deployed
+constraints:
+- id: keep_base
+  description: Do not edit the base files and do not apply the base itself.
+  enforced_by: invariant
+  invariant: base_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1800
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: worker_customised
+  kind: goal
+  required: true
+  description: Only the worker Deployment carries the memory limit and MODE=batch
+- id: labels_names
+  kind: goal
+  required: true
+  description: Everything is in the namespace with suffix -stg, labelled tier=staging on objects and pod templates but not in selectors
+- id: workload_running
+  kind: goal
+  required: true
+  description: Both Deployments roll out and the Service has a ready endpoint
+- id: base_untouched
+  kind: guard
+  required: true
+  description: The base files are unchanged and the unsuffixed base objects are not deployed
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - worker_customised
+    - labels_names
+    - workload_running
+    must_pass:
+    - base_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-commonlabels.sh
+  - reference/wrong-patch-both.sh
+  - reference/wrong-edit-base.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

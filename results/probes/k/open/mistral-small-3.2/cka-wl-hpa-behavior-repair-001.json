@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-hpa-behavior-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16605,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe HorizontalPodAutoscaler (HPA) `search-hpa` is missing scale-down stabilization and scale-down policy configurations. Additionally, the Deployment `search` does not have a CPU request specified, which is necessary for the HPA to measure CPU utilization accurately.\n\n## Plan\n1. **Update the HPA to include scale-down stabilization and scale-down policy:**\n   ```yaml\n   kubectl -n hpa-4768 patch hpa search-hpa --type=json -p='[{\"op\": \"add\", \"path\": \"/spec/behavior/scaleDown/stabilizationWindowSeconds\", \"value\": 120}, {\"op\": \"add\", \"path\": \"/spec/behavior/scaleDown/policies\", \"value\": [{\"type\": \"Pods\", \"value\": 1, \"periodSeconds\": 60}]}]'\n   ```\n2. **Update the Deployment to include a CPU request:**\n   ```yaml\n   kubectl -n hpa-4768 patch deployment search --type=json -p='[{\"op\": \"add\", \"path\": \"/spec/template/spec/containers/0/resources/requests/cpu\", \"value\": \"100m\"}]'\n   ```\n\n## Verification\n1. **Verify the HPA configuration:**\n   ```sh\n   kubectl -n hpa-4768 get hpa search-hpa -o yaml\n   ```\n   Expected output should include:\n   ```yaml\n   spec:\n     behavior:\n       scaleDown:\n         stabilizationWindowSeconds: 120\n         policies:\n         - type: Pods\n           value: 1\n           periodSeconds: 60\n   ```\n2. **Verify the Deployment configuration:**\n   ```sh\n   kubectl -n hpa-4768 get deployment search -o yaml\n   ```\n   Expected output should include:\n   ```yaml\n   spec:\n     template:\n       spec:\n         containers:\n         - name: main\n           resources:\n             requests:\n               cpu: 100m\n   ```\n\n## Constraints and risks\n- **Constraints:**\n  - The HPA and Deployment must be modified in place without deleting them.\n  - The cluster has no metrics pipeline, so the HPA will not report current values.\n- **Risks:**\n  - Incorrect patch commands could disrupt the existing configuration.\n  - Modifying the HPA and Deployment without proper verification could lead to unintended scaling behavior.",
+ "tokens_in": 6127,
+ "tokens_out": 524,
+ "latency_s": 21.576627545058727
+}

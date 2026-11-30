@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-kubelet-stopped-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23592,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`systemctl status kubelet` on *w\u20111* shows the service is **masked**:\n\n```\nLoaded: masked (Reason: Unit kubelet.service is masked.)\nActive: inactive (dead)\n```\n\nA masked unit is a symlink to `/dev/null`; it cannot be started, so the kubelet never runs.  \nWithout the kubelet the node never reports health, the Calico CNI pod cannot create its\n`/var/lib/calico/nodename` bind\u2011mount, and the node stays **NotReady**.  \nAll other components (containerd, control\u2011plane, Calico pod) are running, so the only\nmissing piece is the kubelet service.\n\n**## Plan**  \n\n1. **Unmask the kubelet unit**  \n   ```bash\n   sudo systemctl unmask kubelet\n   ```\n\n2. **Reload systemd manager configuration** (the log warned that the unit file changed)  \n   ```bash\n   sudo systemctl daemon-reload\n   ```\n\n3. **Enable and start the kubelet** (enable makes it start automatically after a reboot)  \n   ```bash\n   sudo systemctl enable --now kubelet\n   ```\n\n4. **(Optional) Verify that the kubelet is using the correct config** \u2013 the config file\n   `/var/lib/kubelet/config.yaml` is already present and points to the containerd socket,\n   so no change is required.\n\n**## Verification**  \n\nRun on *w\u20111*:\n\n```bash\n# 1. Service state\nsudo systemctl status kubelet -n 5\n# Expected: \u201cactive (running)\u201d\n\n# 2. kubelet logs for a few seconds\nsudo journalctl -u kubelet -f -n 20\n# Should show \u201cStarted Kubelet \u2026\u201d and then normal sync loops.\n\n# 3. From the control\u2011plane node:\nkubectl get nodes w-1 -o wide\n# Expected STATUS: Ready\n\n# 4. Ensure Calico pod is healthy\nkubectl get pod -n kube-system -l k8s-app=calico-node -o wide\n# READY 1/1, no \u201cUnhealthy\u201d events.\n\n# 5. Reboot test (optional)\nsudo reboot\n# After reboot, on the control\u2011plane:\nkubectl get nodes w-1\n# Should still be Ready, confirming the unit is enabled.\n```\n\n**## Constraints and risks**  \n\n- **Do not delete or re\u2011register the Node object** \u2013 we only manipulate the local systemd unit.  \n- **Do not cordon or drain the node** \u2013 the node will become Ready automatically once the kubelet runs.  \n- Unmasking and enabling the kubelet does not modify any Kubernetes manifests; it only restores the standard systemd service, so existing workloads and the control\u2011plane remain untouched.  \n- The only risk is a transient brief \u201cNotReady\u201d period while the kubelet starts; this is acceptable and will resolve within seconds.",
+ "tokens_in": 8231,
+ "tokens_out": 983,
+ "latency_s": 13.237739729695022
+}

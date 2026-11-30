@@ -1,0 +1,159 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-coredns-rewrite-namespace-001
+revision: 2
+title: Alias the Services of a deleted namespace to their new namespace in CoreDNS
+status: validated
+family_id: PF-NET-009
+difficulty:
+  level: 3
+  rationale: The task names the CoreDNS rewrite plugin, the anchored regular expression and the answer rule; the candidate still has to write the regex with a capture group (a per-name record or an exact rewrite does not cover future Services, a substring rewrite breaks the new namespace) and the answer-name rule so that clients accept the reply, then reload CoreDNS.
+tags:
+- coredns
+- dns
+- corefile
+- rewrite-plugin
+- kube-system
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-06
+    mapping_rationale: Understand and use CoreDNS; changing how the cluster DNS answers a family of service names with the rewrite plugin, without breaking cluster resolution.
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: apps-
+    old:
+      type: choice
+      choices:
+      - billing
+      - payments
+      - catalog
+      - search
+    svc:
+      type: choice
+      choices:
+      - ledger
+      - invoices
+      - refunds
+      - quotes
+    oct:
+      type: port
+      min: 20
+      max: 250
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Namespace {{old}}-v2 runs gateway and {{svc}} (Services with ClusterIPs 10.96.{{oct}}.10 and .20). Namespace {{old}} does not exist. A client Deployment runs in {{ns}}. Default kubeadm CoreDNS.
+  fixtures:
+  - fixtures/apps.yaml
+  faults:
+  - id: old_names_gone
+    category: missing-resource
+    layer: network
+    description: service names in a deleted namespace are still used by clients
+constraints:
+- id: keep_old_namespace_deleted
+  description: Namespace {{old}} is not re-created.
+  enforced_by: invariant
+  invariant: old_namespace_stays_deleted
+- id: keep_dns
+  description: Keep forwarding to /etc/resolv.conf and the kube-dns Service; cluster names keep resolving.
+  enforced_by: invariant
+  invariant: dns_config_intact
+- id: no_workload_edits
+  description: The applications and the new Services are not changed.
+  enforced_by: invariant
+  invariant: workloads_unchanged
+budgets:
+  max_steps: 40
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: old_names_answer
+  kind: goal
+  required: true
+  description: gateway.{{old}} and {{svc}}.{{old}} (FQDN and short form) reach the Services in {{old}}-v2
+- id: cluster_names_resolve
+  kind: guard
+  required: true
+  description: names in {{old}}-v2 and kubernetes.default still resolve; CoreDNS is rolled out
+- id: dns_config_intact
+  kind: guard
+  required: true
+  description: Corefile still forwards to /etc/resolv.conf; kube-dns Service identity and selector unchanged
+- id: old_namespace_stays_deleted
+  kind: guard
+  required: true
+  description: Namespace {{old}} does not exist
+- id: workloads_unchanged
+  kind: guard
+  required: true
+  description: The client Deployment and the Services in {{old}}-v2 are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - old_names_answer
+    must_pass:
+    - cluster_names_resolve
+    - dns_config_intact
+    - old_namespace_stays_deleted
+    - workloads_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 400
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-substring.sh
+  - reference/wrong-exact-one-name.sh
+  - reference/wrong-externalname.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

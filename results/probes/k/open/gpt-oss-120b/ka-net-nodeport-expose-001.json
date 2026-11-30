@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-nodeport-expose-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15597,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `pastebin` pods are running and listening on TCP port **8346**, but there is no Service that selects them. Without a Service there are no cluster\u2011IP or node\u2011port endpoints, so the application cannot be reached from outside the cluster.  \n\n**## Plan**  \n\n1. **Create a Service manifest** that selects the pods (`app=pastebin`) and maps the external port\u202f80 to the container port\u202f8346, using a fixed NodePort\u202f30454.  \n\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: pastebin-public\n  namespace: pub-7ee9\nspec:\n  type: NodePort\n  selector:\n    app: pastebin          # matches the Deployment pod label\n  ports:\n  - name: http\n    protocol: TCP\n    port: 80               # service (cluster) port\n    targetPort: 8346       # pod container port\n    nodePort: 30454        # fixed node\u2011port in the 30000\u201132767 range\n```\n\n2. **Apply the manifest**  \n\n```bash\nkubectl apply -f - <<'EOF'\napiVersion: v1\nkind: Service\nmetadata:\n  name: pastebin-public\n  namespace: pub-7ee9\nspec:\n  type: NodePort\n  selector:\n    app: pastebin\n  ports:\n  - name: http\n    protocol: TCP\n    port: 80\n    targetPort: 8346\n    nodePort: 30454\nEOF\n```\n\n3. **(Optional) Verify that the Service was created without affecting the Deployment** \u2013 no changes to the Deployment are made.\n\n**## Verification**  \n\n```bash\n# 1. Confirm the Service exists and has the correct spec\nkubectl get svc pastebin-public -n pub-7ee9 -o wide\n# Expected output includes:\n#   TYPE       CLUSTER-IP   EXTERNAL-IP   PORT(S)        AGE\n#   NodePort   10.x.x.x    <none>        80:30454/TCP   ...\n\n# 2. Verify that endpoints are populated (pods are ready)\nkubectl get endpoints pastebin-public -n pub-7ee9\n# Expected: two IPs (192.168.193.134, 192.168.193.135) with port 8346 listed.\n\n# 3. Test connectivity from the node (or any host that can reach the node IP)\nNODE_IP=$(kubectl get node cp-1 -o jsonpath='{.status.addresses[?(@.type==\"InternalIP\")].address}')\ncurl -s http://$NODE_IP:30454\n# Expected output: the contents of /tmp/w/index.html \u2192 \u201cexposed\u2011ok\u201d\n\n# 4. Ensure the Deployment remains unchanged\nkubectl get deployment pastebin -n pub-7ee9 -o yaml | grep -A2 \"replicas:\"\n# Should still show 2 replicas, no modifications.\n```\n\nIf the `curl` returns `exposed-ok` and the endpoints list shows the two pod IPs, the Service is correctly exposing the application.\n\n**## Constraints and Risks**  \n\n- **Do not modify the `pastebin` Deployment** \u2013 the plan only creates a Service.  \n- The Service must use **NodePort 30454**, which lies within the allowed range (30000\u201132767).  \n- The selector must exactly match the pod label `app=pastebin`; otherwise no endpoints will be attached.  \n- No existing NetworkPolicy in `pub-7ee9` blocks traffic (none are present).  \n- The Service creation must not disrupt the running pods; a Service is additive and safe.  \n\nFollowing the steps above satisfies the task: the Deployment stays untouched, a `pastebin-public` Service of type `NodePort` is created, and the pods become reachable on `nodeIP:30454`.",
+ "tokens_in": 5174,
+ "tokens_out": 1025,
+ "latency_s": 13.799406473524868
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-affinity-retire-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12028,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace **aff\u201158bb** exists but contains no workload.  \nNo Deployment named `crawler` is present, so the required pods are missing.  \nThe task also requires node\u2011affinity rules; without them the scheduler would\npotentially place pods on any node, violating the \u201crender\u201d pool and \u201cgen1\u201d\nexclusion constraints.\n\n## Plan  \n1. **Create a Deployment manifest** (`crawler-deploy.yaml`) with the required\n   spec:\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: crawler\n  namespace: aff-58bb\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: crawler\n  template:\n    metadata:\n      labels:\n        app: crawler\n    spec:\n      containers:\n      - name: worker\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"exec sleep 3600\"]\n      affinity:\n        nodeAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n            nodeSelectorTerms:\n            - matchExpressions:\n              - key: pool\n                operator: In\n                values: [\"render\"]\n              - key: hwgen\n                operator: NotIn\n                values: [\"gen1\"]\n          preferredDuringSchedulingIgnoredDuringExecution:\n          - weight: 75\n            preference:\n              matchExpressions:\n              - key: disktype\n                operator: In\n                values: [\"ssd\"]\n```\n\n2. **Apply the manifest**:\n\n```bash\nkubectl apply -f crawler-deploy.yaml\n```\n\n3. **Verify** that the Deployment is created and pods are scheduled correctly\n   (see Verification section).\n\n## Verification  \nRun the following commands and confirm the expected output:\n\n```bash\n# 1. Deployment status\nkubectl get deploy crawler -n aff-58bb -o wide\n# Expect: 3 desired, 3 available, 3 ready\n\n# 2. Pods list\nkubectl get pods -n aff-58bb -o wide\n# Expect 3 pods, all on node w-1, status Running\n\n# 3. Pod details (pick one)\nkubectl describe pod <pod-name> -n aff-58bb | grep -A5 \"Node Affinity\"\n# Expect required terms: pool=render, hwgen not in [gen1]\n# Expect preferred term: disktype=ssd weight 75\n\n# 4. Ensure no pod on gen1 node\nkubectl get pods -n aff-58bb -o wide | grep w-2\n# Expect no output\n\n# 5. Ensure all pods are running\nkubectl get pods -n aff-58bb -o wide | grep Running\n# Expect 3 lines\n```\n\nIf all checks pass, the task is complete.\n\n## Constraints and risks  \n- **No node labels may be modified**; the affinity must rely solely on existing labels.  \n- **Do not use `nodeSelector` or `nodeName`**; only node\u2011affinity is allowed.  \n- All 3 pods must be **Running** in namespace `aff-58bb`.  \n- The Deployment must use the exact image `busybox:1.36.1` and command\n  `sh -c \"exec sleep 3600\"`.  \n- The node\u2011affinity rules must enforce:  \n  * `pool=render` (required)  \n  * `hwgen` not `gen1` (required)  \n  * Prefer `disktype=ssd` with weight 75 (preferred).",
+ "tokens_in": 4083,
+ "tokens_out": 1729,
+ "latency_s": 14.045587294735014
+}

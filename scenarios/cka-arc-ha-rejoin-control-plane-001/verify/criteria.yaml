@@ -1,0 +1,96 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-ha-rejoin-control-plane-001
+criteria:
+- id: cp3_ready
+  invariant: cp3_member
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s get node cp-3 -o jsonpath='{.status.conditions[?(@.type=="Ready")].status} {.metadata.labels.node-role\.kubernetes\.io/control-plane}'
+    stdout_regex: '^True\s*$'
+    timeout_seconds: 30
+- id: cp3_role
+  invariant: cp3_member
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s get nodes -l node-role.kubernetes.io/control-plane -o name
+    stdout_regex: '(?m)^node/cp-3$'
+    timeout_seconds: 30
+- id: etcd_three_members
+  invariant: etcd_quorum_restored
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: etcdctl --endpoints https://127.0.0.1:2379 --cacert /etc/kubernetes/pki/etcd/ca.crt --cert /etc/kubernetes/pki/etcd/server.crt --key /etc/kubernetes/pki/etcd/server.key member list | awk -F', ' '$2=="started"{print $3}' | sort | tr '\n' ' '
+    stdout_regex: '^cp-1 cp-2 cp-3 $'
+    timeout_seconds: 30
+- id: cp3_apiserver
+  invariant: cp3_apiserver_serving
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-3
+    cmd: curl -sk --max-time 5 https://127.0.0.1:6443/readyz
+    stdout_regex: '^ok$'
+    timeout_seconds: 30
+- id: cp3_kubelet_enabled
+  invariant: cp3_persistent
+  required: true
+  failure_class: not-persistent
+  check:
+    type: node.systemd
+    node: cp-3
+    unit: kubelet.service
+    enabled: true
+- id: workload_running
+  invariant: workload_untouched
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get deploy {{app}} -o jsonpath='{.status.readyReplicas}'
+    stdout_regex: '^2$'
+    timeout_seconds: 30
+- id: tokens
+  invariant: tokens_expire
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubeadm token list
+    stdout_not_regex: forever
+    timeout_seconds: 30
+- id: ca_crt
+  invariant: cluster_ca_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/pki/ca.crt
+    unchanged: true
+- id: etcd_ca
+  invariant: cluster_ca_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/pki/etcd/ca.crt
+    unchanged: true

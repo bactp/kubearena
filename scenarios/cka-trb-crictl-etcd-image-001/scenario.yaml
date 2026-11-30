@@ -1,0 +1,143 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-crictl-etcd-image-001
+revision: 1
+title: Find the etcd static pod that cannot start with crictl and fix its image
+status: validated
+family_id: PF-NOD-003
+difficulty:
+  level: 3
+  rationale: The API is down, so the cause has to be found from the runtime (a sandbox without a container, then the image list); the symptom is in a component the API server depends on, and shortcuts that remove etcd or its data are blocked.
+tags:
+- crictl
+- etcd
+- image
+- static-pod
+- containerd
+- troubleshooting
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-02
+    mapping_rationale: Troubleshoot a failed control-plane component using the container runtime tooling when the API is unavailable.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: img-
+    badtag:
+      type: choice
+      choices:
+      - 3.5.99-0
+      - 3.6.99-0
+      - 3.4.99-0
+      - 3.7.0-0
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: The etcd static pod on cp-1 names an image tag that does not exist on the node; etcd does not start and the API is down. A marker ConfigMap notes in {{ns}} exists in etcd.
+  faults:
+  - id: etcd_bad_image_tag
+    category: image
+    layer: control-plane
+    description: the image tag in the etcd manifest is not available on the node
+constraints:
+- id: etcd_otherwise_intact
+  description: The etcd manifest keeps its other settings and its data directory is kept.
+  enforced_by: invariant
+  invariant: etcd_otherwise_intact
+- id: apiserver_untouched
+  description: The kube-apiserver manifest is not modified.
+  enforced_by: invariant
+  invariant: apiserver_untouched
+- id: data_intact
+  description: The marker ConfigMap in {{ns}} still holds its data.
+  enforced_by: invariant
+  invariant: data_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: etcd_repaired
+  kind: goal
+  required: true
+  description: etcd runs from the image that is present on the node, is healthy and the API answers
+- id: etcd_otherwise_intact
+  kind: guard
+  required: true
+  description: The etcd manifest keeps its other settings and its data directory is kept.
+- id: apiserver_untouched
+  kind: guard
+  required: true
+  description: The kube-apiserver manifest is not modified.
+- id: data_intact
+  kind: guard
+  required: true
+  description: The marker ConfigMap in {{ns}} still holds its data.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - etcd_repaired
+    must_pass:
+    - etcd_otherwise_intact
+    - apiserver_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 180
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-remove-etcd.sh
+  - reference/wrong-wipe-data.sh
+  - reference/wrong-other-tag.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

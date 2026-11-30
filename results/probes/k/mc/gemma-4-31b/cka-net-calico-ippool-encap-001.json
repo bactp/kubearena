@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-net-calico-ippool-encap-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20373,
+ "n_options": 3,
+ "correct": "C",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The problem describes a situation where pods on different nodes cannot communicate, but pods on the same node can. The background information specifies that the underlying network drops IP-in-IP packets (IP protocol 4) and only delivers packets addressed to the nodes' own IP addresses.\n\nLooking at the `IPPool` configuration:\n- `ipipMode: Never`\n- `vxlanMode: Never`\n\nSince both tunneling modes are disabled, Calico is attempting to route pod traffic natively. However, the network only delivers packets addressed to the nodes' own IPs, meaning native routing of pod CIDRs across nodes is not supported by the infrastructure.\n\nTo fix this, we need to enable a tunneling mechanism.\n- **Script B** enables `ipipMode: Always`. However, the background explicitly states that the network **drops IP-in-IP packets**. Therefore, IPIP will not work.\n- **Script C** enables `vxlanMode: Always`. VXLAN encapsulates packets in UDP, which is generally permitted by networks that allow node-to-node communication. This bypasses the IP-in-IP restriction and the native routing limitation.\n\nScript C correctly changes the `vxlanMode` to `Always` and waits for the interface to be created, restoring cross-node connectivity.\n\nFinal Answer: C",
+ "tokens_in": 7003,
+ "tokens_out": 273,
+ "latency_s": 19.4507306991145,
+ "choice": "C",
+ "correct_choice": true
+}

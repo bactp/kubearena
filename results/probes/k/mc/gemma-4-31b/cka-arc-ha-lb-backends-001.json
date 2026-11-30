@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-arc-ha-lb-backends-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 9991,
+ "n_options": 4,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The task requires fixing the HAProxy configuration on the `base` node to ensure all three control plane nodes (`cp-1`, `cp-2`, `cp-3`) are listed with their correct IP addresses on port 6443. It specifically mandates that `cp-2`'s API server must remain in `/root/maintenance/` (not be brought back) and that the `kubeconfig` must continue to point to `k8s-api:6443`. Finally, the current reachable backends must be written to `/home/ubuntu/lb-backends.txt`.\n\nLooking at the captured state:\n- `cp-1` IP: `10.244.1.7`\n- `cp-2` IP: `10.244.1.239`\n- `cp-3` IP: `10.244.2.140`\n- `cp-2`'s API server is currently down (as seen in the events: `Killing pod/kube-apiserver-cp-2`).\n- Therefore, only `cp-1` and `cp-3` are currently reachable.\n\nAnalysis of scripts:\n- **Script A**: Deletes `cp-3` from the config, which is the opposite of the goal.\n- **Script B**: Iterates through the control planes, retrieves their correct IPs from `/etc/hosts`, updates the `haproxy.cfg` to use those IPs on port 6443, restarts HAProxy, and writes the currently reachable nodes (`cp-1` and `cp-3`) to the required file.\n- **Script C**: Modifies the `kubeconfig` to point directly to `cp-1`, violating the requirement to keep it pointing at `k8s-api:6443`.\n- **Script D**: Moves the manifest back to `/etc/kubernetes/manifests/` on `cp-2`, violating the requirement to keep it in maintenance.\n\nScript B is the only one that correctly updates the load balancer without violating the maintenance or configuration constraints.\n\nB",
+ "tokens_in": 3922,
+ "tokens_out": 455,
+ "latency_s": 40.57685760501772,
+ "choice": "B",
+ "correct_choice": true
+}

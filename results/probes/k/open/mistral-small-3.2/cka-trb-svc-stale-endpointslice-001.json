@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-svc-stale-endpointslice-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17548,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Service `shipping` is missing a selector, which is why it does not have any Endpoints and requests do not reach the pods. The Deployment `shipping` has the correct labels (`app=shipping`), but the Service does not select them. This is the root cause of the issue.\n\n## Plan\nTo fix this issue, you need to add a selector to the Service `shipping` that matches the labels of the pods managed by the Deployment. The selector should be `app=shipping`.\n\nHere is the manifest to update the Service:\n\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: shipping\n  namespace: eps-58bb\n  annotations:\n    kubearena.example/note: backend moved from the legacy VM into the cluster\nspec:\n  selector:\n    app: shipping\n  ports:\n    - name: http\n      port: 80\n      targetPort: 8080\n```\n\nApply this manifest using `kubectl apply -f <filename>.yaml`.\n\n## Verification\nAfter updating the Service, you can verify that the Service has the correct Endpoints by running:\n\n```sh\nkubectl -n eps-58bb describe service shipping\n```\n\nThe output should show the Endpoints populated with the IPs of the pods managed by the Deployment. Additionally, you can check the EndpointSlices:\n\n```sh\nkubectl -n eps-58bb get endpointslices -l kubernetes.io/service-name=shipping --show-labels\n```\n\nThis should list the EndpointSlices associated with the Service. Finally, you can test the connectivity by sending a request to the Service:\n\n```sh\nkubectl -n eps-58bb run curl --image=curlimages/curl -it --rm -- sh\ncurl http://shipping.eps-58bb.svc.cluster.local/\n```\n\nThe response should be \"shipping in-cluster\".\n\n## Constraints and risks\n- Do not delete or recreate the Service: clients have its ClusterIP configured.\n- Do not change the Deployment.\n- Ensure that the Service selector matches the labels of the pods managed by the Deployment.\n- The Service must select the pods by their `app=shipping` label to ensure that requests reach the pods and continue to do so when the pods are replaced.",
+ "tokens_in": 6394,
+ "tokens_out": 476,
+ "latency_s": 20.0841515166685
+}

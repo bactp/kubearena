@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-nodeport-addresses-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20511,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`kube-proxy` is configured with  \n\n```yaml\nnodePortAddresses:\n- 203.0.113.0/24\n```  \n\nThis limits the IP addresses on which kube\u2011proxy will open NodePort listeners.  \nThe only node in the cluster (`cp-1`) has the internal address `10.244.2.51` (and no external IP). Because `10.244.2.51` is **not** in `203.0.113.0/24`, kube\u2011proxy does not bind the NodePort `32130` on any interface. Pods can reach the Service via the cluster IP, but any traffic coming from outside the cluster (e.g. `http://cp-1:32130/`) is dropped, which matches the observed symptom.\n\n**Root cause:** a hardening change that added a restrictive `nodePortAddresses` CIDR that does not include the node\u2019s actual IP range.\n\n---\n\n**## Plan**  \n\n1. **Edit the kube\u2011proxy ConfigMap** to either remove the restriction or broaden it to cover the node\u2019s address space (e.g. the whole pod CIDR `10.244.0.0/16` or the node\u2019s own IP).  \n   ```bash\n   kubectl -n kube-system edit configmap kube-proxy\n   ```\n   Change the `nodePortAddresses` block to:\n   ```yaml\n   nodePortAddresses:\n   - 10.244.0.0/16   # or simply delete the whole field to allow all addresses\n   ```\n\n2. **Force kube\u2011proxy to reload the new configuration** by restarting its pods (the DaemonSet itself must stay unchanged).  \n   ```bash\n   kubectl -n kube-system delete pod -l k8s-app=kube-proxy\n   ```\n   The DaemonSet will recreate the pods automatically with the updated ConfigMap.\n\n3 (optional). **Verify that the iptables (or IPVS) rules now contain the NodePort**:  \n   ```bash\n   kubectl -n kube-system exec -ti $(kubectl -n kube-system get pod -l k8s-app=kube-proxy -o jsonpath='{.items[0].metadata.name}') -- \\\n       iptables -t nat -L KUBE-NODEPORTS -n --line-numbers\n   ```\n\nNo Service, Deployment, or DaemonSet objects are deleted or edited; only the ConfigMap is modified and the existing kube\u2011proxy pods are restarted, which complies with the constraints.\n\n---\n\n**## Verification**  \n\n1. **Check that the NodePort rule is present** (after step 3 above) \u2013 you should see a rule like:\n   ```\n   DNAT  tcp  --  * * 0.0.0.0/0 0.0.0.0/0 tcp dpt:32130 to:10.99.53.189:80\n   ```\n\n2. **Test from the workstation (or from any host that can reach the node\u2019s IP):**\n   ```bash\n   curl -I http://10.244.2.51:32130/\n   ```\n   Expected output (HTTP 200) and the body `docs-ok`.\n\n3. **Confirm internal connectivity still works** (already known) and that no pods were restarted unintentionally:\n   ```bash\n   kubectl get pods -n edge-5687\n   ```\n\nSuccessful curl and the presence of the NAT rule prove the NodePort is now reachable.\n\n---\n\n**## Constraints and risks**  \n\n- **Do not modify** the `docs` Service or its Deployments.  \n- **Do not delete or edit** the `kube-proxy` DaemonSet; only restart its pods.  \n- Editing the ConfigMap is allowed; the change only widens the allowed address range, which restores external access without affecting existing cluster traffic.  \n- Risk: Broadening `nodePortAddresses` may expose NodePorts to a larger network; ensure the CIDR chosen matches the intended reachable network (here the node\u2019s pod CIDR). If a tighter policy is required, replace with the exact node IP or a more appropriate CIDR.",
+ "tokens_in": 6212,
+ "tokens_out": 1285,
+ "latency_s": 17.19769223406911
+}

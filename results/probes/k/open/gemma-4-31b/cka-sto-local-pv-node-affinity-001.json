@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-local-pv-node-affinity-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22340,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `telemetry` pod is Pending because the `telemetry-data` PVC cannot bind to the `telemetry-pv` PV. \n\nThe root cause is a mismatch in the `nodeAffinity` of the PersistentVolume. The `telemetry-pv` is configured to be available only on node `w-01` (`values: [\"w-01\"]`), but the actual worker node in the cluster is named `w-1` (as seen in `kubectl get nodes`). Because the PV is restricted to a non-existent node, the scheduler cannot find a valid node that satisfies both the PV's affinity and the pod's requirements.\n\n## Plan\n1. Delete the existing `telemetry-pv` to correct the node affinity.\n2. Recreate the `telemetry-pv` with the correct `nodeAffinity` targeting node `w-1`.\n\n**Manifest for `telemetry-pv.yaml`:**\n```yaml\napiVersion: v1\nkind: PersistentVolume\nmetadata:\n  name: telemetry-pv\n  labels:\n    app: telemetry\nspec:\n  capacity:\n    storage: 2Gi\n  accessModes:\n    - ReadWriteOnce\n  persistentVolumeReclaimPolicy: Retain\n  storageClassName: node-local\n  volumeMode: Filesystem\n  local:\n    path: /mnt/disks/telemetry\n  nodeAffinity:\n    required:\n      nodeSelectorTerms:\n      - matchExpressions:\n        - key: kubernetes.io/hostname\n          operator: In\n          values:\n          - w-1\n```\n\n**Commands:**\n```bash\nkubectl delete pv telemetry-pv\nkubectl apply -f telemetry-pv.yaml\n```\n\n## Verification\n1. Check that the PVC `telemetry-data` has transitioned from `Pending` to `Bound`:\n   `kubectl get pvc -n lpv-7ee9`\n2. Check that the `telemetry` pod is `Running` and scheduled on node `w-1`:\n   `kubectl get pod -n lpv-7ee9 -o wide`\n3. Verify the service is serving the existing data by checking the pod logs or using `kubectl exec` to verify `/data/index.html` exists.\n\n## Constraints and risks\n- **Data Preservation**: The data on `w-1` at `/mnt/disks/telemetry` must not be deleted. Deleting the PV object in Kubernetes does not delete the data on the local disk when the reclaim policy is `Retain`.\n- **Naming**: The PV must remain `telemetry-pv` and the PVC `telemetry-data`.\n- **Configuration**: The StorageClass `node-local` and reclaim policy `Retain` must be maintained.\n- **No Changes**: The Deployment and Service must remain untouched.",
+ "tokens_in": 7667,
+ "tokens_out": 614,
+ "latency_s": 38.02196060307324
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-cutover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18533,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- The `search` Service is hard\u2011wired to pods with label `track=blue`.  \n- The new release (`search\u2011green`) is defined but has 0 replicas, so no pods match the Service selector.  \n- To serve traffic from the green release we must (1) start three ready green pods and (2) retarget the Service selector to `track=green` **without deleting the Service** and while keeping the blue Deployment at 3 replicas for a quick rollback.\n\n**## Plan**  \n\n1. **Scale the green Deployment to the required size**  \n   ```bash\n   kubectl -n bg-58bb scale deployment search-green --replicas=3\n   ```\n\n2. **Wait until the green pods are ready** (readiness probe on port\u202f8507)  \n   ```bash\n   kubectl -n bg-58bb wait --for=condition=available deployment/search-green --timeout=120s\n   ```\n\n3. **Verify the green pods are running and ready** (optional sanity check)  \n   ```bash\n   kubectl -n bg-58bb get pods -l app=search,track=green -o wide\n   ```\n\n4. **Patch the Service selector to point to the green track**  \n   ```bash\n   kubectl -n bg-58bb patch service search \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"search\",\"track\":\"green\"}}}'\n   ```\n\n   *The Service object is updated in\u2011place; it is **not** deleted or recreated.*\n\n5. **(Optional) Keep the blue Deployment at 3 replicas for rollback** \u2013 no action needed because it already runs 3 replicas.\n\n**## Verification**  \n\n- **Green pods ready**  \n  ```bash\n  kubectl -n bg-58bb get pods -l app=search,track=green\n  ```\n  Expected: 3 pods, each `READY 1/1` and `STATUS Running`.\n\n- **Service selector updated**  \n  ```bash\n  kubectl -n bg-58bb get svc search -o jsonpath='{.spec.selector}'\n  ```\n  Expected output: `map[app:search track:green]`\n\n- **Endpoints now point to green pods**  \n  ```bash\n  kubectl -n bg-58bb get endpoints search -o yaml\n  ```\n  Expected: `addresses` list contains the IPs of the three green pods, **no** blue pod IPs.\n\n- **Functional test from inside the cluster** (run a temporary pod)  \n  ```bash\n  kubectl run -n bg-58bb -i --rm --tty probe --image=busybox --restart=Never -- sh -c \\\n    \"wget -qO- http://search:80\"\n  ```\n  Expected HTML contains `green-2.1` (the content written by the green container).\n\nIf all checks pass, traffic is now served by the green release while the blue Deployment remains intact for an instant rollback.\n\n**## Constraints and Risks**  \n\n- **Do not delete the Service** \u2013 we only patch its selector.  \n- **Blue Deployment must stay at 3 replicas** \u2013 we never modify its replica count.  \n- **Zero\u2011downtime** \u2013 scaling green first ensures ready pods exist before the Service switch; the `kubectl wait` step guarantees readiness.  \n- **Rollback path**: if needed, simply re\u2011patch the Service selector back to `track=blue` (no other changes required).  \n- **No changes to other resources** (Ingress, NetworkPolicy, etc.) are required.",
+ "tokens_in": 5527,
+ "tokens_out": 1121,
+ "latency_s": 15.241284841671586
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-apiserver-cert-san-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19364,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe API server's current serving certificate (`/etc/kubernetes/pki/apiserver.crt`) lacks the required Subject Alternative Names (SANs) for the new external DNS name `control.lab.example` and IP `192.0.2.77`. The current SANs only include internal names (`cp-1`, `kubernetes`, etc.) and internal IPs (`10.96.0.1`, `10.244.1.160`). Clients connecting via the new external address will fail TLS verification. The API server is running as a static pod defined in `/etc/kubernetes/manifests/kube-apiserver.yaml`, which references the current certificate.\n\n## Plan\n1.  **Generate a new Certificate Signing Request (CSR)** including the existing SANs plus the new ones, signed by the existing CA.\n    ```bash\n    # Create a config file for the new certificate\n    cat > /tmp/apiserver-new.cnf <<EOF\n    [req]\n    req_extensions = v3_req\n    distinguished_name = req_distinguished_name\n    x509_extensions = v3_ca\n    prompt = no\n\n    [req_distinguished_name]\n    O = kubernetes\n\n    [v3_req]\n    keyUsage = critical, digitalSignature, keyEncipherment\n    extendedKeyUsage = serverAuth\n\n    [v3_ca]\n    keyUsage = critical, digitalSignature, keyEncipherment\n    extendedKeyUsage = serverAuth\n    subjectAltName = @alt_names\n\n    [alt_names]\n    DNS.1 = cp-1\n    DNS.2 = kubernetes\n    DNS.3 = kubernetes.default\n    DNS.4 = kubernetes.default.svc\n    DNS.5 = kubernetes.default.svc.cluster.local\n    DNS.6 = control.lab.example\n    IP.1 = 10.96.0.1\n    IP.2 = 10.244.1.160\n    IP.3 = 192.0.2.77\n    EOF\n\n    # Generate new key and CSR\n    openssl req -new -key /etc/kubernetes/pki/apiserver.key -out /tmp/apiserver-new.csr -config /tmp/apiserver-new.cnf\n\n    # Sign the CSR with the cluster CA\n    openssl x509 -req -in /tmp/apiserver-new.csr -CA /etc/kubernetes/pki/ca.crt -CAkey /etc/kubernetes/pki/ca.key -CAcreateserial -out /etc/kubernetes/pki/apiserver.crt -days 365 -extensions v3_ca -extfile /tmp/apiserver-new.cnf\n    ```\n2.  **Restart the API server** to load the new certificate. Since it is a static pod, touching the manifest or restarting the kubelet will trigger a reload.\n    ```bash\n    sudo touch /etc/kubernetes/manifests/kube-apiserver.yaml\n    # Wait for the pod to restart\n    sleep 5\n    ```\n\n## Verification\n1.  **Check the new certificate SANs**:\n    ```bash\n    openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -ext subjectAltName\n    ```\n    *Expected Output*: Must list `DNS:control.lab.example` and `IP Address:192.0.2.77` alongside the original entries.\n2.  **Verify API server connectivity** (if a client is available with the new DNS/IP):\n    ```bash\n    curl -k https://192.0.2.77:6443/healthz\n    ```\n    *Expected Output*: `ok` (or similar success response).\n3.  **Confirm pod status**:\n    ```bash\n    kubectl get pod -n kube-system kube-apiserver-cp-1\n    ```\n    *Expected Output*: `Running` with `1/1` ready.\n\n## Constraints and risks\n*   **CA Integrity**: The existing CA (`ca.crt`, `ca.key`) must not be regenerated or modified; only used to sign the new cert.\n*   **Existing SANs**: The new certificate must retain all original SANs to avoid breaking internal cluster communication (etcd, kubelet, controller-manager).\n*   **Static Pod**: The API server is managed by kubelet via static manifests; changes to the binary or arguments are not required, only the certificate file.\n*   **Downtime**: Restarting the API server will cause a brief interruption to cluster API access.\n*   **Permissions**: The new certificate must be owned by `root` and have appropriate permissions (readable by the API server process).",
+ "tokens_in": 7605,
+ "tokens_out": 1005,
+ "latency_s": 35.84694253932685
+}

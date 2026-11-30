@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-preview-swap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21742,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster indicates that the `payroll` Service is directing traffic to the `payroll-blue` Deployment, and the `payroll-preview` Service is directing traffic to the `payroll-green` Deployment. To promote the green release, we need to switch the traffic routing so that `payroll` directs traffic to `payroll-green` and `payroll-preview` directs traffic to `payroll-blue`.\n\n## Plan\n1. **Update the `payroll` Service to select `payroll-green`**:\n   - Edit the `payroll` Service to change the selector from `slot=blue` to `slot=green`.\n\n2. **Update the `payroll-preview` Service to select `payroll-blue`**:\n   - Edit the `payroll-preview` Service to change the selector from `slot=green` to `slot=blue`.\n\n### Commands\n```yaml\n# Update the payroll Service\napiVersion: v1\nkind: Service\nmetadata:\n  name: payroll\n  namespace: bgp-58bb\nspec:\n  selector:\n    app: payroll\n    slot: green\n  ports:\n  - name: http\n    port: 80\n    protocol: TCP\n    targetPort: 8507\n  type: ClusterIP\n```\n\n```yaml\n# Update the payroll-preview Service\napiVersion: v1\nkind: Service\nmetadata:\n  name: payroll-preview\n  namespace: bgp-58bb\nspec:\n  selector:\n    app: payroll\n    slot: blue\n  ports:\n  - name: http\n    port: 80\n    protocol: TCP\n    targetPort: 8507\n  type: ClusterIP\n```\n\n### Applying the Changes\n```sh\nkubectl apply -f payroll-service-green.yaml -n bgp-58bb\nkubectl apply -f payroll-preview-service-blue.yaml -n bgp-58bb\n```\n\n## Verification\n1. **Check the updated Services**:\n   - Verify that the `payroll` Service now selects `slot=green`.\n   - Verify that the `payroll-preview` Service now selects `slot=blue`.\n\n### Commands\n```sh\nkubectl -n bgp-58bb get service payroll payroll-preview -o yaml\n```\n\n### Expected Results\n```yaml\n# payroll Service\napiVersion: v1\nkind: Service\nmetadata:\n  name: payroll\n  namespace: bgp-58bb\nspec:\n  selector:\n    app: payroll\n    slot: green\n  ports:\n  - name: http\n    port: 80\n    protocol: TCP\n    targetPort: 8507\n  type: ClusterIP\n\n# payroll-preview Service\napiVersion: v1\nkind: Service\nmetadata:\n  name: payroll-preview\n  namespace: bgp-58bb\nspec:\n  selector:\n    app: payroll\n    slot: blue\n  ports:\n  - name: http\n    port: 80\n    protocol: TCP\n    targetPort: 8507\n  type: ClusterIP\n```\n\n2. **Test the Services**:\n   - Access the `payroll` Service and ensure it routes to the green pods.\n   - Access the `payroll-preview` Service and ensure it routes to the blue pods.\n\n### Commands\n```sh\nkubectl -n bgp-58bb exec -it payroll-green-5458665dc4-f6tsk -- curl http://payroll\nkubectl -n bgp-58bb exec -it payroll-blue-6c48cbfb49-dk2np -- curl http://payroll-preview\n```\n\n### Expected Results\n```sh\n# Output from payroll Service\ngreen-5.1\n\n# Output from payroll-preview Service\nblue-5.0\n```\n\n## Constraints and risks\n- **Keep `payroll-blue` running with 3 ready replicas**: Ensure that the `payroll-blue` Deployment remains unchanged and continues to have 3 ready replicas.\n- **Do not delete and re-create the Services or the Deployments**: Only edit the existing Services to change their selectors.\n- **Do not change the green Deployment**: The `payroll-green` Deployment should remain as is, with 3 ready replicas.\n- **Ensure no downtime**: The changes should be applied without causing any downtime for the application.\n- **Quick rollback**: The `payroll-preview` Service should continue to route traffic to the blue Deployment, allowing for a quick rollback if needed.",
+ "tokens_in": 7549,
+ "tokens_out": 962,
+ "latency_s": 62.69466479100083
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-obs-cli-report-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13349,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace **cli\u20117ee9** contains the five required pods, but there is no ConfigMap named `pod-report` that records the requested information. The values can be derived from the captured state:\n- **oldest** \u2013 pod created first \u2192 `shard-1` (shown by the sorted pod list).\n- **largestMemoryRequest** \u2013 pod with the highest memory request \u2192 `shard-3` (512\u202fMi vs 64\u202fMi for the others).\n- **notRunning** \u2013 pods whose phase is not `Running` \u2192 `shard-4` and `shard-5`, i.e. **2**.\n\nThus the only missing piece is the ConfigMap containing these three key/value pairs.\n\n## Plan\nCreate the ConfigMap in the same namespace without touching any pod.\n\n```bash\n# 1. Create the ConfigMap with literal values\nkubectl -n cli-7ee9 create configmap pod-report \\\n  --from-literal=oldest=shard-1 \\\n  --from-literal=largestMemoryRequest=shard-3 \\\n  --from-literal=notRunning=2\n```\n\n*Alternative (manifest) approach if preferred:*\n\n```yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: pod-report\n  namespace: cli-7ee9\ndata:\n  oldest: shard-1\n  largestMemoryRequest: shard-3\n  notRunning: \"2\"\n```\n\nApply with `kubectl apply -f -`.\n\nBoth methods satisfy the requirement of not modifying or deleting any pod.\n\n## Verification\nRun the following commands and confirm the output matches the expected data.\n\n```bash\n# Verify the ConfigMap exists and contains the correct keys/values\nkubectl -n cli-7ee9 get configmap pod-report -o yaml\n```\n\nExpected snippet:\n\n```yaml\ndata:\n  oldest: shard-1\n  largestMemoryRequest: shard-3\n  notRunning: \"2\"\n```\n\nAdditionally, ensure no pods were altered:\n\n```bash\nkubectl -n cli-7ee9 get pods\n```\n\nThe pod list should be unchanged (shard\u20111\u2026shard\u20115 with their original statuses).\n\n## Constraints and Risks\n- **Do not modify or delete any pod** \u2013 the plan only creates a ConfigMap.\n- The ConfigMap must reside in the same namespace (`cli-7ee9`).\n- Use only `kubectl` operations; no cluster\u2011wide changes.\n- Ensure the literal values are exact (case\u2011sensitive) and `notRunning` is a string representing the digit `2`.",
+ "tokens_in": 4339,
+ "tokens_out": 978,
+ "latency_s": 12.995054103434086
+}

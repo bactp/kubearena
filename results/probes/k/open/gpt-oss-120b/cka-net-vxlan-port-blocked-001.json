@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-vxlan-port-blocked-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19396,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nA host\u2011hardening step was applied on worker **w\u20111** that added a firewall rule (via *ufw* or a raw iptables DROP) that blocks traffic **originating from other nodes** to the pod CIDR `10.244.0.0/16` (the Calico overlay).  \nBecause the `profile` pod lives on w\u20111, any request that has to cross the node (e.g., from the `frontend` pod on `cp\u20111`) is dropped, while traffic that stays on the same node (the `cache` pod) works. The rule is not part of the Calico policy, so removing it restores inter\u2011node pod communication without touching the cluster networking plugin.\n\n**## Plan**  \n\n1. **Inspect the firewall on w\u20111**  \n   ```bash\n   ssh w-1\n   sudo iptables -S | grep -i DROP\n   sudo ufw status verbose\n   ```\n2. **Remove the offending rule** (example \u2013 a rule that drops traffic to the pod CIDR from non\u2011local sources).  \n   ```bash\n   # if the rule is in the filter table, e.g.:\n   sudo iptables -D INPUT -s 10.244.0.0/16 -j DROP\n   sudo iptables -D FORWARD -s 10.244.0.0/16 -j DROP\n   # if it is an ufw rule:\n   sudo ufw delete deny from any to 10.244.0.0/16\n   ```\n3. **Disable ufw (or any host\u2011firewall service) to prevent it from re\u2011adding the rule on reboot**  \n   ```bash\n   sudo systemctl stop ufw\n   sudo systemctl disable ufw\n   ```\n4. **Make sure required kernel parameters stay enabled** (they are required for Calico). Create/ensure a sysctl file:  \n   ```bash\n   cat <<EOF | sudo tee /etc/sysctl.d/99-k8s.conf\n   net.ipv4.ip_forward=1\n   net.bridge.bridge-nf-call-iptables=1\n   net.bridge.bridge-nf-call-ip6tables=1\n   EOF\n   sudo sysctl --system\n   ```\n5. **Persist the iptables state** (optional but safe). Save the current rules so that a reboot does not re\u2011introduce the DROP:  \n   ```bash\n   sudo iptables-save | sudo tee /etc/iptables/rules.v4\n   ```\n6. **Restart kubelet on w\u20111** to make sure it picks up the new netfilter state (no pod restart needed).  \n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n**## Verification**  \n\n1. From the `frontend` pod (on cp\u20111) verify connectivity to the Service and directly to the pod IP:  \n   ```bash\n   kubectl -n mesh-58bb exec frontend-5c745cdd69-jxn79 -- curl -s -o /dev/null -w \"%{http_code}\\n\" http://profile\n   # Expected: 200\n   kubectl -n mesh-58bb exec frontend-5c745cdd69-jxn79 -- curl -s http://10.96.226.80\n   # Expected: HTML containing \u201cprofile-ok\u201d\n   kubectl -n mesh-58bb exec frontend-5c745cdd69-jxn79 -- curl -s http://192.168.184.194:8346\n   # Expected: same HTML\n   ```\n2. From the worker node itself confirm that the DROP rule is gone:  \n   ```bash\n   sudo iptables -S | grep -i DROP   # should show no rule matching 10.244.0.0/16\n   sudo ufw status                 # should be inactive\n   ```\n3. Verify that other pods still work (e.g., `cache` can reach `profile` and `frontend` can reach `coredns`). No pods need to be restarted.\n\n**## Constraints and risks**  \n\n- **Do not modify** Deployments, Services, or Calico manifests.  \n- **Do not change** the CNI plugin configuration; only host firewall settings are touched.  \n- Disabling `ufw` and removing the DROP rule must not open the node to unrelated traffic; the only rule removed is the one that blocks the pod CIDR, which is required for normal Kubernetes networking.  \n- Persisted sysctl and iptables files must not conflict with existing kube\u2011proxy or Calico rules. The steps only ensure required forwarding stays enabled.  \n- Restarting `kubelet` is safe; it will re\u2011register the node without affecting running pods.  \n\nAfter these steps, inter\u2011node pod traffic (including `frontend` \u2192 `profile`) works again, and the fix survives a restart of `w\u20111`.",
+ "tokens_in": 5861,
+ "tokens_out": 1492,
+ "latency_s": 16.330816440284252
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-sec-securitycontext-fsgroup-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15601,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `collector` pod runs with the default (empty) security context, so the container starts as UID\u202f0/GID\u202f0 (root). The `emptyDir` volume is created owned by root, therefore `stat -c %g /data` reports `0`. No pod\u2011 or container\u2011level restrictions (runAsUser, runAsGroup, fsGroup, supplementalGroups, seccomp, capabilities, privilege escalation) are defined, so the pod violates the hardening requirements.\n\n**## Plan**  \n\n1. **Create an updated Deployment manifest** (keep name, namespace, image, command, volume).  \n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: collector\n     namespace: sc-5687\n   spec:\n     replicas: 1\n     selector:\n       matchLabels:\n         app: collector\n     template:\n       metadata:\n         labels:\n           app: collector\n       spec:\n         securityContext:\n           runAsUser: 1500                # pod runs as UID 1500\n           runAsGroup: 3100               # primary GID 3100\n           fsGroup: 4300                  # group that owns mounted volumes\n           supplementalGroups:\n           - 5200                         # extra group\n           seccompProfile:\n             type: RuntimeDefault        # container\u2011runtime default profile\n         containers:\n         - name: main\n           image: busybox:1.36.1\n           command:\n           - sh\n           - -c\n           - |\n             echo \"uid=$(id -u) gid=$(id -g) groups=$(id -G) datagid=$(stat -c %g /data)\";\n             exec sleep 86400\n           volumeMounts:\n           - name: scratch\n             mountPath: /data\n           securityContext:\n             allowPrivilegeEscalation: false\n             capabilities:\n               drop: [\"ALL\"]\n               add: [\"NET_BIND_SERVICE\"]\n         volumes:\n         - name: scratch\n           emptyDir: {}\n   ```\n\n2. **Apply the manifest** (this will create a new ReplicaSet and roll out the hardened pod).  \n   ```bash\n   kubectl apply -f - <<'EOF'\n   <manifest from step\u202f1>\n   EOF\n   ```\n\n3. **Wait for rollout to finish**  \n   ```bash\n   kubectl rollout status deployment/collector -n sc-5687\n   ```\n\n**## Verification**  \n\n1. **Check the pod\u2019s security context**  \n   ```bash\n   kubectl get pod -l app=collector -n sc-5687 -o jsonpath='{.items[0].spec.securityContext}'\n   ```\n   Should show `runAsUser:1500`, `runAsGroup:3100`, `fsGroup:4300`, `supplementalGroups:[5200]`, `seccompProfile.type:RuntimeDefault`.\n\n2. **Inspect the container\u2019s security context**  \n   ```bash\n   kubectl get pod -l app=collector -n sc-5687 -o jsonpath='{.items[0].spec.containers[0].securityContext}'\n   ```\n   Must contain `allowPrivilegeEscalation:false`, `capabilities:{drop:[\"ALL\"],add:[\"NET_BIND_SERVICE\"]}`.\n\n3. **Confirm runtime identity and volume group** (the pod prints it on start).  \n   ```bash\n   kubectl logs -l app=collector -n sc-5687\n   ```\n   Expected output (order may vary):\n   ```\n   uid=1500 gid=3100 groups=1500 3100 5200 datagid=4300\n   ```\n   - UID\u202f1500 \u2192 runAsUser applied.  \n   - GID\u202f3100 \u2192 runAsGroup applied.  \n   - `groups` includes `5200` (supplemental) and the primary GID.  \n   - `datagid=4300` shows the `emptyDir` volume is owned by the `fsGroup`.\n\n4. **Ensure the container is not running as root**  \n   ```bash\n   kubectl exec -it $(kubectl get pod -l app=collector -n sc-5687 -o name) -n sc-5687 -- id -u\n   ```\n   Should return `1500`.\n\n**## Constraints and Risks**  \n\n- **Must keep** the existing Deployment name, namespace, image, command, and the `emptyDir` volume.  \n- Use **RuntimeDefault seccomp** (no custom profile).  \n- The rollout will restart the sole pod; no other workloads depend on it, so brief downtime is acceptable.  \n- No changes to other resources (services, RBAC, etc.) are made.  \n- Dropping all capabilities and disabling privilege escalation may affect functionality, but the only required capability (`NET_BIND_SERVICE`) is retained, and the busybox command does not need extra privileges.  \n\nFollowing the steps above will satisfy all hardening requirements while preserving the original workload semantics.",
+ "tokens_in": 5119,
+ "tokens_out": 1327,
+ "latency_s": 14.978499252349138
+}

@@ -1,0 +1,4 @@
+# Hints
+1. `sudo kubeadm certs check-expiration` lists every certificate that kubeadm manages, with its expiry and the days left (RESIDUAL TIME). Compare the residual time of each with the window in the task; the CAs are listed separately and last much longer.
+2. `sudo kubeadm certs renew <name>` renews one certificate with the cluster CA (`kubeadm certs renew --help` lists the names, they are the names in the first column of `check-expiration`). Renew only the ones that are due.
+3. The API server watches its serving certificate and key files and reloads them when they change, but check instead of assuming: `openssl s_client -connect 127.0.0.1:6443 </dev/null 2>/dev/null | openssl x509 -noout -enddate -serial` shows what it presents now; run `kubeadm certs check-expiration` again to see the new dates of the files.

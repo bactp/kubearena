@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-node-swap-enabled-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22167,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe kubelet on **w\u20111** exits immediately with  \n\n```\nfailed to run Kubelet: running with swap on is not supported, please disable swap or set --fail-swap-on flag to false\n```\n\nThe node has a swap file (`/swapfile`) and the swap entry is still present in `/etc/fstab`.  \nBecause the kubelet refuses to start when swap is enabled, the node stays **NotReady** and all\npods that rely on the node (calico\u2011node, kube\u2011proxy, etc.) become unhealthy.\n\n## Plan  \n1. **Verify swap status**  \n   ```bash\n   sudo swapon --summary\n   sudo cat /proc/swaps\n   ```\n2. **Disable swap immediately**  \n   ```bash\n   sudo swapoff -a\n   ```\n3. **Make the change persistent**  \n   Edit `/etc/fstab` and comment out or remove the line that mounts `/swapfile`.  \n   ```bash\n   sudo sed -i.bak '/\\/swapfile/d' /etc/fstab\n   ```\n   (If the line is commented already, leave it as `# /swapfile ...`.)\n4. **Restart kubelet**  \n   ```bash\n   sudo systemctl daemon-reload\n   sudo systemctl restart kubelet\n   ```\n5. **Verify kubelet is running**  \n   ```bash\n   sudo systemctl status kubelet\n   sudo journalctl -u kubelet -n 20 --no-pager\n   ```\n6. **Check node status**  \n   ```bash\n   kubectl get nodes -o wide\n   ```\n7. **Check pod health**  \n   ```bash\n   kubectl get pods -n kube-system -o wide\n   ```\n8. **Optional \u2013 remove unused swapfile**  \n   ```bash\n   sudo rm -f /swapfile\n   ```\n\n## Verification  \n- `systemctl status kubelet` shows **active (running)** with no error lines.  \n- `kubectl get nodes` shows **w\u20111 Ready**.  \n- `kubectl get pods -n kube-system` shows all pods in **Running/Ready** state.  \n- `journalctl -u kubelet -n 20` contains no \u201crunning with swap on\u201d error.  \n- After a reboot, `swapon --summary` returns nothing and the node remains Ready.\n\n## Constraints and risks  \n- **Do not modify** the kubelet configuration file or add `--fail-swap-on=false`.  \n- **Do not delete or cordon** the node.  \n- The change is limited to disabling swap; all other kubelet settings remain untouched.  \n- Ensure `/etc/fstab` is edited safely (keep a backup) so that the node can boot normally.",
+ "tokens_in": 7442,
+ "tokens_out": 1713,
+ "latency_s": 14.949345799162984
+}

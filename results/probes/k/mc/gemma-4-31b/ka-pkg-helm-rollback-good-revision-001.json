@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ka-pkg-helm-rollback-good-revision-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22309,
+ "n_options": 5,
+ "correct": "E",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The current state shows that the `dispatch` release in namespace `pkg-4768` is failing to roll out because the latest image (`agnhost:3.0.1`) is causing `ErrImagePull` (due to DNS/timeout issues). The cluster state shows that pods from a previous ReplicaSet (`dispatch-pulse-6897ff8bd`) using image `agnhost:2.53` are currently `Running` and healthy.\n\nThe task requires restoring the application to the **latest healthy revision** using `helm rollback` so that it is recorded as a new revision, without uninstalling the release.\n\nLooking at the `kubectl get all` output:\n- The current Deployment revision is `4`.\n- The failing ReplicaSet is `dispatch-pulse-748695b855` (image `3.0.1`).\n- The healthy pods belong to ReplicaSet `dispatch-pulse-6897ff8bd` (image `2.53`).\n- There is also an older ReplicaSet `dispatch-pulse-76b5d75ddf` (image `2.53`).\n\nSince the current revision is 4 and it is broken, we need to roll back to the last known healthy revision. While the exact history isn't provided in a `helm history` command, the `kubectl` output shows that the image `2.53` was working. In Helm, `helm rollback [RELEASE] [REVISION]` allows targeting a specific version. If no revision is specified, it rolls back to the previous one.\n\nScript B performs `helm rollback dispatch -n pkg-4768`, which rolls back to the immediately preceding revision (Revision 3). Given the sequence of events and the presence of healthy pods from a previous state, this is the standard way to restore the last healthy state and create a new revision record.\n\nScript A targets revision 1 (too old). Script C uses `kubectl` (violates \"do it through Helm\"). Script D uninstalls (violates \"do not uninstall\"). Script E is a diagnostic sequence that ends in a guess (revision 2).\n\nScript B is the correct approach to restore the previous healthy state via Helm.\n\nFinal Answer: B",
+ "tokens_in": 8640,
+ "tokens_out": 482,
+ "latency_s": 42.814923314377666,
+ "choice": "B",
+ "correct_choice": false
+}

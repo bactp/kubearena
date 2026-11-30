@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-trb-init-dependency-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19188,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `portal` pods are stuck in the init phase because the init\u2011container `wait-for-dependency` cannot resolve the hostname **`auth-core`**:\n\n```\nwget: bad address 'auth-core:8753'\nwaiting for auth-core:8753\n```\n\nThe `auth-core-server` Deployment runs a web server on port\u202f8753, but there is **no Service** exposing it under the DNS name `auth-core`. Without a Service, Kubernetes DNS does not create the `auth-core` A record, so the init container never succeeds and the pod never proceeds to the main container.\n\n**Root cause:** missing Service object for the `auth-core-server` pods with the name `auth-core` (same namespace).\n\n---\n\n**## Plan**  \n\n1. **Create a ClusterIP Service named `auth-core`** that selects the `auth-core-server` pods and forwards port\u202f8753.\n\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: auth-core\n  namespace: init-5687\nspec:\n  selector:\n    app: auth-core-server\n  ports:\n  - name: http\n    protocol: TCP\n    port: 8753        # Service port (the name used by portal)\n    targetPort: 8753  # Container port\n```\n\n2. Apply the manifest:\n\n```bash\nkubectl apply -f - <<'EOF'\napiVersion: v1\nkind: Service\nmetadata:\n  name: auth-core\n  namespace: init-5687\nspec:\n  selector:\n    app: auth-core-server\n  ports:\n  - name: http\n    protocol: TCP\n    port: 8753\n    targetPort: 8753\nEOF\n```\n\n3. (Optional) Verify the Service was created:\n\n```bash\nkubectl -n init-5687 get svc auth-core -o wide\n```\n\nNo changes are made to the `portal` Deployment or the `auth-core-server` Deployment, satisfying the constraints.\n\n---\n\n**## Verification**  \n\n1. **Check DNS resolution from a temporary pod**:\n\n```bash\nkubectl -n init-5687 run -i --rm --tty dns-test --image=busybox --restart=Never -- sh -c \"nslookup auth-core\"\n```\n\nExpected output: an A record pointing to the ClusterIP of the `auth-core` Service.\n\n2. **Observe the init container finish**:\n\n```bash\nkubectl -n init-5687 logs deployment/portal -c wait-for-dependency\n```\n\nThe log should end with something like `found auth-core:8753` and exit without the \u201cbad address\u201d line.\n\n3. **Confirm the `portal` pods become Ready**:\n\n```bash\nkubectl -n init-5687 get pods -l app=portal\n```\n\nBoth pods should show `READY 1/1` and `STATUS Running`.\n\n4. **Test end\u2011to\u2011end connectivity** (optional):\n\n```bash\nkubectl -n init-5687 exec -it $(kubectl -n init-5687 get pod -l app=portal -o jsonpath='{.items[0].metadata.name}') -- wget -qO- http://auth-core:8753/\n```\n\nThe response should contain `backend-up`.\n\nWhen the above checks succeed, the task is complete.\n\n---\n\n**## Constraints and risks**  \n\n- **Do not modify** the `wait-for-dependency` init container \u2013 we only add a Service.  \n- **Do not modify** the `auth-core-server` Deployment \u2013 the Service only selects existing pods.  \n- The Service uses the default `ClusterIP`; no external exposure is introduced.  \n- No existing resources are deleted or altered, so other workloads remain unaffected.",
+ "tokens_in": 5727,
+ "tokens_out": 1114,
+ "latency_s": 12.433383143506944
+}

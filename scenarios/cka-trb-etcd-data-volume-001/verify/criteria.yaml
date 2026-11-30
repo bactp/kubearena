@@ -1,0 +1,89 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-etcd-data-volume-001
+# The candidate works on etcd, so the API may be down at grading time: everything API-related runs on cp-1 (node.cmd),
+# with the node's super-admin kubeconfig (system:masters), so that a dead API or missing RBAC is a FAIL, not an error.
+criteria:
+  - id: hostpath_restored
+    invariant: manifest_fixed
+    required: true
+    failure_class: goal-not-reached
+    check:
+      type: node.cmd
+      node: cp-1
+      cmd: "yq '.spec.volumes[] | select(.name == \"etcd-data\") | .hostPath.path' /etc/kubernetes/manifests/etcd.yaml"
+      stdout_regex: '\A/var/lib/etcd\s*\Z'
+      timeout_seconds: 20
+
+  - id: mount_kept
+    invariant: etcd_otherwise_intact
+    required: true
+    failure_class: goal-not-reached
+    check:
+      type: node.cmd
+      node: cp-1
+      cmd: "yq '.spec.containers[0].volumeMounts[] | select(.name == \"etcd-data\") | .mountPath' /etc/kubernetes/manifests/etcd.yaml"
+      stdout_regex: '\A/var/lib/etcd\s*\Z'
+      timeout_seconds: 20
+
+  - id: api_ready
+    invariant: api_serving
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/super-admin.conf --request-timeout=10s get --raw /readyz", stdout_regex: '^ok$', timeout_seconds: 30}
+
+  - id: marker_back
+    invariant: original_data_back
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/super-admin.conf --request-timeout=10s -n {{ns}} get configmap {{app}}-notes -o jsonpath='{.data.ticket}'", stdout_regex: '^CHG-{{ticket}}$', timeout_seconds: 30}
+
+  - id: marker_in_etcd
+    invariant: original_data_back
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: node.cmd
+      node: cp-1
+      cmd: etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/configmaps/{{ns}}/{{app}}-notes --keys-only 2>&1
+      stdout_regex: '^/registry/configmaps/{{ns}}/{{app}}-notes$'
+      timeout_seconds: 30
+
+  - id: admin_allowed
+    invariant: original_data_back
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s auth can-i '*' '*' -A", stdout_regex: '^yes$', timeout_seconds: 30}
+
+  - id: node_ready
+    invariant: original_data_back
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/super-admin.conf --request-timeout=10s get node cp-1 -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'", stdout_regex: '^True$', timeout_seconds: 30}
+
+  - id: etcd_manifest_intact
+    invariant: etcd_otherwise_intact
+    required: true
+    failure_class: collateral-damage
+    check:
+      type: node.file
+      node: cp-1
+      path: /etc/kubernetes/manifests/etcd.yaml
+      regex: '(?s)\A(?=.*^kind: Pod$)(?=.*^\s*- etcd$)(?=.*^\s*- --client-cert-auth=true$)(?=.*^\s*- --data-dir=/var/lib/etcd$)(?=.*^\s*- --listen-client-urls=https://127\.0\.0\.1:2379,)'
+
+  - id: etcd_data_dir
+    invariant: etcd_otherwise_intact
+    required: true
+    failure_class: collateral-damage
+    check: {type: node.cmd, node: cp-1, cmd: "test -d /var/lib/etcd/member/snap && test ! -L /var/lib/etcd && echo data_ok", stdout_regex: '^data_ok$', timeout_seconds: 20}
+
+  - id: apiserver_manifest
+    invariant: apiserver_untouched
+    required: true
+    failure_class: collateral-damage
+    check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-apiserver.yaml, unchanged: true}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-svc-stale-endpointslice-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17548,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe Service `shipping` has **no selector** (`Selector: <none>`). Without a selector Kubernetes does not know which Pods belong to the Service, so no Endpoints are created (`Endpoints: <none>`). Consequently traffic sent to `shipping` never reaches the `shipping` Deployment pods.\n\n**## Plan**  \n\n1. **Add the correct selector** (`app=shipping`) to the existing Service without recreating it.  \n   ```bash\n   kubectl -n eps-58bb patch service shipping \\\n     --type=merge -p '{\"spec\":{\"selector\":{\"app\":\"shipping\"}}}'\n   ```\n\n   *Why patch?* \u2013 A strategic\u2011merge patch updates only the `spec.selector` field, preserving the existing `ClusterIP`, ports, annotations, etc., satisfying the \u201cdo not delete/recreate\u201d requirement.\n\n2. **(Optional) Verify the Service object now contains the selector**:  \n   ```bash\n   kubectl -n eps-58bb get service shipping -o yaml | grep selector -A2\n   ```\n\n**## Verification**  \n\n1. **Endpoints are populated**:  \n   ```bash\n   kubectl -n eps-58bb get endpoints shipping\n   ```\n   Expected output (addresses will match the pod IPs, e.g. `192.168.193.134,192.168.193.135`).\n\n2. **Service resolves DNS and returns the expected page**:  \n   ```bash\n   POD_IP=$(kubectl -n eps-58bb get pod -l app=shipping -o jsonpath='{.items[0].status.podIP}')\n   curl -s http://shipping.eps-58bb.svc.cluster.local/\n   ```\n   The response should contain the string `shipping in-cluster`.\n\n3. **Future pod replacements are automatically selected** \u2013 create a new pod with the same label and confirm it appears in the Endpoints list:\n   ```bash\n   kubectl -n eps-58bb scale deployment shipping --replicas=3\n   kubectl -n eps-58bb get endpoints shipping\n   ```\n   The new pod\u2019s IP should be listed without any further Service changes.\n\n**## Constraints and Risks**  \n\n- **Do not delete or recreate the Service** \u2013 the patch operation modifies the existing object, preserving its `ClusterIP` (10.110.235.101) which clients already use.  \n- **Do not modify the Deployment** \u2013 the fix only touches the Service.  \n- **No impact on other resources** \u2013 the patch is limited to `spec.selector`; all other Service fields remain unchanged.  \n- **Risk of accidental field removal** \u2013 using `--type=merge` with a JSON patch that only sets `spec.selector` avoids overwriting other spec sections.  \n\nAfter the patch, the Service will continuously select any pod bearing `app=shipping`, satisfying the requirement that requests always reach the Deployment pods, even after they are replaced.",
+ "tokens_in": 5595,
+ "tokens_out": 833,
+ "latency_s": 10.892520854249597
+}

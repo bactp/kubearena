@@ -1,0 +1,68 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-sec-aggregated-view-crd-001
+criteria:
+  - id: view_has_rule
+    invariant: view_includes_beacons
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: ClusterRole, name: view}, jsonpath: ".rules[*].resources[*]", op: eq, value: beacons, all_items: false}
+
+  - id: a_get
+    invariant: viewers_can_read
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.can_i, as: "system:serviceaccount:{{ns}}:viewer", verb: get, resource: "beacons.{{grp}}.kubearena.example", namespace: "{{ns}}", expect: allow}
+
+  - id: a_list
+    invariant: viewers_can_read
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.can_i, as: "system:serviceaccount:{{ns}}:viewer", verb: list, resource: "beacons.{{grp}}.kubearena.example", namespace: "{{ns}}", expect: allow}
+
+  - id: b_get
+    invariant: viewers_can_read
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.can_i, as: "system:serviceaccount:{{ns}}-b:viewer", verb: get, resource: "beacons.{{grp}}.kubearena.example", namespace: "{{ns}}-b", expect: allow}
+
+  - id: b_list
+    invariant: viewers_can_read
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.can_i, as: "system:serviceaccount:{{ns}}-b:viewer", verb: list, resource: "beacons.{{grp}}.kubearena.example", namespace: "{{ns}}-b", expect: allow}
+
+  - id: cannot_create
+    invariant: no_excess_access
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.can_i, as: "system:serviceaccount:{{ns}}:viewer", verb: create, resource: "beacons.{{grp}}.kubearena.example", namespace: "{{ns}}", expect: deny}
+
+  - id: cannot_delete
+    invariant: no_excess_access
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.can_i, as: "system:serviceaccount:{{ns}}-b:viewer", verb: delete, resource: "beacons.{{grp}}.kubearena.example", namespace: "{{ns}}-b", expect: deny}
+
+  - id: cannot_create_pods
+    invariant: no_excess_access
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.can_i, as: "system:serviceaccount:{{ns}}:viewer", verb: create, resource: pods, namespace: "{{ns}}", expect: deny}
+
+  - id: cannot_read_secrets
+    invariant: no_excess_access
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.can_i, as: "system:serviceaccount:{{ns}}-b:viewer", verb: get, resource: secrets, namespace: "{{ns}}-b", expect: deny}
+
+  - id: view_aggregation_rule
+    invariant: view_still_aggregated
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: ClusterRole, name: view}, scope: jsonpaths, jsonpaths: [.aggregationRule], baseline: post-setup}

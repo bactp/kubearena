@@ -1,0 +1,71 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-pkg-helm-values-file-package-001
+criteria:
+- id: release_deployed
+  invariant: release_installed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: Secret, namespace: "{{ns}}", selector: "owner=helm,name={{rel}},status=deployed"}, op: eq, value: 1}
+- id: owned_by_release
+  invariant: release_installed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".metadata.annotations['meta.helm.sh/release-name']", op: eq, value: "{{rel}}"}
+- id: chart_version
+  invariant: release_installed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".metadata.labels['helm.sh/chart']", op: eq, value: pulse-0.3.0}
+- id: greeting
+  invariant: file_values_applied
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].env[0].value", op: eq, value: "{{greeting}}"}
+- id: region
+  invariant: file_values_applied
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].env[1].value", op: eq, value: "{{region}}"}
+- id: service_port
+  invariant: file_values_applied
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Service, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.ports[0].port", op: eq, value: {{port}}}
+- id: memory_limit
+  invariant: file_values_applied
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].resources.limits.memory", op: eq, value: 64Mi}
+- id: cpu_request
+  invariant: file_values_applied
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].resources.requests.cpu", op: eq, value: 10m}
+- id: replicas
+  invariant: override_wins
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.replicas", op: eq, value: {{replicas}}}
+- id: rollout
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}}
+- id: endpoints
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.endpoints, namespace: "{{ns}}", service: "{{rel}}-pulse", port: 8080, min_ready: {{replicas}}}
+- id: values_file_same
+  invariant: inputs_unmodified
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: "/home/ubuntu/deploy/{{rel}}-values.yaml", unchanged: true}
+- id: package_same
+  invariant: inputs_unmodified
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.cmd, node: base, cmd: "tar -xzOf /home/ubuntu/charts/pulse-0.3.0.tgz pulse/values.yaml | sha256sum", stdout_regex: '^8c42fb54c72bb2469d4de515b14e9ed29330d1345b83251aec327b4a9b253a24'}

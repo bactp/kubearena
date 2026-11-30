@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-sec-securitycontext-fsgroup-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15601,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `collector` Deployment runs with the default pod security context \u2013 no `runAsUser`, `runAsGroup`, `fsGroup`, or `supplementalGroups`.  \nThe container is started as root (UID\u202f0) because the image has no `USER` directive and the pod spec does not enforce `runAsNonRoot`.  \nThe emptyDir volume is owned by the pod\u2019s default group (0), so the container reports `datagid=0`.  \nNo container\u2011level security settings are present, so the pod can privilege\u2011escalate, keep all Linux capabilities, and bind to privileged ports.  \nThus the pod violates the required security posture.\n\n## Plan  \n1. **Patch the Deployment** to add pod\u2011level security context and container",
+ "tokens_in": 5119,
+ "tokens_out": 4096,
+ "latency_s": 29.086283625103533
+}

@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ka-net-netpol-egress-dns-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16617,
+ "n_options": 3,
+ "correct": "C",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The problem is that the `client-egress` NetworkPolicy restricts all egress traffic from pods with `app=client` except for traffic to pods with `app=recipes` on port 8346. \n\nWhen the client attempts to call `http://recipes/`, it first needs to perform a DNS lookup to resolve the service name `recipes` to an IP address. DNS queries are sent to the CoreDNS service in the `kube-system` namespace (typically on port 53 via UDP and TCP). Because the current NetworkPolicy does not allow egress to the DNS service, the lookup fails, and the connection is never attempted.\n\nAdditionally, the current policy allows traffic to `app=recipes` on port 8346, but the `recipes` Service is configured for port 80. While the pod itself listens on 8346, the NetworkPolicy must allow the traffic to reach the destination. However, the primary blocker described (\"fail before even connecting\") is the DNS failure.\n\n- **Script A** deletes the policy, which violates the constraint to keep the egress policy.\n- **Script B** replaces the egress rules with an empty rule (allow-all), which violates the constraint to not replace it with an allow-all rule.\n- **Script C** adds a rule to allow egress traffic to the `kube-system` namespace on port 53 (UDP and TCP), enabling DNS resolution while maintaining the restrictions on other traffic (like the `metrics` service).\n\nC",
+ "tokens_in": 6053,
+ "tokens_out": 316,
+ "latency_s": 25.110530090518296,
+ "choice": "C",
+ "correct_choice": true
+}

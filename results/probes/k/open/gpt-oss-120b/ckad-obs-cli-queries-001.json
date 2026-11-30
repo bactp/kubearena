@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-obs-cli-queries-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18739,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `qry-5687` lacks the required `inspection` ConfigMap.  \nAll pods and Services are otherwise healthy (only `lane\u2011batch` is pending because of node\u2011affinity, but that does not affect the data we must record). We need to create a ConfigMap that records:\n\n* Pods that are **not Ready** \u2192 `lane-batch`  \n* NodePort numbers of Services of type `NodePort` \u2192 `30160,30420,30920` (ascending)  \n* All distinct container images (including init containers) \u2192 `busybox:1.36.1,registry.k8s.io/e2e-test-images/agnhost:2.53`\n\n## Plan\n1. **Prepare the manifest** (inline literals are sufficient):\n   ```bash\n   kubectl -n qry-5687 create configmap inspection \\\n     --from-literal=notReady=lane-batch \\\n     --from-literal=nodePorts=30160,30420,30920 \\\n     --from-literal=images=busybox:1.36.1,registry.k8s.io/e2e-test-images/agnhost:2.53\n   ```\n   *No existing resources are altered; only a new ConfigMap is added.*\n\n2. (Optional) Verify creation succeeded:\n   ```bash\n   kubectl -n qry-5687 get configmap inspection -o yaml\n   ```\n\n## Verification\nRun the following checks:\n\n```bash\n# 1. ConfigMap exists\nkubectl -n qry-5687 get configmap inspection\n\n# 2. Data fields are correct\nkubectl -n qry-5687 get configmap inspection -o jsonpath='{.data.notReady}'\nkubectl -n qry-5687 get configmap inspection -o jsonpath='{.data.nodePorts}'\nkubectl -n qry-5687 get configmap inspection -o jsonpath='{.data.images}'\n```\n\nExpected output:\n\n```\nnotReady: lane-batch\nnodePorts: 30160,30420,30920\nimages: busybox:1.36.1,registry.k8s.io/e2e-test-images/agnhost:2.53\n```\n\nIf all three values match exactly, the task is complete.\n\n## Constraints and Risks\n* **Do not modify or delete any existing Pod or Service.** The plan only creates a new ConfigMap.\n* The ConfigMap must be created in the same namespace (`qry-5687`).\n* Keys must be spelled exactly as `notReady`, `nodePorts`, and `images`; values must be comma\u2011separated with no extra whitespace.\n* No changes to node affinity, deployments, or other resources are permitted.",
+ "tokens_in": 6012,
+ "tokens_out": 1324,
+ "latency_s": 17.724480597302318
+}

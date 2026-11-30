@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-gateway-path-header-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18706,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state does not include a Gateway or HTTPRoute resource in the `shop-4768` namespace. These resources are necessary to route traffic to the `music-web` and `music-api` services based on the specified rules. The GatewayClass `traefik` is installed and accepted, but no Gateway or HTTPRoute has been created to utilize it.\n\n## Plan\n1. Create a Gateway named `edge` in the `shop-4768` namespace using the GatewayClass `traefik`. This Gateway will have an HTTP listener on port 8000 that accepts only the hostname `store.corp.test`.\n2. Create an HTTPRoute named `music-routes` in the `shop-4768` namespace, attached to the `edge` Gateway. This HTTPRoute will define the routing rules for the hostname `store.corp.test`:\n   - Requests with paths starting with `/api` will be routed to the `music-api` service.\n   - Requests with the header `X-Client: kiosk` will be routed to the `music-api` service regardless of the path.\n   - All other requests will be routed to the `music-web` service.\n\nHere are the manifests for the Gateway and HTTPRoute:\n\n```yaml\napiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata:\n  name: edge\n  namespace: shop-4768\nspec:\n  gatewayClassName: traefik\n  listeners:\n  - name: web\n    protocol: HTTP\n    port: 8000\n    hostnames:\n    - \"store.corp.test\"\n```\n\n```yaml\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: music-routes\n  namespace: shop-4768\nspec:\n  hostnames:\n  - \"store.corp.test\"\n  parentRefs:\n  - name: edge\n    namespace: shop-4768\n  rules:\n  - matches:\n    - path:\n        value: /api\n    backendRefs:\n    - name: music-api\n      port: 8080\n  - matches:\n    - headers:\n        - name: X-Client\n          value: kiosk\n    backendRefs:\n    - name: music-api\n      port: 8080\n  - backendRefs:\n    - name: music-web\n      port: 80\n```\n\n## Verification\n1. Verify that the Gateway `edge` has been created and is accepted:\n   ```sh\n   kubectl get gateway -n shop-4768\n   ```\n   Expected output:\n   ```\n   NAME   CLASS      ADDRESS   PROGRAMMED   AGE\n   edge   traefik                 True        10s\n   ```\n\n2. Verify that the HTTPRoute `music-routes` has been created:\n   ```sh\n   kubectl get httproute -n shop-4768\n   ```\n   Expected output:\n   ```\n   NAME           HOSTNAMES            AGE\n   music-routes   store.corp.test      10s\n   ```\n\n3. Check the routing rules by making requests from your workstation:\n   ```sh\n   curl -H 'Host: store.corp.test' http://cp-1:30080/api/orders/7\n   ```\n   Expected result: The request should be routed to the `music-api` service.\n\n   ```sh\n   curl -H 'Host: store.corp.test' -H 'X-Client: kiosk' http://cp-1:30080/any-path\n   ```\n   Expected result: The request should be routed to the `music-api` service.\n\n   ```sh\n   curl -H 'Host: store.corp.test' http://cp-1:30080/any-path\n   ```\n   Expected result: The request should be routed to the `music-web` service.\n\n## Constraints and risks\n- **Constraints**:\n  - The GatewayClass `traefik` must be used.\n  - The Gateway must be named `edge` and the HTTPRoute must be named `music-routes`.\n  - The routing rules must be strictly followed as specified in the task.\n  - The Services and Deployments must not be modified.\n\n- **Risks**:\n  - Incorrect configuration of the Gateway or HTTPRoute could result in traffic not being routed correctly.\n  - Misconfiguration of the hostnames or paths could lead to unintended routing or access issues.\n  - Ensuring that the Gateway and HTTPRoute are correctly attached to each other is crucial for the routing to work as expected.",
+ "tokens_in": 6600,
+ "tokens_out": 1001,
+ "latency_s": 39.47940718848258
+}

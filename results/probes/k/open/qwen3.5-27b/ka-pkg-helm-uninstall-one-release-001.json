@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-pkg-helm-uninstall-one-release-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19227,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `pkg-58bb` contains a Helm release named `trial-batch` that is no longer required. Currently, this release manages a Deployment (`trial-batch-pulse`), a Service (`trial-batch-pulse`), and associated ReplicaSets/Pods. The task requires removing these resources and ensuring Helm has no record of the release (including uninstall history). The `main-line` release and the `handover-notes` ConfigMap must remain untouched.\n\n## Plan\n1. Uninstall the `trial-batch` release and purge its history from Helm:\n   ```bash\n   helm uninstall trial-batch -n pkg-58bb --wait\n   ```\n   *Note: The `--wait` flag ensures the command blocks until the resources are fully deleted. By default, `helm uninstall` removes the release from the Helm history (it does not leave an \"uninstalled\" entry).*\n\n2. Verify that the Helm release is gone:\n   ```bash\n   helm list -n pkg-58bb\n   ```\n   This should only show `main-line`.\n\n3. If any orphaned resources remain (unlikely with `--wait`), manually delete them (though `helm uninstall` handles this):\n   ```bash\n   kubectl delete deployment trial-batch-pulse -n pkg-58bb --ignore-not-found\n   kubectl delete service trial-batch-pulse -n pkg-58bb --ignore-not-found\n   ```\n\n## Verification\n1. Confirm `trial-batch` is not in the Helm release list:\n   ```bash\n   helm list -n pkg-58bb\n   ```\n   **Expected Output:** Only `main-line` is listed.\n\n2. Confirm the Deployment and Service are gone:\n   ```bash\n   kubectl get deploy,svc -n pkg-58bb\n   ```\n   **Expected Output:** Only `main-line-pulse` deployment and service are present.\n\n3. Confirm `main-line` pods are still running:\n   ```bash\n   kubectl get pods -n pkg-58bb\n   ```\n   **Expected Output:** Two pods named `main-line-pulse-*` are Running.\n\n4. Confirm `handover-notes` ConfigMap exists:\n   ```bash\n   kubectl get configmap handover-notes -n pkg-58bb\n   ```\n   **Expected Output:** The ConfigMap is present.\n\n## Constraints and risks\n- **Do not delete the namespace:** The task explicitly states the namespace must stay.\n- **Do not touch `main-line`:** Ensure no commands target `main-line` or use wildcards that might affect it.\n- **Do not touch `handover-notes`:** This ConfigMap is independent of Helm releases but must be preserved.\n- **Helm history:** The requirement \"no stored revisions, not even as 'uninstalled' history\" is satisfied by `helm uninstall` (which removes the release from the history file). If `helm history` is run, `trial-batch` should not appear.\n- **Resource cleanup:** Ensure all resources created by `trial-batch` (Deployment, Service, ReplicaSets, Pods) are fully deleted. The `--wait` flag in `helm uninstall` helps ensure this.",
+ "tokens_in": 6494,
+ "tokens_out": 695,
+ "latency_s": 20.523986478336155
+}

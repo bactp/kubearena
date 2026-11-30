@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-pv-bind-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18669,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe PVC `datalake-claim` requests **2\u202fGi** of storage, `ReadWriteOnce`, and the StorageClass **tier1**.  \nThe only PV that could satisfy it is `datalake-vol`, but it has:  \n\n* `storageClassName: archive` (mismatch)  \n* `capacity: 1Gi` (mismatch)  \n* `accessModes: RWO` (matches)  \n\nBecause the PV\u2019s class and size do not match the PVC, the claim remains **Pending** and the pod cannot be scheduled.  \nThe StorageClass **tier1** does not exist, so even after patching the PV the claim would still stay pending.  \nThe claim itself must not be deleted or recreated \u2013 we must adjust the PV so that it satisfies the claim.\n\n## Plan  \n1. **Create the missing StorageClass**  \n   ```bash\n   kubectl apply -f - <<EOF\n   apiVersion: storage.k8s.io/v1\n   kind: StorageClass\n   metadata:\n     name: tier1\n   provisioner: rancher.io/local-path\n   volumeBindingMode: WaitForFirstConsumer\n   EOF\n   ```\n\n2. **Patch the PV to match the PVC**  \n   ```bash\n   kubectl patch pv datalake-vol -n bind-58bb --type=json -p='[\n     {\"op\":\"replace\",\"path\":\"/spec/storageClassName\",\"value\":\"tier1\"},\n     {\"op\":\"replace\",\"path\":\"/spec/capacity/storage\",\"value\":\"2Gi\"}\n   ]'\n   ```\n\n   *The PV is still `Available`, so the patch is allowed. No deletion or recreation of the PV is performed.*\n\n3. **(Optional) Delete the stuck pod** \u2013 the ReplicaSet will recreate it automatically once the claim is bound.  \n   ```bash\n   kubectl delete pod datalake-64b85699d4-ml99w -n bind-58bb\n   ```\n\n   *If the pod is still pending after the PV patch, deleting it forces a reschedule.*\n\n## Verification  \nRun the following commands and confirm the expected output:\n\n| Command | Expected Result |\n|---------|-----------------|\n| `kubectl get sc tier1` | Shows the StorageClass exists. |\n| `kubectl get pv datalake-vol -o jsonpath='{.spec.storageClassName}'` | `tier1` |\n| `kubectl get pv datalake-vol -o jsonpath='{.spec.capacity.storage}'` | `2Gi` |\n| `kubectl get pvc datalake-",
+ "tokens_in": 5943,
+ "tokens_out": 4096,
+ "latency_s": 34.64909839164466
+}

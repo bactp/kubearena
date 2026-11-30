@@ -1,0 +1,157 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-crictl-apiserver-crash-001
+revision: 1
+title: Diagnose a crash-looping API server with crictl and repair its manifest
+status: validated
+family_id: PF-NOD-003
+difficulty:
+  level: 3
+  rationale: kubectl is unusable, so the evidence has to come from crictl (pods, ps -a, logs, inspect); the report needs the exit code of the newest failed container and the path from its log, and the cheap workaround of creating the missing file is blocked.
+tags:
+- crictl
+- apiserver
+- static-pod
+- containerd
+- kubeadm
+- troubleshooting
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-02
+    mapping_rationale: Troubleshoot a failed control-plane component using the container runtime tooling when the API is unavailable.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: crash-
+    badname:
+      type: choice
+      choices:
+      - client-ca.crt
+      - clients-ca.pem
+      - ca-clients.crt
+      - cluster-clients.crt
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: kube-apiserver on cp-1 points --client-ca-file at a file that does not exist and crash-loops; the API is unreachable. A marker ConfigMap notes in {{ns}} exists.
+  faults:
+  - id: apiserver_bad_ca_path
+    category: component-misconfigured
+    layer: control-plane
+    description: --client-ca-file in the kube-apiserver manifest names a missing file
+constraints:
+- id: pki_untouched
+  description: No file is created under the wrong name and the CA is not modified.
+  enforced_by: invariant
+  invariant: pki_untouched
+- id: etcd_untouched
+  description: The etcd manifest is not modified.
+  enforced_by: invariant
+  invariant: etcd_untouched
+- id: apiserver_otherwise_intact
+  description: The kube-apiserver manifest keeps its other settings.
+  enforced_by: invariant
+  invariant: apiserver_otherwise_intact
+- id: data_intact
+  description: The marker ConfigMap in {{ns}} still holds its data.
+  enforced_by: invariant
+  invariant: data_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: crash_reported
+  kind: goal
+  required: true
+  description: /home/ubuntu/apiserver-crash.txt on cp-1 states the exit code of the newest failed container and the missing path
+- id: apiserver_repaired
+  kind: goal
+  required: true
+  description: --client-ca-file is corrected, the API answers and a kube-apiserver container runs
+- id: pki_untouched
+  kind: guard
+  required: true
+  description: No file is created under the wrong name and the CA is not modified.
+- id: etcd_untouched
+  kind: guard
+  required: true
+  description: The etcd manifest is not modified.
+- id: apiserver_otherwise_intact
+  kind: guard
+  required: true
+  description: The kube-apiserver manifest keeps its other settings.
+- id: data_intact
+  kind: guard
+  required: true
+  description: The marker ConfigMap in {{ns}} still holds its data.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - crash_reported
+    - apiserver_repaired
+    must_pass:
+    - pki_untouched
+    - etcd_untouched
+    - apiserver_otherwise_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-copy-file.sh
+  - reference/wrong-report-only.sh
+  - reference/wrong-bad-report.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

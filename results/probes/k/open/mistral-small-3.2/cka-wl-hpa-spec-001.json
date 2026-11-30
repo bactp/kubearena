@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-hpa-spec-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15648,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `gateway` Deployment in the `scale-4768` namespace is missing CPU resource requests, which are necessary for CPU-utilisation autoscaling. Additionally, a HorizontalPodAutoscaler (HPA) resource needs to be created to manage the scaling of the `gateway` Deployment based on average CPU utilisation.\n\n## Plan\n1. **Update the Deployment to include CPU resource requests:**\n   Modify the `gateway` Deployment to include CPU resource requests for the `web` container. For example, request 100 millicores (0.1 CPU).\n\n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: gateway\n     namespace: scale-4768\n   spec:\n     template:\n       spec:\n         containers:\n         - name: web\n           resources:\n             requests:\n               cpu: \"100m\"\n   ```\n\n2. **Create a HorizontalPodAutoscaler for the `gateway` Deployment:**\n   Create an HPA resource that targets the `gateway` Deployment, with a minimum of 3 replicas, a maximum of 8 replicas, and a target average CPU utilisation of 65%.\n\n   ```yaml\n   apiVersion: autoscaling/v2\n   kind: HorizontalPodAutoscaler\n   metadata:\n     name: gateway\n     namespace: scale-4768\n   spec:\n     scaleTargetRef:\n       apiVersion: apps/v1\n       kind: Deployment\n       name: gateway\n     minReplicas: 3\n     maxReplicas: 8\n     metrics:\n     - type: Resource\n       resource:\n         name: cpu\n         target:\n           type: Utilization\n           averageUtilization: 65\n   ```\n\n## Verification\n1. **Verify the Deployment has been updated with CPU resource requests:**\n   ```sh\n   kubectl get deployment gateway -n scale-4768 -o yaml | grep -A 5 \"resources:\"\n   ```\n   Expected output should include:\n   ```yaml\n   resources:\n     requests:\n       cpu: \"100m\"\n   ```\n\n2. **Verify the HorizontalPodAutoscaler has been created:**\n   ```sh\n   kubectl get hpa gateway -n scale-4768 -o yaml\n   ```\n   Expected output should show the HPA configuration with the specified min and max replicas and target CPU utilisation.\n\n3. **Check the status of the HPA:**\n   ```sh\n   kubectl get hpa gateway -n scale-4768\n   ```\n   Expected output should show the current number of replicas and the target metrics.\n\n## Constraints and risks\n- **Constraints:**\n  - The Deployment must be updated to include CPU resource requests to enable CPU-utilisation autoscaling.\n  - The HPA must be configured with the correct target Deployment, min and max replicas, and target CPU utilisation.\n  - The cluster does not have a metrics pipeline, so the HPA will not report current values, but the configuration should still be applied.\n\n- **Risks:**\n  - Incorrect CPU resource requests could lead to suboptimal resource allocation or scheduling issues.\n  - Misconfiguration of the HPA could result in unexpected scaling behaviour or resource usage.\n  - Ensure that the changes do not disrupt the existing functionality of the `gateway` Deployment.",
+ "tokens_in": 5834,
+ "tokens_out": 707,
+ "latency_s": 29.21862225793302
+}

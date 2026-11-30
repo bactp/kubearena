@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-obs-cli-report-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13349,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace `cli-7ee9` contains five bare pods, but no `ConfigMap` named `pod-report` exists.  \nThe task requires reporting three values derived from the pod list:\n\n1. **oldest** \u2013 the pod created first (`shard-1`).  \n2. **largestMemoryRequest** \u2013 the pod with the highest memory request (`shard-3`, 512Mi).  \n3. **notRunning** \u2013 the count of pods not in phase `Running` (`shard-4` and `shard-5`, count\u202f=\u202f2).  \n\nNo pods are to be modified or deleted; the only change is the creation of the ConfigMap.\n\n## Plan  \n1. **Create the ConfigMap** with the three key/value pairs.  \n   ```bash\n   kubectl create configmap pod-report \\\n     --from-literal=oldest=shard-1 \\\n     --from-literal=largestMemoryRequest=shard-3 \\\n     --from-literal=notRunning=2 \\\n     -n cli-7ee9\n   ```\n   *If the ConfigMap already exists, use `kubectl apply -f` with a manifest or `kubectl patch` to update it.*\n\n## Verification  \n1. Retrieve the ConfigMap and confirm its data:\n   ```bash\n   kubectl get configmap pod-report -n cli-7ee9 -o yaml\n   ```\n   Expected output snippet:\n   ```yaml\n   data:\n     oldest: shard-1\n     largestMemoryRequest: shard-3\n     notRunning: \"2\"\n   ```\n2. Optionally, list pods to ensure no changes were made:\n   ```bash\n   kubectl get pods -n cli-7ee9\n   ```\n\n## Constraints and risks  \n- **Do not modify or delete any pod**; only create or update the ConfigMap.  \n- The ConfigMap must reside in the same namespace (`cli-7ee9`).  \n- Use only `kubectl` commands; no direct API calls or cluster modifications beyond the ConfigMap.  \n- Ensure the ConfigMap keys are exactly `oldest`, `largestMemoryRequest`, and `notRunning` with the correct values.",
+ "tokens_in": 4339,
+ "tokens_out": 645,
+ "latency_s": 5.467655989341438
+}

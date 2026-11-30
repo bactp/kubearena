@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-recreate-strategy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18086,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `compactor` Deployment is currently configured with a `RollingUpdate` strategy (`maxSurge: 1`, `maxUnavailable: 1`). This allows new pods to be created before old pods are terminated. However, the application requires an exclusive lock on startup, meaning old pods must be fully terminated before new ones start to avoid lock contention. The current banner is `v1`, and it needs to be updated to `v3`.\n\n## Plan\n1. Change the Deployment strategy to `Recreate`. This ensures all existing pods are killed before new ones are created.\n2. Update the `MSG` environment variable from `v1` to `v3` to trigger the rollout.\n\n```bash\n# Update strategy to Recreate and update MSG to v3\nkubectl patch deployment compactor -n lock-58bb --type='json' -p='[\n  {\"op\": \"replace\", \"path\": \"/spec/strategy\", \"value\": {\"type\": \"Recreate\"}},\n  {\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/env/0/value\", \"value\": \"v3\"}\n]'\n```\n\n## Verification\n1. Check that the Deployment has 3 ready replicas:\n   `kubectl get deployment compactor -n lock-58bb`\n   (Expected: `READY 3/3`)\n2. Verify the banner is `v3` by querying the service:\n   `kubectl exec -n lock-58bb $(kubectl get pod -n lock-58bb -l app=compactor -o jsonpath='{.items[0].metadata.name}') -- curl -s http://compactor:80`\n   (Expected: `v3`)\n3. Verify the strategy is `Recreate`:\n   `kubectl get deployment compactor -n lock-58bb -o jsonpath='{.spec.strategy.type}'`\n   (Expected: `Recreate`)\n\n## Constraints and risks\n- **Constraints**: Must maintain 3 replicas and not delete the Deployment.\n- **Risks**: Using `Recreate` causes a brief period of downtime where no pods are available to serve traffic. This is acceptable and required here due to the exclusive lock constraint.",
+ "tokens_in": 6702,
+ "tokens_out": 483,
+ "latency_s": 29.663329667411745
+}

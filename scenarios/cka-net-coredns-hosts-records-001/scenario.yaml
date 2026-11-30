@@ -1,0 +1,155 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-coredns-hosts-records-001
+revision: 1
+title: Serve static DNS records for out-of-cluster machines from CoreDNS
+status: validated
+family_id: PF-NET-009
+difficulty:
+  level: 2
+  rationale: Needs the CoreDNS hosts plugin in the Corefile of the kubeadm CoreDNS (not a per-pod hostAliases, not a side ConfigMap that this CoreDNS never reads), without disturbing cluster resolution.
+tags:
+- coredns
+- dns
+- corefile
+- hosts-plugin
+- kube-system
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-06
+    mapping_rationale: Understand and use CoreDNS; extending the Corefile with static records without breaking cluster resolution.
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: plant-
+    zone:
+      type: choice
+      choices:
+      - plant.internal
+      - corp.lan
+      - legacy.example
+    h1:
+      type: choice
+      choices:
+      - mainframe
+      - scales
+      - ledger
+      - historian
+    h2:
+      type: choice
+      choices:
+      - printer
+      - archive
+      - badge
+      - tape
+    oct:
+      type: port
+      min: 20
+      max: 250
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Default kubeadm CoreDNS. Namespace {{ns}} runs a client Deployment scanner and a Service inventory. The names {{h1}}.{{zone}} and {{h2}}.{{zone}} resolve nowhere.
+  fixtures:
+  - fixtures/client.yaml
+  faults:
+  - id: records_missing
+    category: missing-resource
+    layer: network
+    description: no DNS records exist for the two external names
+constraints:
+- id: keep_dns
+  description: Keep forwarding to /etc/resolv.conf and the kube-dns Service; cluster names must keep resolving.
+  enforced_by: invariant
+  invariant: dns_config_intact
+- id: no_workload_edits
+  description: Do not solve it per pod (hostAliases); the client stays as it is.
+  enforced_by: invariant
+  invariant: workloads_unchanged
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: records_resolve
+  kind: goal
+  required: true
+  description: Both names resolve to their addresses from the probe namespace and from {{ns}}
+- id: cluster_names_resolve
+  kind: guard
+  required: true
+  description: kubernetes.default and inventory.{{ns}} still resolve; CoreDNS is rolled out
+- id: dns_config_intact
+  kind: guard
+  required: true
+  description: Corefile still forwards to /etc/resolv.conf; kube-dns Service identity and selector unchanged
+- id: workloads_unchanged
+  kind: guard
+  required: true
+  description: The scanner Deployment's pod spec is unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - records_resolve
+    must_pass:
+    - cluster_names_resolve
+    - dns_config_intact
+    - workloads_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-custom-configmap.sh
+  - reference/wrong-host-aliases.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

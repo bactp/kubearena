@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-hpa-behavior-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16605,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe HorizontalPodAutoscaler (HPA) `search-hpa` is missing a scale-down policy, which includes a stabilization window and a maximum number of pods that can be removed per minute. Additionally, the Deployment `search` does not have a CPU request set for its container, making it ineligible for CPU utilization-based autoscaling.\n\n## Plan\n1. Update the Deployment `search` to include a CPU request for its container.\n2. Update the HPA `search-hpa` to include a scale-down policy with a stabilization window of 120 seconds and a maximum of 1 pod removal per 60 seconds.\n\nTo update the Deployment, we will patch the existing Deployment with a new CPU request:\n```yml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: search\n  namespace: hpa-4768\nspec:\n  template:\n    spec:\n      containers:\n      - name: main\n        resources:\n          requests:\n            cpu: 100m\n```\nTo update the HPA, we will patch the existing HPA with a new scale-down policy:\n```yml\napiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: search-hpa\n  namespace: hpa-4768\nspec:\n  behavior:\n    scaleDown:\n      stabilizationWindowSeconds: 120\n      policies:\n      - type: Pods\n        value: 1\n        periodSeconds: 60\n```\nWe will apply these patches using the following commands:\n```bash\nkubectl patch deployment search -n hpa-4768 -p='[{\"op\": \"add\", \"path\": \"/spec/template/spec/containers/0/resources/requests/cpu\", \"value\": \"100m\"}]'\nkubectl patch hpa search-hpa -n hpa-4768 -p='[{\"op\": \"add\", \"path\": \"/spec/behavior/scaleDown/stabilizationWindowSeconds\", \"value\": 120}, {\"op\": \"add\", \"path\": \"/spec/behavior/scaleDown/policies\", \"value\": [{\"type\": \"Pods\", \"value\": 1, \"periodSeconds\": 60}]}]'\n```\n\n## Verification\nTo verify the changes, we can check the updated Deployment and HPA configurations:\n```bash\nkubectl get deployment search -n hpa-4768 -o yaml\nkubectl get hpa search-hpa -n hpa-4768 -o yaml\n```\nThe output should show the updated CPU request for the Deployment and the new scale-down policy for the HPA.\n\n## Constraints and risks\nThe task requires updating the existing Deployment and HPA without deleting them. The updates should not break the existing autoscaling functionality or affect the running pods. The CPU request added to the Deployment should be reasonable and not cause resource contention. The scale-down policy should be configured to avoid sudden removal of multiple pods, which could impact the application's availability.",
+ "tokens_in": 5472,
+ "tokens_out": 612,
+ "latency_s": 38.59476028755307
+}

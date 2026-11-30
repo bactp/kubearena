@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-local-pv-node-affinity-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22340,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe PersistentVolume `telemetry-pv` is **Available** but the claim `telemetry-data` stays **Pending**.  \nThe PV\u2019s `nodeAffinity` requires the node with hostname `w-01`, yet the only worker node that has the\ndirectory `/mnt/disks/telemetry` is `w-1`.  \nBecause the PV cannot bind to any node, the claim never binds, the pod cannot be scheduled, and the\ndeployment stalls.  \nThe data on `w-1` is already present and must remain untouched.\n\n## Plan  \n1. **Patch the PV to match the real node**  \n   ```bash\n   kubectl patch pv telemetry-pv -p '{\n     \"spec\": {\n       \"nodeAffinity\": {\n         \"required\": {\n           \"nodeSelectorTerms\": [\n             {\n               \"matchExpressions\": [\n                 {\n                   \"key\": \"kubernetes.io/hostname\",\n                   \"operator\": \"In\",\n                   \"values\": [\"w-1\"]\n                 }\n               ]\n             }\n           ]\n         }\n       }\n     }\n   }'\n   ```\n   *This keeps the PV\u2019s capacity, reclaim policy, storage class, and local path unchanged.*\n\n2. **Delete the stuck pending pod** (the ReplicaSet will create a new one once the claim is bound)  \n   ```bash\n   kubectl delete pod telemetry-84474686-sht85 -n lpv-7ee9\n   ```\n\n3. **Wait for the claim to bind and the pod to run**  \n   ```bash\n   kubectl get pvc telemetry-data -n lpv-7ee9 -w\n   kubectl get pod -n lpv-7ee9 -w\n   ```\n\n4. **Verify the pod is ready and the service serves the existing file**  \n   ```bash\n   # From any pod in the cluster (or use a temporary busybox pod)\n   kubectl run -i --tty curl-test --image=busybox --restart=Never -- sh\n   # Inside the pod\n   wget -qO- http://telemetry.lpv-7ee9.svc.cluster.local\n   # or\n   curl http://telemetry.lpv-7ee9.svc.cluster.local\n   ```\n   The output should contain the contents of `index.html` that already exist on `/mnt/disks/telemetry`.\n\n5. **(Optional) Inspect the mounted data**  \n   ```bash\n   kubectl exec -n lpv-7ee9 $(kubectl get pod -n lpv-7ee9 -l app=telemetry -o jsonpath='{.items[0].metadata.name}') -- ls -l /data\n   ```\n\n## Verification  \n- `kubectl get pvc telemetry-data -n lpv-7ee9` shows `Bound` and `NodeName: w-1`.  \n- `kubectl get pod -n lpv-7ee9` shows the telemetry pod in `Running` state with `Ready: 1/1`.  \n- `kubectl exec ... -- cat /data/index.html` outputs the original file contents.  \n- `curl http://telemetry.lpv-7ee9.svc.cluster.local` returns the same contents, confirming the Service serves the data.\n\n## Constraints and risks  \n- **Do not modify** the Deployment, Service, or any other resources.  \n- **Keep the PV local** (`node-local`), with `Retain` reclaim policy, and the claim name `telemetry-data`.  \n- The data on `/mnt/disks/telemetry` must remain unchanged; the patch only updates nodeAffinity.  \n- Deleting the pending pod is safe because the ReplicaSet will recreate it.  \n- No changes to node taints or labels are required.  \n- The patch operation is idempotent and does not affect the existing data.",
+ "tokens_in": 6944,
+ "tokens_out": 3235,
+ "latency_s": 22.786807199008763
+}

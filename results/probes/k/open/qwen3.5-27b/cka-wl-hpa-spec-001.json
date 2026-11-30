@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-wl-hpa-spec-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15648,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `gateway` Deployment in namespace `scale-4768` lacks CPU resource requests in its container spec (`resources: {}`). Without a defined `resources.requests.cpu`, the HorizontalPodAutoscaler (HPA) cannot calculate CPU utilization percentages, rendering CPU-based autoscaling impossible. Additionally, the required HPA resource does not exist yet.\n\n## Plan\n1. Update the `gateway` Deployment to add a CPU request (e.g., `100m`) to the `web` container.\n2. Create the `gateway` HorizontalPodAutoscaler targeting the Deployment with min 3, max 8 replicas, and 65% CPU target.\n\n**Commands:**\n\n```bash\n# 1. Patch the Deployment to add CPU requests\nkubectl patch deployment gateway -n scale-4768 --type='json' -p='[{\"op\": \"add\", \"path\": \"/spec/template/spec/containers/0/resources\", \"value\": {\"requests\": {\"cpu\": \"100m\"}}}]'\n\n# 2. Create the HPA\nkubectl autoscale deployment gateway -n scale-4768 --min=3 --max=8 --cpu-percent=65\n```\n\n## Verification\n1. Verify the Deployment has the CPU request:\n   ```bash\n   kubectl get deployment gateway -n scale-4768 -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}'\n   ```\n   *Expected output:* `100m` (or similar non-empty value).\n\n2. Verify the HPA exists and is configured correctly:\n   ```bash\n   kubectl get hpa gateway -n scale-4768 -o wide\n   ```\n   *Expected output:* A table row showing `MINPODS` as 3, `MAXPODS` as 8, and `TARGETS` referencing `cpu` (value will be `<unknown>` due to no metrics pipeline, but the target type must be present).\n\n3. Verify the HPA spec details:\n   ```bash\n   kubectl get hpa gateway -n scale-4768 -o yaml\n   ```\n   *Expected output:* `minReplicas: 3`, `maxReplicas: 8`, and a metric targeting `cpu` with `averageUtilization: 65`.\n\n## Constraints and risks\n- **Resource Requests:** The task explicitly requires the Deployment to be eligible for CPU autoscaling; failing to add `requests.cpu` will cause the HPA to fail to scale.\n- **Replica Limits:** The HPA must strictly enforce a minimum of 3 and maximum of 8 replicas.\n- **Target Metric:** The scaling threshold must be exactly 65% average CPU utilization.\n- **Namespace:** All operations must occur in `scale-4768`.\n- **No Metrics:** The cluster lacks a metrics pipeline; the HPA will report `<unknown>` for current values, but the configuration must still be valid.\n- **Existing Workload:** The Deployment is currently running 2 replicas. Applying the HPA with `min=3` will immediately trigger a scale-up to 3 replicas. This is expected behavior.",
+ "tokens_in": 5715,
+ "tokens_out": 684,
+ "latency_s": 18.85778392199427
+}

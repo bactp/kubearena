@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-lifecycle-hooks-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19823,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Deployment `welcome` is missing lifecycle hooks and environment variables. Specifically, it lacks:\n1. A `postStart` hook to create the `index.html` file in the `/srv/www` directory.\n2. A `preStop` hook to wait for 15 seconds before the container is stopped.\n3. Environment variables `BANNER` and `POD_NAME` (the latter should be dynamically set to the pod's name).\n\n## Plan\n1. Update the Deployment to include the required environment variables and lifecycle hooks. The `POD_NAME` environment variable will be set using the `fieldRef` feature to dynamically get the pod's name.\n2. Add a `postStart` hook to execute a command that creates the `index.html` file with the content built from the `BANNER` and `POD_NAME` environment variables.\n3. Add a `preStop` hook to execute a command that sleeps for 15 seconds.\n4. Increase the `terminationGracePeriodSeconds` to 45 to ensure the container has enough time to shut down gracefully.\n\nHere is the updated Deployment manifest:\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: welcome\n  namespace: hook-4768\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: welcome\n  template:\n    metadata:\n      labels:\n        app: welcome\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        command: [\"httpd\"]\n        args: [\"-f\", \"-p\", \"8056\", \"-h\", \"/srv/www\"]\n        env:\n        - name: BANNER\n          value: \"cedar-5\"\n        - name: POD_NAME\n          valueFrom:\n            fieldRef:\n              fieldPath: metadata.name\n        lifecycle:\n          postStart:\n            exec:\n              command: [\"/bin/sh\", \"-c\", \"echo \\\"$BANNER served by $POD_NAME\\\" > /srv/www/index.html\"]\n          preStop:\n            exec:\n              command: [\"/bin/sh\", \"-c\", \"sleep 15\"]\n        volumeMounts:\n        - mountPath: /srv/www\n          name: content\n      volumes:\n      - name: content\n        emptyDir: {}\n      terminationGracePeriodSeconds: 45\n```\n\n## Verification\n1. Verify the Deployment has been updated:\n   ```sh\n   kubectl -n hook-4768 get deployment welcome -o yaml\n   ```\n   Ensure the `env`, `lifecycle`, and `terminationGracePeriodSeconds` fields are present and correct.\n\n2. Verify the pods are running and the `index.html` file is created:\n   ```sh\n   kubectl -n hook-4768 get pods\n   kubectl -n hook-4768 exec <pod-name> -- cat /srv/www/index.html\n   ```\n   The output should be something like `cedar-5 served by welcome-6d4b9c7f8-abcde`.\n\n3. Verify the Service is accessible:\n   ```sh\n   kubectl -n hook-4768 run curl --image=curlimages/curl -it --rm -- sh\n   curl http://welcome.hook-4768.svc.cluster.local/\n   ```\n   The output should be the same as the content of `index.html`.\n\n## Constraints and risks\n- **Constraints:**\n  - The `command`, `args`, and volume configuration must remain unchanged.\n  - The Deployment must keep 2 replicas.\n  - The `index.html` file must be created by the `postStart` hook, not the main command.\n  - The `preStop` hook must wait for 15 seconds before the container is stopped.\n  - The `terminationGracePeriodSeconds` must be set to 45.\n\n- **Risks:**\n  - Incorrectly configuring the lifecycle hooks could lead to the container not starting properly or not shutting down gracefully.\n  - Misconfiguring the environment variables could result in the `index.html` file not being created correctly.\n  - Changing the `terminationGracePeriodSeconds` to a value that is too low could cause the container to be terminated before it has a chance to shut down gracefully.",
+ "tokens_in": 7327,
+ "tokens_out": 926,
+ "latency_s": 38.75357639603317
+}

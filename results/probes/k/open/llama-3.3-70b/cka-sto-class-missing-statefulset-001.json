@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-class-missing-statefulset-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17813,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe StatefulSet `index` in namespace `stc-58bb` has two pods that never start because the PersistentVolumeClaims (PVCs) `data-index-0` and `data-index-1` are in a `Pending` state. The root cause is that the StorageClass `vault-disk` specified in the PVCs does not exist in the cluster. The pods are waiting for the PVCs to be bound to a PersistentVolume (PV), but this cannot happen because the StorageClass is missing.\n\n## Plan\nTo fix this issue without touching the StatefulSet, we need to create a new StorageClass that uses the same provisioner as the existing `standard` StorageClass, but with a different name and without becoming the default class. We also need to ensure that the volumes created for the PVCs are kept when the claim is deleted, and that a volume is only created once a pod that uses the claim has been scheduled.\n\nHere are the ordered steps:\n1. Create a new StorageClass with the desired properties:\n```yml\napiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata:\n  name: custom-standard\nprovisioner: rancher.io/local-path\nreclaimPolicy: Retain\nvolumeBindingMode: WaitForFirstConsumer\n```\n2. Update the PVCs to use the new StorageClass:\n```yml\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: data-index-0\n  namespace: stc-58bb\nspec:\n  storageClassName: custom-standard\n  accessModes:\n  - ReadWriteOnce\n  resources:\n    requests:\n      storage: 1Gi\n  volumeMode: Filesystem\n```\n```yml\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: data-index-1\n  namespace: stc-58bb\nspec:\n  storageClassName: custom-standard\n  accessModes:\n  - ReadWriteOnce\n  resources:\n    requests:\n      storage: 1Gi\n  volumeMode: Filesystem\n```\n\n## Verification\nTo verify that the task is complete, we can run the following commands:\n* `kubectl get pvc -n stc-58bb` to check that the PVCs are bound to a PV.\n* `kubectl get pods -n stc-58bb` to check that the pods are running.\n* `kubectl get storageclass` to check that the new StorageClass is created and not set as default.\n\n## Constraints and risks\nThe requirements of the task are:\n* The storage must be provisioned dynamically by the same provisioner that the cluster's existing `standard` StorageClass uses.\n* Volumes created for these claims must be kept (not deleted) when their claim is deleted.\n* A volume must only be created once a pod that uses the claim has been scheduled.\n* The new class must not become a default class.\nWe must not delete or re-create the StatefulSet or its claims, and we must not modify the `standard` class.",
+ "tokens_in": 5526,
+ "tokens_out": 636,
+ "latency_s": 39.96927035599947
+}

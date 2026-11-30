@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-calico-global-policy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18992,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe root cause is the `GlobalNetworkPolicy` named `isolate-guests`. Its current `ingress` rule denies traffic from any source where the namespace name **starts with** `shop-58bb`.\nThe selector `kubernetes.io/metadata.name starts with 'shop-58bb'` matches:\n1. `shop-58bb` (where `frontend` resides)\n2. `shop-58bb-batch` (where `reports` resides)\n3. `shop-58bb-guest` (where `visitor` resides)\n\nConsequently, the policy incorrectly blocks legitimate traffic from `frontend` and `reports` to the `reviews` pod, in addition to the intended `visitor` pod. The rule needs to be refined to only match namespaces ending in `-guest`.\n\n## Plan\nUpdate the `GlobalNetworkPolicy` `isolate-guests` to change the source selector from a \"starts with\" prefix match to an \"ends with\" suffix match. This will restrict the deny rule to only `shop-58bb-guest`.\n\nRun the following command to patch the policy in place:\n\n```bash\nkubectl patch globalnetworkpolicies.crd.projectcalico.org isolate-guests --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/ingress/0/source/namespaceSelector\", \"value\": \"kubernetes.io/metadata.name ends with \\\\'-guest\\\\'\"}]'\n```\n\n## Verification\n1. Verify the policy was updated correctly:\n   ```bash\n   kubectl get globalnetworkpolicies.crd.projectcalico.org isolate-guests -o yaml | grep -A 2 namespaceSelector\n   ```\n   *Expected output:* `namespaceSelector: kubernetes.io/metadata.name ends with '-guest'`\n\n2. Verify connectivity from allowed pods (simulated via `kubectl exec` if the cluster were live, but logically confirmed by the rule change):\n   - `frontend` (in `shop-58bb`) should now reach `reviews`.\n   - `reports` (in `shop-58bb-batch`) should now reach `reviews`.\n\n3. Verify the `visitor` pod (in `shop-58bb-guest`) is still blocked:\n   - The selector `ends with '-guest'` matches `shop-58bb-guest`, so the Deny rule still applies to it.\n\n## Constraints and risks\n- **Constraint:** The task requires correcting the existing object in place. The `kubectl patch` command modifies the resource without deleting or recreating it.\n- **Constraint:** Deployments, Services, and DaemonSets are untouched.\n- **Risk:** If the Calico policy syntax for `ends with` is incorrect, the rule might fail to parse or apply, potentially leaving the cluster in a broken state or defaulting to allow/deny based on the `order` and `types`. However, `ends with` is standard Calico BPF/selector syntax.\n- **Risk:** The `order: 10` ensures this policy is evaluated before the default `Allow` rule (which has no order or a higher number), ensuring the Deny takes precedence for the specific namespace.",
+ "tokens_in": 6531,
+ "tokens_out": 684,
+ "latency_s": 20.524174836464226
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-topology-spread-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18509,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `sessions` Deployment is pinned to rack\u202f`r1` via a `nodeSelector: {rack: r1}`. Both worker nodes are labeled `rack=r1` and `rack=r2`, but the selector forces every pod onto the single node `w\u20111` (rack\u202fr1). Consequently the required \u201ceven spread\u201d across racks cannot be satisfied.\n\n**## Plan**  \n\n1. **Create an updated Deployment manifest** that  \n   * removes the `nodeSelector` block, and  \n   * adds a `topologySpreadConstraints` rule to enforce an even distribution across the `rack` topology.  \n\n   ```yaml\n   # sessions\u2011spread.yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: sessions\n     namespace: spr-58bb\n   spec:\n     replicas: 4\n     selector:\n       matchLabels:\n         app: sessions\n     strategy:\n       type: Recreate          # keep existing strategy\n     template:\n       metadata:\n         labels:\n           app: sessions\n       spec:\n         containers:\n         - name: web\n           image: busybox:1.36.1\n           command: [\"sh\",\"-c\",\"mkdir -p /tmp/w && echo ok > /tmp/w/index.html && exec httpd -f -p 8507 -h /tmp/w\"]\n           readinessProbe:\n             tcpSocket:\n               port: 8507\n             periodSeconds: 2\n             timeoutSeconds: 1\n         # ---- removed nodeSelector ----\n         topologySpreadConstraints:\n         - maxSkew: 1\n           topologyKey: rack          # use the node label \u201crack\u201d\n           whenUnsatisfiable: DoNotSchedule\n           labelSelector:\n             matchLabels:\n               app: sessions\n   ```\n\n2. **Apply the manifest** (the Deployment already exists, so this will patch it in\u2011place):\n\n   ```bash\n   kubectl apply -f sessions-spread.yaml\n   ```\n\n   The `Recreate` strategy will terminate the existing 4 pods and create 4 new ones respecting the spread constraint.\n\n3. **Wait for the rollout to finish**:\n\n   ```bash\n   kubectl rollout status deployment/sessions -n spr-58bb\n   ```\n\n**## Verification**  \n\n1. Confirm the Deployment no longer has a `nodeSelector` and now contains the spread constraint:\n\n   ```bash\n   kubectl get deployment sessions -n spr-58bb -o yaml | grep -A5 nodeSelector\n   ```\n\n   Output should show no `nodeSelector` and a `topologySpreadConstraints` block as defined.\n\n2. Verify pod distribution:\n\n   ```bash\n   kubectl get pods -n spr-58bb -o wide\n   ```\n\n   Expected result (order may vary):\n\n   ```\n   NAME                                 READY   STATUS    RESTARTS   AGE   IP               NODE\n   sessions-xxxxxx-aaaaa                1/1     Running   0          ...   192.168.xxx.xxx   w-1\n   sessions-xxxxxx-bbbbb                1/1     Running   0          ...   192.168.xxx.xxx   w-1\n   sessions-xxxxxx-ccccc                1/1     Running   0          ...   192.168.xxx.xxx   w-2\n   sessions-xxxxxx-ddddd                1/1     Running   0          ...   192.168.xxx.xxx   w-2\n   ```\n\n   Count per node should be **2** on `w-1` and **2** on `w-2`.\n\n3. Ensure all pods are Ready:\n\n   ```bash\n   kubectl get deployment sessions -n spr-58bb\n   ```\n\n   Output should show `AVAILABLE`\u202f=\u202f4, `READY`\u202f=\u202f4.\n\n**## Constraints and risks**  \n\n* **Do not modify other workloads** \u2013 only the `spr-58bb/sessions` Deployment is patched.  \n* **Even\u2011spread rule** \u2013 `maxSkew: 1` with `whenUnsatisfiable: DoNotSchedule` guarantees the number of pods per rack never differs by more than one; the scheduler will leave a pod pending rather than violate the rule.  \n* **No new node labels** \u2013 we rely on existing `rack` labels (`r1`, `r2`).  \n* **Temporary downtime** \u2013 the `Recreate` strategy deletes all pods before recreating them; this is acceptable because the task does not forbid brief unavailability.  \n* **No changes to storage, services, or RBAC** \u2013 those resources remain untouched.  \n\nAfter the steps above, the four replicas will be evenly spread (2 per rack) and the Deployment will no longer be pinned to a single rack.",
+ "tokens_in": 5961,
+ "tokens_out": 1327,
+ "latency_s": 17.64116690400988
+}

@@ -1,0 +1,54 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-controller-manager-flag-001
+criteria:
+- id: flag_gone
+  invariant: replicaset_controller_on
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/kube-controller-manager.yaml
+    not_regex: ^\s*- --controllers=.*-replicaset
+- id: cm_ready
+  invariant: controller_manager_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s -n kube-system get pod kube-controller-manager-cp-1 -o jsonpath='{.status.containerStatuses[0].ready}'
+    stdout_regex: ^true$
+    timeout_seconds: 30
+- id: workload_ready
+  invariant: workload_ready
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s -n {{ns}} get deployment {{app}} -o jsonpath='{.status.readyReplicas}'
+    stdout_regex: ^2$
+    timeout_seconds: 30
+- id: cm_manifest
+  invariant: controller_manager_intact
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/kube-controller-manager.yaml
+    regex: '(?s)\A(?=.*^kind: Pod$)(?=.*^\s*- kube-controller-manager$)(?=.*^\s*- --leader-elect=true$)(?=.*^\s*- --use-service-account-credentials=true$)(?=.*^\s*- --root-ca-file=/etc/kubernetes/pki/ca\.crt$)(?=.*^\s*- --cluster-signing-cert-file=/etc/kubernetes/pki/ca\.crt$)'
+- id: pods_owned
+  invariant: workload_owned
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s -n {{ns}} get pods -o jsonpath='{.items[*].metadata.ownerReferences[*].kind}' && echo && kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.replicas}'
+    stdout_regex: (?s)\AReplicaSet ReplicaSet\n2\Z
+    timeout_seconds: 30

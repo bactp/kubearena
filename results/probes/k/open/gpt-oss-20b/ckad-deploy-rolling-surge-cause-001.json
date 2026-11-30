@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-rolling-surge-cause-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21580,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe current Deployment uses `maxSurge: 0` and `maxUnavailable: 50%`.  \nDuring a rollout this drops the number of ready pods to 2\u20133, which customers see as downtime.  \nThe strategy also allows the ReplicaSet to grow to 5\u202f+\u202f0\u202f=\u202f5 pods, so it never exceeds the desired count, but it does not satisfy the new requirement of *never more than one pod above 5* and *never fewer than 5 available*.  \nNo annotation records the rollout reason, so `kubectl rollout history` will not show \u201cCHG\u20112290 security patch rollout\u201d.  \nThe Deployment must be updated in\u2011place (no delete/re\u2011create) while keeping the same image, command, and replica count.\n\n## Plan  \n1. **Update the release env**  \n   ```bash\n   kubectl -n roll-7ee9 set env deployment/accounts RELEASE=3.1.0\n   ```\n2. **Adjust the rolling\u2011update strategy**  \n   ```bash\n   kubectl -n roll-7ee9 patch deployment/accounts \\\n     --type=merge -p '{\"spec\":{\"strategy\":{\"rollingUpdate\":{\"maxSurge\":1,\"maxUnavailable\":0}}}}'\n   ```\n   *`maxSurge:1` guarantees at most 6 pods; `maxUnavailable:0` keeps all 5 pods available until the new ones are ready.*\n3. **Record the rollout reason**  \n   ```bash\n   kubectl -n roll-7ee9 annotate deployment/accounts \\\n     kubectl.kubernetes.io/restartedAt=\"CHG-2290 security patch rollout\"\n   ```\n   The annotation value is shown as the \u201cRevisedAt\u201d field in `kubectl rollout history`.\n4. **Verify the rollout completes**  \n   ```bash\n   kubectl -n roll-7ee9 rollout status deployment/accounts\n   ```\n\n## Verification  \n1. **Rollout status** \u2013 should finish without errors.  \n   ```bash\n   kubectl -n roll-7ee9 rollout status deployment/accounts\n   ```\n2. **Replica counts** \u2013 available and updated replicas must both be 5.  \n   ```bash\n   kubectl -n roll-7ee9 get deployment accounts -o jsonpath='{.status.availableReplicas}'\n   kubectl -n roll-7ee9 get deployment accounts -o jsonpath='{.status.updatedReplicas}'\n   ```\n3. **Pod count** \u2013 total running pods must be 5 (never 6 during the update).  \n   ```bash\n   kubectl -n roll-7ee9 get pods --field-selector status.phase=Running | wc -l\n   ```\n4. **Rollout history** \u2013 shows revision\u202f2 with the annotation.  \n   ```bash\n   kubectl -n roll-7ee9 rollout history deployment/accounts\n   ```\n   Output should include:\n   ```\n   REVISION  CHANGE-CAUSE\n   1         <previous>\n   2         CHG-2290 security patch rollout\n   ```\n\n## Constraints and risks  \n- **Do not delete/re\u2011create** the Deployment; only patch it.  \n- **Replica count** must stay at 5; image `busybox:1.36.1` and command unchanged.  \n- **Strategy** must allow at most 1 pod above 5 (`maxSurge:1`) and never drop below 5 available (`maxUnavailable:0`).  \n- **Annotation** must be on the Deployment, not on pods, to appear in rollout history.  \n- **No downtime**: the patch will keep all 5 pods ready until the new ones are healthy.  \n- **Single rollout**: only one patch operation, so the final revision will be 2.",
+ "tokens_in": 7047,
+ "tokens_out": 2428,
+ "latency_s": 20.351401152089238
+}

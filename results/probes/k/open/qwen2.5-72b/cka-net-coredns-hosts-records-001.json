@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-hosts-records-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16174,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current CoreDNS configuration does not include any custom DNS entries for `historian.corp.lan` and `badge.corp.lan`. As a result, these names are not resolvable within the cluster. The CoreDNS configuration needs to be updated to add these custom entries so that every pod in the cluster can resolve these names to their respective IP addresses.\n\n## Plan\n1. **Update the CoreDNS ConfigMap**:\n   - Add the custom DNS entries for `historian.corp.lan` and `badge.corp.lan` to the CoreDNS ConfigMap.\n   - Ensure the existing configuration remains intact to avoid breaking any current DNS resolutions.\n\n2. **Apply the updated ConfigMap**:\n   - Apply the modified ConfigMap to the cluster.\n   - This will trigger a rolling update of the CoreDNS pods to apply the new configuration.\n\n3. **Verify the CoreDNS Pods**:\n   - Ensure that the CoreDNS pods are running and healthy after the update.\n\n### Exact Commands and Manifests\n```yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\ndata:\n  Corefile: |\n    .:53 {\n        errors\n        health {\n           lameduck 5s\n        }\n        ready\n        kubernetes cluster.local in-addr.arpa ip6.arpa {\n           pods insecure\n           fallthrough in-addr.arpa ip6.arpa\n           ttl 30\n        }\n        prometheus :9153\n        forward . /etc/resolv.conf {\n           max_concurrent 1000\n        }\n        cache 30 {\n           disable success cluster.local\n           disable denial cluster.local\n        }\n        hosts {\n           10.106.7.10 historian.corp.lan\n           10.106.7.20 badge.corp.lan\n           fallthrough\n        }\n        loop\n        reload\n        loadbalance\n    }\n```\n\n```sh\nkubectl apply -f corefile-configmap.yaml -n kube-system\n```\n\n## Verification\n1. **Check the CoreDNS ConfigMap**:\n   - Verify that the ConfigMap has been updated with the new entries.\n   ```sh\n   kubectl -n kube-system get configmap coredns -o yaml\n   ```\n\n2. **Check the CoreDNS Pods**:\n   - Ensure that the CoreDNS pods are running and healthy.\n   ```sh\n   kubectl -n kube-system get pods -l k8s-app=kube-dns\n   ```\n\n3. **Test DNS Resolution**:\n   - Test DNS resolution from a pod to ensure that `historian.corp.lan` and `badge.corp.lan` are resolvable.\n   ```sh\n   kubectl run -it --rm --image=busybox:1.36.1 test-dns --namespace=plant-7ee9 -- sh\n   nslookup historian.corp.lan\n   nslookup badge.corp.lan\n   ```\n\n### Expected Results\n- The CoreDNS ConfigMap should show the updated `Corefile` with the new `hosts` section.\n- The CoreDNS pods should be in a `Running` state and have no readiness or liveness probe failures.\n- The `nslookup` commands should return the correct IP addresses for `historian.corp.lan` and `badge.corp.lan`.\n\n## Constraints and Risks\n- **Constraints**:\n  - The custom DNS entries must be added to the CoreDNS configuration without disrupting the existing DNS resolution for services like `kubernetes.default.svc.cluster.local` and `inventory.plant-7ee9.svc.cluster.local`.\n  - The changes must be applied to the CoreDNS ConfigMap in the `kube-system` namespace.\n  - The cluster must continue to forward DNS queries to the node's resolver (`/etc/resolv.conf`) for names not covered by the cluster DNS.\n\n- **Risks**:\n  - Updating the CoreDNS ConfigMap will trigger a rolling update of the CoreDNS pods. This could temporarily affect DNS resolution during the update process.\n  - Incorrect configuration could lead to DNS resolution failures for existing services.\n  - Ensure that the `hosts` section is correctly formatted to avoid syntax errors in the CoreDNS configuration.",
+ "tokens_in": 5806,
+ "tokens_out": 903,
+ "latency_s": 55.85542006799369
+}

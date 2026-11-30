@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-pkg-helm-rollback-good-revision-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22309,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `dispatch` release is stuck because the latest Helm upgrade configured the Deployment to use the container image `registry.k8s.io/e2e-test-images/agnhost:3.0.1`. The cluster cannot resolve or pull this image (DNS timeout to `registry.k8s.io`), causing pods to enter `ImagePullBackOff`. The Deployment is stuck in a `Progressing` state with `unavailableReplicas: 1` because the new ReplicaSet cannot start, while the old healthy ReplicaSet (using `agnhost:2.53`) is being scaled down or is insufficient to satisfy the rollout strategy.\n\n## Plan\n1.  **Identify the healthy revision**: Check the Helm history to find the revision number immediately preceding the failed upgrade.\n    ```bash\n    helm history dispatch -n pkg-4768\n    ```\n    *(Assuming the output shows the current revision is N and N-1 was successful).*\n\n2.  **Rollback to the healthy revision**: Use `helm rollback` to revert the release to the previous healthy revision. This creates a new revision in the history (N+1) with the old, working configuration.\n    ```bash\n    helm rollback dispatch <REVISION_NUMBER> -n pkg-4768\n    ```\n    *(Replace `<REVISION_NUMBER>` with the revision number identified in step 1, likely `N-1`).*\n\n3.  **Wait for rollout**: The Deployment will update its ReplicaSet to use `agnhost:2.53` again.\n\n## Verification\n1.  **Check Helm History**: Confirm a new revision was created.\n    ```bash\n    helm history dispatch -n pkg-4768\n    ```\n    *Expected*: The latest entry shows `DEPLOYED` status.\n\n2.  **Check Deployment Status**: Ensure the rollout is complete.\n    ```bash\n    kubectl rollout status deployment/dispatch-pulse -n pkg-4768\n    ```\n    *Expected*: `deployment \"dispatch-pulse\" successfully rolled out`.\n\n3.  **Check Pod Status**: Verify both pods are ready.\n    ```bash\n    kubectl get pods -n pkg-4768 -l app.kubernetes.io/instance=dispatch\n    ```\n    *Expected*: Two pods with `READY` `1/1` and `STATUS` `Running`.\n\n## Constraints and risks\n-   **History Preservation**: The task explicitly forbids uninstalling the release. `helm rollback` preserves the release history, satisfying this constraint.\n-   **New Revision**: The task requires the restoration to be recorded as a *new* revision. `helm rollback` automatically increments the revision counter, unlike `helm upgrade --reuse-values` which might behave differently depending on flags, or manual resource editing.\n-   **Root Cause**: The issue is an unreachable image registry for a specific tag. Rolling back avoids the need to fix DNS or network connectivity to `registry.k8s.io` immediately, restoring service availability using the cached `2.53` image.",
+ "tokens_in": 8133,
+ "tokens_out": 653,
+ "latency_s": 19.57267297618091
+}

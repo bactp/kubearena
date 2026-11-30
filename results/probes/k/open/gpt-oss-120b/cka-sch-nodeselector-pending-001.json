@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-nodeselector-pending-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23063,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `encoder` Deployment uses a **nodeSelector** `pool=arm-lab\u2011v2`.  \nCurrent nodes are labeled:\n\n* `w-1` \u2013 `pool=general`  \n* `w-2` \u2013 `pool=arm-lab`  \n\nNo node has the label `arm-lab\u2011v2`, so the scheduler cannot find a matching node.  \nAdditionally, the control\u2011plane node (`cp-1`) has the default `node-role.kubernetes.io/control-plane:NoSchedule` taint, which the pods do not tolerate, but that is irrelevant once the selector matches `w-2`.  \n\n**Root cause:** mismatched node selector; the selector does not correspond to any existing node label.\n\n## Plan  \n1. **Patch the Deployment** to use the correct selector (`pool=arm-lab`).  \n   ```bash\n   kubectl -n sched-58bb patch deployment encoder \\\n     --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/nodeSelector/pool\",\"value\":\"arm-lab\"}]'\n   ```\n   This updates the pod template; a new ReplicaSet will be created and the old pods will be terminated and replaced.\n\n2. **Verify the new ReplicaSet** is created and the old one is scaled down (optional):\n   ```bash\n   kubectl -n sched-58bb get rs -o wide\n   ```\n\n3. **Wait for pods to become Running** (the default rolling\u2011update will respect the replica count, keeping 3 replicas overall).\n\n## Verification  \nRun the following checks after the patch has settled (\u224830\u202fs):\n\n```bash\n# 1. All three pods are Running and scheduled on the correct node\nkubectl -n sched-58bb get pods -o wide\n```\nExpected output (example):\n\n```\nNAME                                 READY   STATUS    RESTARTS   AGE   IP           NODE   NOMINATED NODE   READINESS GATES\nencoder-xxxxxx-abcde                 1/1     Running   0          1m    10.244.1.226 w-2    <none>           <none>\nencoder-xxxxxx-fghij                 1/1     Running   0          1m    10.244.1.226 w-2    <none>           <none>\nencoder-xxxxxx-klmno                 1/1     Running   0          1m    10.244.1.226 w-2    <none>           <none>\n```\n\n```bash\n# 2. Confirm the Deployment\u2019s spec reflects the new selector\nkubectl -n sched-58bb get deployment encoder -o yaml | grep -A2 nodeSelector\n```\nShould show:\n```\nnodeSelector:\n  pool: arm-lab\n```\n\n```bash\n# 3. Ensure no pending pods remain\nkubectl -n sched-58bb get pods | grep Pending || echo \"No pending pods\"\n```\nOutput should be \u201cNo pending pods\u201d.\n\nIf all three pods are Running on node `w-2`, the task is complete.\n\n## Constraints and Risks  \n* **Do not modify node labels** \u2013 we only change the Deployment.  \n* **Maintain 3 replicas** \u2013 the Deployment spec already specifies `replicas: 3`; the patch preserves this.  \n* **Pods must run only on the `arm\u2011lab` pool** \u2013 the new selector matches exactly the label on node `w-2`.  \n* **No impact on other namespaces** \u2013 the patch is scoped to `sched-58bb/encoder` only.  \n* **Rolling update** may briefly terminate old pods, but the Deployment\u2019s `maxUnavailable: 25%` ensures at most one pod is down at a time, which is acceptable for this simple workload.",
+ "tokens_in": 7076,
+ "tokens_out": 1178,
+ "latency_s": 15.830652373842895
+}

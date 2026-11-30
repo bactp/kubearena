@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-pkg-helm-failed-release-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16286,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Helm release `watchtower` is in a failed state because the underlying `Deployment` is stuck in `ContainerCreating`. The root cause is a network plugin failure: Calico is not fully initialized (`stat /var/lib/calico/nodename: no such file or directory`), preventing the CNI from assigning IP addresses to pods. Additionally, the current deployment configuration does not meet the task requirements: it has only 1 replica (needs 3) and the `GREETING` environment variable is set to `hello` (needs `service-restored`). The chart `pulse` is available locally at `~/charts/pulse`.\n\n## Plan\n1.  **Wait for CNI Recovery**: Since the cluster is new (112s age) and Calico is starting up, wait briefly for the `calico-node` pod to become ready and the network to stabilize.\n2.  **Upgrade Helm Release**: Use `helm upgrade` to apply the required changes (replicas and greeting) using the local chart. This will update the Deployment and trigger a new rollout.\n    ```bash\n    helm upgrade watchtower ~/charts/pulse \\\n      --namespace pkg-7ee9 \\\n      --set replicaCount=3 \\\n      --set greeting=service-restored \\\n      --wait --timeout 120s\n    ```\n    *Note: The command assumes the chart's default image is used (no `image` override needed) and that `replicaCount` and `greeting` are the correct value keys based on standard Helm conventions and the observed `env` structure.*\n\n## Verification\n1.  **Check Helm Status**:\n    ```bash\n    helm list -n pkg-7ee9\n    ```\n    *Expected*: `watchtower` shows status `deployed`.\n2.  **Check Pod Status**:\n    ```bash\n    kubectl get pods -n pkg-7ee9 -l app.kubernetes.io/instance=watchtower\n    ```\n    *Expected*: 3 pods, all with `READY` `1/1` and `STATUS` `Running`.\n3.  **Verify Configuration**:\n    ```bash\n    kubectl get deploy watchtower-pulse -n pkg-7ee9 -o jsonpath='{.spec.replicas}'\n    kubectl get deploy watchtower-pulse -n pkg-7ee9 -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"GREETING\")].value}'\n    ```\n    *Expected*: `3` and `service-restored`.\n4.  **Verify Image**:\n    ```bash\n    kubectl get deploy watchtower-pulse -n pkg-7ee9 -o jsonpath='{.spec.template.spec.containers[0].image}'\n    ```\n    *Expected*: `registry.k8s.io/e2e-test-images/agnhost:3.0.1` (the default).\n\n## Constraints and risks\n-   **Do not uninstall**: The task explicitly forbids `helm uninstall` or deleting Secrets. `helm upgrade` preserves the release history and existing Secrets.\n-   **Replica Count**: Must be exactly 3.\n-   **Greeting Value**: Must be `service-restored`.\n-   **Image**: Must remain the chart default; do not override the image tag.\n-   **Network Dependency**: If Calico fails to recover within the timeout, the upgrade will fail. However, given the cluster age and the nature of the error (startup race condition), it is expected to self-heal quickly.",
+ "tokens_in": 5840,
+ "tokens_out": 762,
+ "latency_s": 22.383057851344347
+}

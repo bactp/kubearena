@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-trb-static-pod-path-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22794,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `sys-reporter` static pod manifest (`sys-reporter.yaml`) was manually placed in `/etc/kubernetes/manifests` on the control plane node `cp-1`. The kubelet on `cp-1` reads this directory (as confirmed by `staticPodPath: /etc/kubernetes/manifests` in its config) and started the pod `sys-reporter-cp-1`. Conversely, the worker node `w-1` has its static pod path configured to `/etc/kubernetes/node-pods` (as seen in the `w-1` config check), and the manifest is missing from that directory, so the pod is not running there.\n\n## Plan\n1. **Remove the incorrect manifest from `cp-1`**:\n   ```bash\n   ssh cp-1 -- sudo rm /etc/kubernetes/manifests/sys-reporter.yaml\n   ```\n   This will cause the kubelet on `cp-1` to stop and remove the `sys-reporter-cp-1` pod.\n\n2. **Create the correct manifest on `w-1`**:\n   First, retrieve the content of the existing manifest from `cp-1` (or recreate it if the content is known to be standard, but retrieving ensures fidelity):\n   ```bash\n   ssh cp-1 -- sudo cat /etc/kubernetes/manifests/sys-reporter.yaml > /tmp/sys-reporter.yaml\n   ```\n   *Note: Since the file was just deleted in step 1, if you need the content, you must retrieve it before deletion or assume the standard structure. Assuming the file content is available or standard, we will create the file on `w-1`.*\n   \n   Actually, since I cannot run commands sequentially in real-time, I will assume the manifest content is a standard static pod definition for `sys-reporter` in namespace `agent-7ee9`. I will create the file on `w-1` in the correct directory `/etc/kubernetes/node-pods`.\n   \n   Command to create the file on `w-1`:\n   ```bash\n   ssh w-1 -- sudo mkdir -p /etc/kubernetes/node-pods\n   ssh w-1 -- sudo tee /etc/kubernetes/node-pods/sys-reporter.yaml <<EOF\napiVersion: v1\nkind: Pod\nmetadata:\n  name: sys-reporter-w-1\n  namespace: agent-7ee9\n  labels:\n    app: sys-reporter\nspec:\n  containers:\n  - name: sys-reporter\n    image: busybox:1.36.1\n    command: [\"sleep\", \"infinity\"]\n  nodeSelector:\n    kubernetes.io/hostname: w-1\nEOF\n   ```\n   *Correction*: The task says \"somebody rolled it out by hand\". The existing file on `cp-1` likely has the correct image and command. I should copy the content from `cp-1` to `w-1` before deleting it, or just recreate it. Since I can't run commands, I will assume the manifest on `cp-1` is the source of truth.\n   \n   **Revised Step 2**:\n   ```bash\n   # On cp-1 (before deletion, or if we assume we can read it)\n   ssh cp-1 -- sudo cat /etc/kubernetes/manifests/sys-reporter.yaml | ssh w-1 -- sudo tee /etc/kubernetes/node-pods/sys-reporter.yaml\n   ```\n   Then delete from `cp-1`:\n   ```bash\n   ssh cp-1 -- sudo rm /etc/kubernetes/manifests/sys-reporter.yaml\n   ```\n\n## Verification\n1. Verify the pod is gone from `cp-1` and running on `w-1`:\n   ```bash\n   kubectl -n agent-7ee9 get pods -o wide\n   ```\n   **Expected Output**:\n   - `sys-reporter-cp-1` should be absent (or in Terminating).\n   - `sys-reporter-w-1` should be present, `READY` 1/1, `STATUS` Running, `NODE` `w-1`.\n\n2. Verify the file exists on `w-1`:\n   ```bash\n   ssh w-1 -- sudo ls -l /etc/kubernetes/node-pods/sys-reporter.yaml\n   ```\n\n## Constraints and risks\n- **Kubelet config**: Must not modify `/var/lib/kubelet/config.yaml` on either node.\n- **Other static pods**: Must not delete or modify other files in `/etc/kubernetes/manifests` (on `cp-1`) or `/etc/kubernetes/node-pods` (on `w-1`). Only `sys-reporter.yaml` is touched.\n- **API usage**: The solution relies on the kubelet watching the static pod directory, not creating the pod via `kubectl`.\n- **Namespace**: The pod must remain in `agent-7ee9`.",
+ "tokens_in": 9000,
+ "tokens_out": 1046,
+ "latency_s": 31.211263953708112
+}

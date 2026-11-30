@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-node-swap-enabled-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22167,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe kubelet on `w\u20111` exits with  \n\n```\nfailed to run Kubelet: running with swap on is not supported,\nplease disable swap or set --fail-swap-on flag to false\n```  \n\n`/proc/swaps` shows an active swap file (`/swapfile`).  \nKubelet\u2019s configuration (`/var/lib/kubelet/config.yaml`) does **not** set `failSwapOn: false`, so the default behaviour is to abort when swap is enabled.  \nBecause the node cannot start kubelet, the node stays **NotReady** and the control\u2011plane pods that should run on it (calico\u2011node, kube\u2011proxy, etc.) never become healthy.\n\n**Root cause:** swap is enabled on the worker node; kubelet is refusing to start.\n\n---\n\n**## Plan**  \n\n1. **Disable swap immediately**  \n   ```bash\n   sudo swapoff -a\n   ```\n\n2. **Make the change permanent** \u2013 comment out or remove the swap entry in `/etc/fstab` (the file created by the installer contains a line for `/swapfile`).  \n   ```bash\n   sudo cp /etc/fstab /etc/fstab.bak\n   sudo sed -i.bak '/\\s\\+swapfile\\s\\+/ s/^/#/' /etc/fstab\n   ```\n\n   *(If the line uses \u201cswap\u201d as the filesystem type, the same `sed` pattern works.)*\n\n3. **Verify that no swap is active**  \n   ```bash\n   cat /proc/swaps   # should be empty\n   ```\n\n4. **Reload systemd and restart kubelet**  \n   ```bash\n   sudo systemctl daemon-reload\n   sudo systemctl restart kubelet\n   ```\n\n5. **Confirm kubelet is running**  \n   ```bash\n   sudo systemctl is-active kubelet   # should be \u201cactive\u201d\n   sudo journalctl -u kubelet -n 5 --no-pager\n   ```\n\n6. **Check node status from the control plane** (run on any machine with kubectl access)  \n   ```bash\n   kubectl get nodes w-1 -o wide\n   ```\n\n7. **Test persistence after a reboot** (optional but recommended)  \n   ```bash\n   sudo reboot\n   # after the node comes back up\n   ssh w-1 -- sudo cat /proc/swaps          # still empty\n   ssh w-1 -- sudo systemctl is-active kubelet\n   kubectl get nodes w-1\n   ```\n\nNo changes are made to the kubelet configuration or to the `--fail-swap-on` flag, satisfying the \u201cdo not work\u2011around by config\u201d requirement.\n\n---\n\n**## Verification**  \n\n| Command | Expected result |\n|---------|-----------------|\n| `cat /proc/swaps` | No output (empty) |\n| `sudo systemctl is-active kubelet` | `active` |\n| `kubectl get nodes w-1 -o wide` | `STATUS` column shows `Ready` |\n| `kubectl describe node w-1` | No `NodeNotReady` conditions; `Ready` condition `True` |\n| After reboot, repeat the three commands above | Same results, confirming persistence |\n\nIf all the above outputs match, the worker node is healthy and will stay Ready across reboots.\n\n---\n\n**## Constraints and risks**  \n\n- **Do not modify kubelet configuration** (no `--fail-swap-on=false` or `failSwapOn` changes).  \n- **Do not cordon or delete the node**; we only adjust the host OS.  \n- **Swap removal is safe** for typical Kubernetes workloads; the cluster was originally provisioned with swap disabled.  \n- Backing up `/etc/fstab` before editing prevents accidental loss of other mount entries.  \n- Restarting kubelet may briefly interrupt pods on the node, but they will be rescheduled automatically once the node becomes Ready.  ",
+ "tokens_in": 7442,
+ "tokens_out": 1082,
+ "latency_s": 15.228656578809023
+}

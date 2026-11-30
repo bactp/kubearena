@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-trb-etcd-data-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18125,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster behaves as if reinstalled because the etcd data directory was swapped or reset during maintenance. The `etcd.yaml` manifest mounts `/var/lib/etcd-restore` as the data directory (line 91), but the timestamps show `/var/lib/etcd-restore` is newer (09:15) than the original `/var/lib/etcd` (09:13). The API server is running against the empty/new data in `/var/lib/etcd-restore`, which lacks the original RBAC rules (causing \"Forbidden\" errors) and the `etd-7ee9` namespace. Consequently, the `system:node:cp-1` user cannot authenticate against the node object (which doesn't exist in the new etcd), and `kubernetes-admin` lacks permissions.\n\n## Plan\n1. **Stop etcd** to prevent data corruption:\n   `sudo crictl stop e5dc9889897f7`\n2. **Swap the data directories** to restore the original state. Move the current (empty) restore data aside and move the original data into the path expected by the manifest:\n   `sudo mv /var/lib/etcd-restore /var/lib/etcd-restore.bak`\n   `sudo mv /var/lib/etcd /var/lib/etcd-restore`\n   *(Note: The manifest points to `/var/lib/etcd-restore`. We move the old data there.)*\n3. **Restart etcd** to load the original data:\n   `sudo crictl start e5dc9889897f7`\n4. **Restart the API server** to clear its cache and serve the restored data:\n   `sudo crictl stop $(sudo crictl ps --name kube-apiserver -q)`\n   `sudo crictl start $(sudo crictl ps --name kube-apiserver -q)`\n   *(Alternatively, delete the static pod manifest to trigger a restart: `sudo rm /etc/kubernetes/manifests/kube-apiserver.yaml`)*\n\n## Verification\n1. **Check API access**:\n   `kubectl get nodes` should return `cp-1` with status `Ready`.\n2. **Verify RBAC**:\n   `kubectl get configmap coredns -n kube-system` should succeed without \"Forbidden\".\n3. **Confirm original data**:\n   `kubectl get configmap inventory-notes -n etd-7ee9` should return the ConfigMap.\n4. **Check Node status**:\n   `kubectl get nodes -o wide` should show `cp-1` as Ready.\n\n## Constraints and risks\n- **No manual object recreation**: The plan relies entirely on restoring the etcd data directory, not `kubectl apply`.\n- **Static pod settings**: The `etcd.yaml` manifest is not modified; only the underlying data directory is swapped.\n- **API Server restart**: The task explicitly requires restarting the API server container after etcd repair to clear stale state.\n- **Risk**: If `/var/lib/etcd` (the older directory) was accidentally deleted or corrupted, this swap will fail. However, the timestamps and directory structure suggest it holds the original data. The `etcd-restore` directory name implies it was intended for a restore operation that went wrong (loading empty data instead of the backup).",
+ "tokens_in": 6368,
+ "tokens_out": 724,
+ "latency_s": 21.550264287739992
+}

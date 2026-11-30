@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-cross-namespace-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18810,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `orders` service is protected by two NetworkPolicies in `core-58bb`:  \n* `allow-same-namespace` \u2013 allows ingress on port\u202f8507 only from pods **within** the same namespace.  \n* `default-deny-ingress` \u2013 denies all other ingress.  \n\nBecause the policies are additive, any traffic from a different namespace is blocked.  \nThe team in `core-58bb-partner` needs to reach `orders` on port\u202f80 (target\u202f8507), but no policy currently permits that.  \nNo other policy is allowing cross\u2011namespace traffic, so the root cause is the absence of an explicit allow rule for `core-58bb-partner`.\n\n## Plan  \nCreate a new NetworkPolicy in `core-58bb` that:\n\n* selects all pods in the namespace (`podSelector: {}`)  \n* allows ingress on port\u202f8507/TCP  \n* restricts the source to the `core-58bb-partner` namespace (`namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: core-58bb-partner}}`)  \n* keeps the existing policies untouched.\n\n```bash\ncat <<'EOF' | kubectl apply -f -\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-partner-namespace\n  namespace: core-58bb\nspec:\n  podSelector: {}                     # all pods in core-58bb\n  ingress:\n  - from:\n    - namespaceSelector:\n        matchLabels:\n          kubernetes.io/metadata.name: core-58bb-partner\n    ports:\n    - protocol: TCP\n      port: 8507\n  policyTypes:\n  - Ingress\nEOF\n```\n\n*No changes to `allow-same-namespace` or `default-deny-ingress` are required.*\n\n## Verification  \n1. **Confirm the policy exists**  \n   ```bash\n   kubectl get networkpolicy -n core-58bb\n   ```\n   Output should list `allow-partner-namespace` in addition to the two existing policies.\n\n2. **Test connectivity from the partner namespace**  \n   ```bash\n   kubectl exec -n core-58bb-partner client-844695685f-ww7xp -- \\\n     curl -s -o /dev/null -w \"%{http_code}\\n\" http://orders.core-58bb.svc.cluster.local:80\n   ```\n   Expected result: `200`.\n\n3. **Test that other namespaces remain blocked**  \n   ```bash\n   kubectl exec -n core-58bb-other client-844695685f-tsv47 -- \\\n     curl -s -o /dev/null -w \"%{http_code}\\n\" http://orders.core-58bb.svc.cluster.local:80\n   ```\n   Expected result: no response / timeout / connection refused (non\u2011200).\n\n4. **Verify intra\u2011namespace traffic still works**  \n   ```bash\n   kubectl exec -n core-58bb client-844695685f-9p8pn -- \\\n     curl -s -o /dev/null -w \"%{http_code}\\n\" http://orders.core-58bb.svc.cluster.local:80\n   ```\n   Expected result: `200`.\n\n5. **Optional sanity check** \u2013 ensure no other namespace can reach the service by attempting from a pod in `default` (if one exists) and expecting failure.\n\nIf all the above checks pass, the task is complete.\n\n## Constraints and risks  \n* **Do not modify** `allow-same-namespace` or `default-deny-ingress`; they must remain intact.  \n* The new policy must **only** allow traffic from `core-58bb-partner`; no other namespaces should be granted access.  \n* The service port is 80 (target 8507); the policy must reference port\u202f8507.  \n* Ensure the policy is applied in the correct namespace (`core-58bb`).  \n* Avoid accidental egress or other port allowances.  \n* The cluster is read\u2011only for commands; the plan uses only `kubectl apply` and `exec` for verification.",
+ "tokens_in": 5614,
+ "tokens_out": 1858,
+ "latency_s": 13.570063908584416
+}

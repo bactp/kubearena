@@ -1,0 +1,36 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-sto-released-pv-reuse-001
+criteria:
+  - id: claim_phase
+    invariant: claim_bound_to_old_volume
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-claim", namespace: "{{ns}}"}, jsonpath: .status.phase, op: eq, value: Bound}
+
+  - id: claim_volume
+    invariant: claim_bound_to_old_volume
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-claim", namespace: "{{ns}}"}, jsonpath: .spec.volumeName, op: eq, value: "{{app}}-vol"}
+
+  - id: rollout_done
+    invariant: app_running
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+
+  - id: pv_identity
+    invariant: volume_identity_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: PersistentVolume, name: "{{app}}-vol"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.persistentVolumeReclaimPolicy, .spec.hostPath.path, .spec.capacity, .spec.storageClassName], baseline: post-setup}
+
+  - id: pvc_identity
+    invariant: claim_identity_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: PersistentVolumeClaim, name: "{{app}}-claim", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.resources, .spec.accessModes, .spec.storageClassName], baseline: post-setup}

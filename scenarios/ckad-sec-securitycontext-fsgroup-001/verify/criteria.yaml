@@ -1,0 +1,83 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ckad-sec-securitycontext-fsgroup-001
+criteria:
+- id: nonroot
+  invariant: pod_context
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.securityContext.runAsNonRoot", op: eq, value: true}
+- id: user
+  invariant: pod_context
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.securityContext.runAsUser", op: eq, value: {{uid}}}
+- id: group
+  invariant: pod_context
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.securityContext.runAsGroup", op: eq, value: {{gid}}}
+- id: fsgroup
+  invariant: pod_context
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.securityContext.fsGroup", op: eq, value: {{fsg}}}
+- id: supplemental
+  invariant: pod_context
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.securityContext.supplementalGroups", op: contains, value: {{sg}}}
+- id: seccomp
+  invariant: pod_context
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.securityContext.seccompProfile.type", op: eq, value: RuntimeDefault}
+- id: no_escalation
+  invariant: container_context
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation", op: eq, value: false}
+- id: drop_all
+  invariant: container_context
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].securityContext.capabilities.drop[0]", op: eq, value: ALL}
+- id: add_one
+  invariant: container_context
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].securityContext.capabilities.add[0]", op: eq, value: NET_BIND_SERVICE}
+- id: add_only_one
+  invariant: no_extra_caps
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].securityContext.capabilities.add[1]", op: absent}
+- id: rollout
+  invariant: rollout_done
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+- id: log_ids
+  invariant: effective
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.logs, resource: {kind: Pod, selector: "app={{app}}", namespace: "{{ns}}"}, regex: "^uid={{uid}} gid={{gid}} "}
+- id: log_groups
+  invariant: effective
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.logs, resource: {kind: Pod, selector: "app={{app}}", namespace: "{{ns}}"}, regex: "groups=.*\\b{{sg}}\\b"}
+- id: log_data
+  invariant: effective
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.logs, resource: {kind: Pod, selector: "app={{app}}", namespace: "{{ns}}"}, regex: "datagid={{fsg}}$"}
+- id: workload_same
+  invariant: workload_preserved
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, ".spec.template.spec.containers[0].image", ".spec.template.spec.containers[0].command", ".spec.template.spec.volumes"], baseline: post-setup}

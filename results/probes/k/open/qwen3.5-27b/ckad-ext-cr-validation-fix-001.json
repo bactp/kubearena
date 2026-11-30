@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-ext-cr-validation-fix-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12161,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `booking.yaml` manifest likely fails because the `contact` field is not structured as an object containing an `email` string, or the `slot` value is invalid. Based on `kubectl explain`, `spec.contact` is a required object with a required `email` string field. Common errors include placing the email directly under `spec` (e.g., `spec.email`) or omitting the `contact` wrapper entirely. Additionally, `slot` must be exactly `lunch` or `dinner`. The task description implies the manifest exists but is malformed.\n\n## Plan\n1.  Edit `~/reservation-lab/booking.yaml` to ensure the structure matches the schema:\n    *   `apiVersion`: `booking.kubearena.example/v1`\n    *   `kind`: `Reservation`\n    *   `metadata.name`: `booking-corner`\n    *   `metadata.namespace`: `cr-58bb`\n    *   `spec.partySize`: `6`\n    *   `spec.slot`: `dinner`\n    *   `spec.notes`: (preserve existing value)\n    *   `spec.contact.email`: `hello@example.test`\n2.  Apply the corrected manifest:\n    ```bash\n    kubectl apply -f ~/reservation-lab/booking.yaml\n    ```\n\n## Verification\n1.  Verify the resource exists:\n    ```bash\n    kubectl get reservation booking-corner -n cr-58bb -o yaml\n    ```\n    *Expected Result*: Output shows `spec.contact.email: hello@example.test`, `spec.partySize: 6`, and `spec.slot: dinner`.\n2.  Check for errors:\n    ```bash\n    kubectl describe reservation booking-corner -n cr-58bb\n    ```\n    *Expected Result*: No `Events` indicating validation failures.\n\n## Constraints and risks\n*   **Do not change the CRD**: The schema is fixed; only the resource manifest can be modified.\n*   **Preserve fields**: The name (`booking-corner`), namespace (`cr-58bb`), and `notes` must remain exactly as they were in the original file.\n*   **Cluster State**: The cluster shows Calico networking issues (`FailedCreatePodSandBox`), but this does not affect the creation of Custom Resources (CRs) which are stored in etcd and validated by the API server, not dependent on pod networking.\n*   **Schema Compliance**: `contact` must be an object, not a string. `slot` must be an enum value (`lunch` or `dinner`).",
+ "tokens_in": 4517,
+ "tokens_out": 552,
+ "latency_s": 17.13991738203913
+}

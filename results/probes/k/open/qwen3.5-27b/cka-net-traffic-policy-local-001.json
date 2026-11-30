@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-traffic-policy-local-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20942,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe root cause is the Service `weather` configuration using `internalTrafficPolicy: Local` and `externalTrafficPolicy: Local`.\n1.  **Internal Traffic**: `internalTrafficPolicy: Local` means kube-proxy on a node will only forward traffic to endpoints running on that specific node. Since the `weather` pods are pinned to `w-1`, the `monitor` pod on `cp-1` cannot reach the Service via ClusterIP because `cp-1` has no local endpoints to forward to.\n2.  **External Traffic**: `externalTrafficPolicy: Local` means the NodePort on a node only accepts traffic if there is a local endpoint. Since `weather` pods are not on `cp-1`, port `31519` on `cp-1` is effectively closed/dropped.\n\n## Plan\nUpdate the Service `weather` to change both traffic policies to `Cluster`. This allows kube-proxy to forward traffic to endpoints on other nodes (via IPVS or iptables masquerading) and ensures NodePorts are active on all nodes regardless of pod placement.\n\nRun the following command:\n```bash\nkubectl -n geo-7ee9 patch service weather --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/internalTrafficPolicy\", \"value\": \"Cluster\"}, {\"op\": \"replace\", \"path\": \"/spec/externalTrafficPolicy\", \"value\": \"Cluster\"}]'\n```\n\n## Verification\n1.  **Internal Connectivity**: From the `monitor` pod on `cp-1`, verify it can reach the Service:\n    ```bash\n    kubectl -n geo-7ee9 exec deploy/monitor -- wget -qO- http://weather.geo-7ee9.svc.cluster.local/\n    ```\n    *Expected Result:* `weather-ok` (or similar content from the index.html).\n\n2.  **External Connectivity**: From your workstation, verify the NodePort works on the control-plane node:\n    ```bash\n    curl http://cp-1:31519/\n    ```\n    *Expected Result:* `weather-ok`.\n\n3.  **Service State**: Confirm the policies are updated:\n    ```bash\n    kubectl -n geo-7ee9 get service weather -o jsonpath='{.spec.internalTrafficPolicy} {.spec.externalTrafficPolicy}'\n    ```\n    *Expected Result:* `Cluster Cluster`.\n\n## Constraints and risks\n-   **Constraints Met**: The Deployment (pinned to `w-1`) is untouched. The Service name, ClusterIP (`10.97.80.79`), type (`NodePort`), and NodePort (`31519`) remain unchanged.\n-   **Risks**: Changing `externalTrafficPolicy` to `Cluster` means the source IP of external clients will be the node's IP (masqueraded) rather than the client's original IP. This is acceptable for this task as the goal is reachability, not source IP preservation. No risk to pod stability or placement.",
+ "tokens_in": 7357,
+ "tokens_out": 647,
+ "latency_s": 18.534711277112365
+}

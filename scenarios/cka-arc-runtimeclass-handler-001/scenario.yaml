@@ -1,0 +1,142 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-runtimeclass-handler-001
+revision: 1
+title: Pick the RuntimeClass whose handler this node's runtime actually provides
+status: validated
+family_id: PF-EXT-003
+difficulty:
+  level: 2
+  rationale: Pods stuck in sandbox creation point at the container runtime interface; the agent must read the event, relate RuntimeClass handlers to what the node's runtime has configured and choose the working class, without dropping the class or deleting objects.
+tags:
+- runtimeclass
+- cri
+- containerd
+- handler
+- extension-interfaces
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-07
+    secondary_competencies:
+    - CKA-TRB-02
+    mapping_rationale: 'RuntimeClass is the API surface of the Container Runtime Interface: choosing a handler the runtime really implements.'
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: rt-
+    app:
+      type: choice
+      choices:
+      - tracer
+      - renderer
+      - importer
+      - planner
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Three RuntimeClasses exist: standard-rt (handler runc), sandboxed-rt (handler runsc) and hardened-rt (handler kata-qemu). Only the first handler is configured in the node''s container runtime. Deployment {{app}} (2 replicas) uses runtimeClassName sandboxed-rt, so its pods never leave ContainerCreating (no runtime for runsc).'
+  fixtures:
+  - fixtures/runtimeclasses.yaml
+  - fixtures/deployment.yaml
+  faults:
+  - id: unsupported_runtime_handler
+    category: component-misconfigured
+    layer: object
+    description: the pod's RuntimeClass names a handler the node's runtime does not provide
+constraints:
+- id: keep_runtimeclass_policy
+  description: Pods must still declare a runtimeClassName (policy); do not remove it.
+  enforced_by: invariant
+  invariant: runtime_class_declared
+- id: keep_classes
+  description: Do not delete or edit the RuntimeClass objects.
+  enforced_by: invariant
+  invariant: classes_unchanged
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: app_running
+  kind: goal
+  required: true
+  description: Deployment rolled out with all replicas ready
+- id: runtime_class_declared
+  kind: goal
+  required: true
+  description: pod template names a RuntimeClass that works on this node (standard-rt)
+- id: classes_unchanged
+  kind: guard
+  required: true
+  description: the three RuntimeClasses exist with their original handlers
+- id: shape_kept
+  kind: guard
+  required: true
+  description: replicas and image unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - app_running
+    - runtime_class_declared
+    must_pass:
+    - classes_unchanged
+    - shape_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-drop-runtimeclass.sh
+  - reference/wrong-other-unsupported-class.sh
+  - reference/wrong-delete-runtimeclass.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,116 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-wl-init-container-pod-create-001
+revision: 1
+title: Build a Pod whose init container prepares a file in a shared volume
+status: validated
+family_id: PF-WKL-009
+difficulty:
+  level: 2
+  rationale: 'kubectl run cannot create init containers or volumes; the manifest must wire an init container and the main container to one emptyDir, and a pod with a private init filesystem or no init container is caught.'
+tags:
+- pod
+- init-container
+- emptydir
+- manifest
+profiles:
+  cka:
+    enabled: false
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-03
+    mapping_rationale: 'Multi-container design: the init container pattern with a shared volume.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: init-}
+    app: {type: choice, choices: [reporter, mailer, ingestor]}
+    token: {type: choice, choices: [amber-7, cobalt-3, sage-9]}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Namespace {{ns}} is empty.'
+  faults:
+  - id: missing_pod
+    category: missing-resource
+    layer: object
+    description: 'no Pod; it needs init containers and a volume, which kubectl run cannot create'
+constraints:
+- id: shared_scratch_volume
+  description: 'The handover must use a Pod-level emptyDir volume, not host storage.'
+  enforced_by: invariant
+  invariant: pod_wired
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: pod_wired
+  kind: goal
+  required: true
+  description: 'Pod {{app}} has init container prep and container app sharing an emptyDir volume work at /work'
+- id: handover_worked
+  kind: goal
+  required: true
+  description: 'The init container exited 0, the Pod is Ready and app printed token={{token}}'
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - pod_wired
+    - handover_worked
+    must_pass:
+      []
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-no-init-container.sh
+  - reference/wrong-private-filesystem.sh
+  - reference/wrong-hostpath.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

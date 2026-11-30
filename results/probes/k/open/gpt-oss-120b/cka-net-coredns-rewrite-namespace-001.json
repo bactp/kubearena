@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-rewrite-namespace-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15090,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `search` namespace was deleted and its Services were recreated in `search\u2011v2`. Pods that still query `*.search.svc.cluster.local` now get NXDOMAIN because CoreDNS only knows the new Services in `search\u2011v2`. No DNS rewrite exists, so the old names cannot be resolved.\n\n**## Plan**  \n\n1. **Add a rewrite rule to CoreDNS** \u2013 edit the `coredns` ConfigMap so that any query of the form `<svc>.search.svc.cluster.local` is rewritten to `<svc>.search-v2.svc.cluster.local` **while keeping the original name in the answer**.  \n   ```yaml\n   apiVersion: v1\n   kind: ConfigMap\n   metadata:\n     name: coredns\n     namespace: kube-system\n   data:\n     Corefile: |\n       .:53 {\n           errors\n           # Rewrite old search namespace to the new one, keep original name in the reply\n           rewrite name regex ^([a-z0-9-]+)\\.search\\.svc\\.cluster\\.local\\.? $1.search-v2.svc.cluster.local answer name\n       \n           health {\n               lameduck 5s\n           }\n           ready\n           kubernetes cluster.local in-addr.arpa ip6.arpa {\n               pods insecure\n               fallthrough in-addr.arpa ip6.arpa\n               ttl 30\n           }\n           prometheus :9153\n           forward . /etc/resolv.conf {\n               max_concurrent 1000\n           }\n           cache 30 {\n               disable success cluster.local\n               disable denial cluster.local\n           }\n           loop\n           reload\n           loadbalance\n       }\n   ```\n   *The regex is anchored (`^\u2026$`) and matches only the exact `search` namespace, so queries already in `search\u2011v2` are left untouched.*\n\n2. **Apply the updated ConfigMap**  \n   ```bash\n   kubectl apply -f coredns-configmap.yaml\n   ```\n\n3. **Restart CoreDNS pods to pick up the new Corefile**  \n   ```bash\n   kubectl -n kube-system rollout restart deployment coredns\n   ```\n\n4. **Wait for the deployment to become ready**  \n   ```bash\n   kubectl -n kube-system rollout status deployment coredns\n   ```\n\n**## Verification**  \n\nFrom a pod that still uses the old name (e.g. the `client` pod):\n\n```bash\nkubectl -n apps-7de9 exec -ti client-566f5f5494-f7nzz -- nslookup refunds.search.svc.cluster.local\n```\n\nExpected output (truncated):\n\n```\nServer:    10.96.0.10\nAddress 1: 10.96.0.10 kube-dns.kube-system.svc.cluster.local\n\nName:      refunds.search.svc.cluster.local\nAddress 1: 10.96.108.20 refunds.search-v2.svc.cluster.local\n```\n\nThe IP (`10.96.108.20`) must match the `refunds` Service in `search\u2011v2`.\n\nAlso verify that a normal name still works:\n\n```bash\nkubectl -n apps-7de9 exec -ti client-566f5f5494-f7nzz -- nslookup kubernetes.default.svc.cluster.local\n```\n\nIt should return the cluster IP of the Kubernetes API service.\n\nFinally, confirm that the rewrite does **not** affect the new namespace:\n\n```bash\nkubectl -n apps-7de9 exec -ti client-566f5f5494-f7nzz -- nslookup refunds.search-v2.svc.cluster.local\n```\n\nResult should be the same IP, showing the rule is a no\u2011op for already\u2011correct names.\n\n**## Constraints and Risks**  \n\n- **Do not recreate the `search` namespace** \u2013 the solution works purely at DNS level.  \n- **No changes to application manifests** \u2013 pods keep their default `dnsPolicy: ClusterFirst`.  \n- **All existing DNS entries must continue to work** \u2013 the rewrite only touches names ending with `.search.svc.cluster.local`; everything else (including `search\u2011v2` and `kubernetes.default`) is untouched and still forwarded to `/etc/resolv.conf`.  \n- **Future Services added to `search\u2011v2`** automatically benefit because the rewrite uses the captured service name (`$1`).  \n- **Risk**: an unrelated Service whose name contains \u201csearch\u201d but resides in another namespace could be unintentionally rewritten if its FQDN ends with `.search.svc.cluster.local`. The pattern is strict to the exact namespace component, so this risk is minimal.  \n- **Rollback**: revert the ConfigMap to its original content and restart CoreDNS if needed.  ",
+ "tokens_in": 5236,
+ "tokens_out": 1590,
+ "latency_s": 20.480324861593544
+}

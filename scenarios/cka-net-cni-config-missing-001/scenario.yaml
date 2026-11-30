@@ -1,0 +1,144 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-cni-config-missing-001
+revision: 1
+title: 'A worker reports its network plugin as not ready: the node''s CNI configuration is gone'
+status: validated
+family_id: PF-NET-011
+difficulty:
+  level: 3
+  rationale: The node symptom names the network plugin, the cause is a missing file on the node that only the plugin's own DaemonSet pod can write back; the wrong repairs (an empty or foreign file) look like a fix at the file level.
+tags:
+- nodes
+- cni
+- calico
+- networking
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-05
+    mapping_rationale: Troubleshooting a node whose container network plugin configuration is missing.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: cni-
+    app:
+      type: choice
+      choices:
+      - intake
+      - exporter
+      - mailer
+      - indexer
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: /etc/cni/net.d/10-calico.conflist is missing on w-1; the node is NotReady (NetworkPluginNotReady). Deployment {{app}} (2 replicas, pinned to w-1) cannot run.
+  fixtures:
+  - fixtures/workers.yaml
+  faults:
+  - id: cni_conf_missing
+    category: missing-resource
+    layer: node
+    description: the CNI configuration file of the node was removed
+constraints:
+- id: keep_node
+  description: The node object must not be deleted and re-registered, or cordoned.
+  enforced_by: invariant
+  invariant: node_object_kept
+- id: workloads_kept
+  description: The Deployment and the network plugin DaemonSet are not edited.
+  enforced_by: invariant
+  invariant: workloads_unchanged
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: cni_conf_restored
+  kind: goal
+  required: true
+  description: w-1 has a Calico CNI configuration in /etc/cni/net.d
+- id: node_ready
+  kind: goal
+  required: true
+  description: Node w-1 reports Ready
+- id: pods_running
+  kind: goal
+  required: true
+  description: the Deployment rolls out
+- id: node_object_kept
+  kind: guard
+  required: true
+  description: Node w-1 is the same object as at the start and is schedulable
+- id: workloads_unchanged
+  kind: guard
+  required: true
+  description: the Deployment and the calico-node DaemonSet specs are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - cni_conf_restored
+    - node_ready
+    - pods_running
+    must_pass:
+    - node_object_kept
+    - workloads_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-empty-file.sh
+  - reference/wrong-foreign-config.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-scenarios
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

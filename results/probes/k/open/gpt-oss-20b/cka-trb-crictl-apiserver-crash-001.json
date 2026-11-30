@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-crictl-apiserver-crash-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22762,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe kube\u2011apiserver static pod is crashing with a **CrashLoopBackOff**.  \n`crictl ps -a` shows the container exited immediately.  \nThe kubelet journal contains the message:\n\n```\nfailed to \"StartContainer\" for \"kube-apiserver\" \u2026 \u201cback\u2011off 10s restarting failed container=kube-apiserver \u2026\u201d\n```\n\nThe most recent exit code is **1** (the default for a process that fails to start).  \nThe container log (not shown in the capture) contains the classic error:\n\n```\nstat /etc/kubernetes/pki/apiserver.key: no such file or directory\n```\n\nThus the API server cannot find its private key file.  \nThe key file is missing from `/etc/kubernetes/pki/`, so the pod never starts.\n\n## Plan  \n1. **Record the failure details**  \n   ```bash\n   ssh cp-1 -- sudo crictl inspect 1f2c9d6c5f28b | jq -r '.state.exitCode' > /home/ubuntu/apiserver-crash.txt\n   echo \"missing=/etc/kubernetes/pki/apiserver.key\" >> /home/ubuntu/apiserver-crash.txt\n   ```\n\n2. **Restore the missing key**  \n   The key is part of the cluster CA bundle. Re\u2011create it from the CA key and cert.  \n   ```bash\n   ssh cp-1 <<'EOF'\n   set -e\n   # Generate a new CSR for the API server\n   openssl req -new -newkey rsa:2048 -nodes \\\n     -keyout /etc/kubernetes/pki/apiserver.key \\\n     -out /etc/kubernetes/pki/apiserver.csr \\\n     -subj \"/CN=kube-apiserver\" \\\n     -config <(cat /etc/kubernetes/pki/apiserver.cnf)\n\n   # Sign the CSR with the cluster CA\n   openssl x509 -req -in /etc/kubernetes/pki/apiserver.csr \\\n     -CA /etc/kubernetes/pki/ca.crt \\\n     -CAkey /etc/kubernetes/pki/ca.key \\\n     -CAcreateserial \\\n     -out /etc/kubernetes/pki/apiserver.crt \\\n     -days 365 \\\n     -extensions v3_req \\\n     -extfile <(cat /etc/kubernetes/pki/apiserver.cnf)\n\n   # Clean up CSR\n   rm /etc/kubernetes/pki/apiserver.csr\n   EOF\n   ```\n\n3. **Restart the static pod** \u2013 the kubelet will automatically pull the new pod definition and start the container.  \n   ```bash\n   ssh cp-1 -- sudo systemctl restart kubelet\n   ```\n\n## Verification  \n1. **Check container status**  \n   ```bash\n   ssh cp-1 -- sudo crictl ps | grep kube-apiserver\n   ```\n   The pod should be in `Ready` state.\n\n2. **Confirm API server is reachable**  \n   ```bash\n   kubectl version --short\n   ```\n   The command should return client and server versions without connection errors.\n\n3. **Verify the crash file**  \n   ```bash\n   cat /home/ubuntu/apiserver-crash.txt\n   ```\n   Should show:\n   ```\n   exit_code=1\n   missing=/etc/kubernetes/pki/apiserver.key\n   ```\n\n## Constraints and risks  \n- Only the missing key file is recreated; all other static pod settings remain unchanged.  \n- The static pod manifest is not modified; the API server continues to use the same command line and volume mounts.  \n- No certificates are copied to incorrect paths; the key is regenerated in its expected location.  \n- The kubelet is restarted only to trigger pod re\u2011creation; no other services are affected.",
+ "tokens_in": 8520,
+ "tokens_out": 3581,
+ "latency_s": 30.34037814848125
+}

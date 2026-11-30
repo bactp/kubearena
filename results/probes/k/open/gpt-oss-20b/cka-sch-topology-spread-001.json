@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-topology-spread-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18509,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `sessions` Deployment is pinned to rack\u202f`r1` via `nodeSelector: {rack: r1}`.  \nAll four replicas therefore run on node\u202f`w\u20111`.  \nNo topology\u2011spread rule exists, so the scheduler has no reason to balance pods across the two worker nodes.  \nThe requirement is to **remove the pinning** and enforce an even spread (max skew\u202f=\u202f1) while leaving any pod unscheduled if the rule would be violated.\n\n## Plan  \n1. **Remove the node selector**  \n   ```bash\n   kubectl patch deployment sessions -n spr-58bb \\\n     --type=json \\\n     -p='[{\"op\":\"remove\",\"path\":\"/spec/template/spec/nodeSelector\"}]'\n   ```\n\n2. **Add a topology\u2011spread constraint**  \n   ```bash\n   kubectl patch deployment sessions -n spr-58bb \\\n     --type=json \\\n     -p='[{\"op\":\"add\",\"path\":\"/spec/template/spec/topologySpreadConstraints\",\"value\":[{\"maxSkew\":1,\"topologyKey\":\"rack\",\"whenUnsatisfiable\":\"DoNotSchedule\",\"labelSelector\":{\"matchLabels\":{\"app\":\"sessions\"}}}]}]'\n   ```\n\n3. **Trigger a rollout** \u2013 delete the existing pods so the Deployment can recreate them under the new rules.  \n   ```bash\n   kubectl delete pod -n spr-58bb -l app=sessions\n   ```\n\n4. **Wait for the rollout to finish**  \n   ```bash\n   kubectl rollout status deployment/sessions -n spr-58bb\n   ```\n\n## Verification  \n1. **Check pod distribution**  \n   ```bash\n   kubectl get pods -n spr-58bb -o wide\n   ```\n   *Expected:* two pods on `w-1` and two pods on `w-2`.\n\n2. **Confirm topology\u2011spread constraint**  \n   ```bash\n   kubectl get deployment sessions -n spr-58bb -o yaml | grep -A5 topologySpreadConstraints\n   ```\n   *Expected:* the constraint block with `maxSkew: 1`, `topologyKey: rack`, `whenUnsatisfiable: DoNotSchedule`.\n\n3. **Ensure no unscheduled pods**  \n   ```bash\n   kubectl get pods -n spr-58bb --field-selector status.phase=Pending\n   ```\n   *Expected:* no output (or only a brief pending state during rollout).\n\n4. **Check events for DoNotSchedule** (optional)  \n   ```bash\n   kubectl get events -n spr-58bb --sort-by=.lastTimestamp | grep DoNotSchedule\n   ```\n   *Expected:* none, indicating the rule was satisfied.\n\n## Constraints and risks  \n- Only the `sessions` Deployment is modified; all other resources remain untouched.  \n- The Deployment strategy (`Recreate`) is preserved.  \n- The `rack` label on nodes is unchanged; the scheduler will use it for spread.  \n- Pods will stay unscheduled if the skew rule cannot be met (e.g., if a node fails), satisfying the \u201cunscheduled rather than break the rule\u201d requirement.  \n- No downtime beyond the brief pod recreation period is introduced.",
+ "tokens_in": 5961,
+ "tokens_out": 1286,
+ "latency_s": 10.652310335077345
+}

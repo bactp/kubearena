@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-sch-nodeselector-pending-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23063,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `encoder` Deployment is failing to schedule because of a mismatch between the Pod's `nodeSelector` and the actual node labels.\n- The Deployment specifies `nodeSelector: pool: arm-lab-v2`.\n- The available worker node `w-2` (intended for the `arm-lab` pool) has the label `pool=arm-lab`.\n- No node in the cluster has the label `pool=arm-lab-v2`.\n- Consequently, the scheduler reports: \"2 node(s) didn't match Pod's node affinity/selector\".\n\n## Plan\nUpdate the `encoder` Deployment in the `sched-58bb` namespace to change the `nodeSelector` from `arm-lab-v2` to `arm-lab`. This will allow the pods to be scheduled on node `w-2`.\n\nCommand:\n```bash\nkubectl -n sched-58bb set image deployment/encoder web=busybox:1.36.1 --record=false\n# The above forces a rollout, but we need to edit the selector. \n# Direct edit is safer for selector changes:\nkubectl -n sched-58bb edit deployment encoder\n```\n*In the editor, change:*\n```yaml\nnodeSelector:\n  pool: arm-lab-v2\n```\n*To:*\n```yaml\nnodeSelector:\n  pool: arm-lab\n```\n*Save and exit.*\n\nAlternatively, using a one-liner (if `kubectl` supports it in your environment, otherwise use `edit`):\n```bash\nkubectl -n sched-58bb patch deployment encoder --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/nodeSelector/pool\", \"value\": \"arm-lab\"}]'\n```\n\n## Verification\n1. Check pod status to ensure they are no longer Pending:\n   ```bash\n   kubectl -n sched-58bb get pods\n   ```\n   *Expected:* 3 pods with `STATUS` = `Running`.\n\n2. Verify the pods are scheduled on the correct node (`w-2`):\n   ```bash\n   kubectl -n sched-58bb get pods -o wide\n   ```\n   *Expected:* All 3 pods show `NODE` = `w-2`.\n\n3. Confirm the deployment is available:\n   ```bash\n   kubectl -n sched-58bb get deployment encoder\n   ```\n   *Expected:* `READY` = `3/3`.\n\n## Constraints and risks\n- **Constraint:** Do not change node labels. The plan modifies the Deployment, not the nodes, adhering to this.\n- **Constraint:** Keep 3 replicas. The plan only changes the selector; the replica count remains 3.\n- **Risk:** If `w-2` lacks resources (CPU/Memory) to run 3 pods, they might remain Pending or be evicted. However, given the small `busybox` image and the specific error message pointing to label mismatch, resource exhaustion is unlikely the primary blocker.\n- **Risk:** The node `w-2` is labeled `pool=arm-lab` but the task description mentions a pool called `arm-lab`. The label matches the requirement. The previous label `arm-lab-v2` was a typo in the Deployment.",
+ "tokens_in": 7730,
+ "tokens_out": 713,
+ "latency_s": 21.25861330796033
+}

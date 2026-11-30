@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-hpa-behavior-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16605,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\n1.  **HPA Configuration**: The `search-hpa` is missing the `behavior` section. It needs a `scaleDown` policy with a `stabilizationWindowSeconds` of 120 and a `policies` entry limiting the scale-down to 1 pod per 60 seconds.\n2.  **Deployment Configuration**: The `search` Deployment's container `main` has a memory request but no CPU request. Since the HPA targets CPU utilization, the pods must have a CPU request defined for the HPA to calculate the percentage.\n\n## Plan\n1.  **Update Deployment**: Add a CPU request to the `search` Deployment.\n    ```bash\n    kubectl patch deployment search -n hpa-4768 --type='json' -p='[{\"op\": \"add\", \"path\": \"/spec/template/spec/containers/0/resources/requests/cpu\", \"value\":\"100m\"}]'\n    ```\n2.  **Update HPA**: Add the scale-down behavior to `search-hpa`.\n    ```bash\n    kubectl patch hpa search-hpa -n hpa-4768 --type='merge' -p '{\"spec\":{\"behavior\":{\"scaleDown\":{\"stabilizationWindowSeconds\":120,\"policies\":[{\"type\":\"Pods\",\"value\":1,\"periodSeconds\":60}]}}}}'\n    ```\n\n## Verification\n1.  **Check Deployment**: Verify the CPU request is present.\n    ```bash\n    kubectl get deployment search -n hpa-4768 -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}'\n    # Expected output: 100m\n    ```\n2.  **Check HPA**: Verify the behavior configuration.\n    ```bash\n    kubectl get hpa search-hpa -n hpa-4768 -o yaml\n    # Verify spec.behavior.scaleDown.stabilizationWindowSeconds is 120\n    # Verify spec.behavior.scaleDown.policies[0] has value: 1 and periodSeconds: 60\n    ```\n\n## Constraints and risks\n- **In-place repair**: Both objects must be patched, not deleted and recreated.\n- **Preservation**: The existing HPA settings (min 3, max 10, 60% CPU) must remain unchanged.\n- **Metrics**: The HPA will still show `<unknown>` for current utilization because the cluster lacks a metrics pipeline, which is expected per the task description.",
+ "tokens_in": 6120,
+ "tokens_out": 553,
+ "latency_s": 34.47170711774379
+}

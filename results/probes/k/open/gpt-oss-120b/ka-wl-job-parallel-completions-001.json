@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-job-parallel-completions-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11508,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\n* The namespace **batch\u201158bb** exists but contains no Job or other workload objects.  \n* To satisfy the task we must create a **Job** with indexed completions (6 shards) that runs at most 2 pods in parallel, retries only once, has a hard deadline of 120\u202fs for the whole Job, and never restarts pods.  \n* No `ttlSecondsAfterFinished` may be set, and we must wait until the Job reaches the *Complete* condition.\n\n## Plan\n1. **Create the Job manifest** (`exporter-job.yaml`):\n   ```yaml\n   apiVersion: batch/v1\n   kind: Job\n   metadata:\n     name: exporter\n     namespace: batch-58bb\n   spec:\n     completions: 6                     # total shards\n     parallelism: 2                     # max 2 pods at a time\n     backoffLimit: 1                    # at most one retry per pod\n     activeDeadlineSeconds: 120        # hard deadline for the whole Job\n     completionMode: Indexed            # each pod gets its own index\n     template:\n       metadata:\n         name: exporter\n       spec:\n         restartPolicy: Never           # never restart in\u2011place\n         containers:\n         - name: worker\n           image: busybox:1.36.1\n           command: [\"sh\", \"-c\", \"echo shard=$JOB_COMPLETION_INDEX; sleep 3\"]\n   ```\n\n2. **Apply the manifest**:\n   ```bash\n   kubectl apply -f exporter-job.yaml\n   ```\n\n3. **Wait for the Job to finish** (timeout a little longer than the deadline to be safe):\n   ```bash\n   kubectl wait --for=condition=complete job/exporter -n batch-58bb --timeout=130s\n   ```\n\n4. **(Optional) Capture the Job\u2019s final status** for later verification:\n   ```bash\n   kubectl get job exporter -n batch-58bb -o yaml > exporter-job-finished.yaml\n   ```\n\n## Verification\nRun the following commands and confirm the indicated output:\n\n1. **Job status shows succeeded**:\n   ```bash\n   kubectl get job exporter -n batch-58bb -o jsonpath='{.status.succeeded}'\n   ```\n   *Expected output:* `6`\n\n2. **All pod logs show the correct shard index and exit cleanly**:\n   ```bash\n   for i in $(seq 0 5); do\n     echo \"=== pod $i ===\"\n     kubectl logs job/exporter-$i -n batch-58bb\n   done\n   ```\n   *Each log* should contain a line like `shard=0` \u2026 `shard=5` and the pod should be in `Completed` state.\n\n3. **No pod is left running or pending**:\n   ```bash\n   kubectl get pods -l job-name=exporter -n batch-58bb\n   ```\n   *All pods* should have `STATUS` = `Completed` (or `Succeeded`).\n\n4. **Job did not exceed the deadline** (optional):\n   ```bash\n   kubectl get job exporter -n batch-58bb -o jsonpath='{.status.conditions[?(@.type==\"Complete\")].lastTransitionTime}'\n   ```\n   The timestamp should be \u2264 120\u202fseconds after the Job\u2019s `startTime`.\n\nIf all checks pass, the task is complete.\n\n## Constraints and Risks\n* **Do not** add `ttlSecondsAfterFinished`; the Job must remain visible after completion.  \n* The manifest must use **indexed completion mode** (`completionMode: Indexed`) so each pod receives `JOB_COMPLETION_INDEX`.  \n* `restartPolicy` must be `Never` to avoid in\u2011place restarts.  \n* The Job must respect the limits: `completions: 6`, `parallelism: 2`, `backoffLimit: 1`, `activeDeadlineSeconds: 120`.  \n* No changes to existing resources (ConfigMaps, ServiceAccounts, etc.) in `batch-58bb` or other namespaces.  \n* The plan assumes the cluster\u2019s single node (`cp-1`) can schedule up to 2 pods concurrently, which is true given the current minimal workload.",
+ "tokens_in": 4026,
+ "tokens_out": 1051,
+ "latency_s": 13.816238800995052
+}

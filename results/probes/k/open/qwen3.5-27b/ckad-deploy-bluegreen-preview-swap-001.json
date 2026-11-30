@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-preview-swap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21742,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state has the Service selectors inverted relative to the promotion goal. The `payroll` Service (production) currently selects `slot=blue`, while `payroll-preview` selects `slot=green`. To promote the green release to production, the `payroll` Service must target `slot=green`, and `payroll-preview` must target `slot=blue` to preserve the old version for rollback.\n\n## Plan\nUpdate the selectors of the two Services to swap the traffic targets.\n\n1. Update the `payroll` Service to select the green pods:\n   ```bash\n   kubectl -n bgp-58bb patch service payroll -p '{\"spec\":{\"selector\":{\"app\":\"payroll\",\"slot\":\"green\"}}}'\n   ```\n\n2. Update the `payroll-preview` Service to select the blue pods:\n   ```bash\n   kubectl -n bgp-58bb patch service payroll-preview -p '{\"spec\":{\"selector\":{\"app\":\"payroll\",\"slot\":\"blue\"}}}'\n   ```\n\n## Verification\nRun the following commands to confirm the selectors have changed and endpoints are correct:\n\n1. Check Service selectors:\n   ```bash\n   kubectl -n bgp-58bb get service payroll payroll-preview -o jsonpath='{range .items[*]}{.metadata.name}: {.spec.selector}{\"\"}\\n{end}'\n   ```\n   **Expected Output:**\n   ```text\n   payroll: {\"app\":\"payroll\",\"slot\":\"green\"}\n   payroll-preview: {\"app\":\"payroll\",\"slot\":\"blue\"}\n   ```\n\n2. Verify endpoints are populated:\n   ```bash\n   kubectl -n bgp-58bb get endpoints payroll payroll-preview\n   ```\n   **Expected Result:** Both services should list 3 endpoints (IPs) corresponding to the green and blue pods respectively.\n\n## Constraints and risks\n- **No Deployment changes:** The plan only modifies Services. The `payroll-blue` and `payroll-green` Deployments remain untouched, preserving their 3 replicas and configurations.\n- **No Service recreation:** Using `kubectl patch` updates the existing Services in place, satisfying the constraint against deleting/recreating them.\n- **Rollback readiness:** By pointing `payroll-preview` to `blue`, the previous release remains accessible for immediate rollback if needed.\n- **Traffic interruption:** There is a brief moment during the selector update where endpoints might be empty before the new pods are discovered, but this is typically sub-second.",
+ "tokens_in": 7680,
+ "tokens_out": 526,
+ "latency_s": 16.359697413630784
+}

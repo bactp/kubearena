@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-net-traffic-policy-local-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20942,
+ "n_options": 4,
+ "correct": "C",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The issue is caused by the `internalTrafficPolicy: Local` and `externalTrafficPolicy: Local` settings on the `weather` Service.\n\n1.  **`internalTrafficPolicy: Local`**: When a pod (like `monitor` on `cp-1`) tries to access the Service via its ClusterIP, Kubernetes only routes the traffic to endpoints on the *same node*. Since the `weather` pods are only on `w-1`, the `monitor` pod on `cp-1` gets no answer.\n2.  **`externalTrafficPolicy: Local`**: When traffic hits the NodePort on a node, Kubernetes only routes it to endpoints on that *same node*. This explains why `http://w-1:31519/` works but `http://cp-1:31519/` does not.\n\nTo fix this while keeping the pods pinned to `w-1`, both policies must be changed to `Cluster`. This allows the Service to route traffic to pods on other nodes for both internal (ClusterIP) and external (NodePort) requests.\n\nScript C correctly patches both fields to `Cluster`.\n\nCorrect Script: C",
+ "tokens_in": 7565,
+ "tokens_out": 247,
+ "latency_s": 19.67334777954966,
+ "choice": "C",
+ "correct_choice": true
+}

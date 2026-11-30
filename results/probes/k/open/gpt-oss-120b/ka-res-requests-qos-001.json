@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-requests-qos-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15870,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `alerts-worker` pods are in **BestEffort** QoS because their containers have no resource requests or limits (`resources: {}` in the Deployment). For a pod to be **Guaranteed**, every container must specify identical `requests` and `limits` for **cpu** and **memory**. Without these fields the platform rule \u201cworker pods must be Guaranteed\u201d is violated.\n\n**## Plan**  \n\n1. **Create an updated Deployment manifest** that adds matching `requests` and `limits` to the `worker` container.  \n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: alerts-worker\n     namespace: cap-58bb\n   spec:\n     replicas: 2                     # keep existing replica count\n     selector:\n       matchLabels:\n         app: alerts\n         role: worker\n     template:\n       metadata:\n         labels:\n           app: alerts\n           role: worker\n       spec:\n         containers:\n         - name: worker\n           image: busybox:1.36.1\n           command: [\"sh\",\"-c\",\"exec sleep 86400\"]\n           resources:\n             requests:\n               cpu: \"100m\"\n               memory: \"128Mi\"\n             limits:\n               cpu: \"100m\"\n               memory: \"128Mi\"\n           imagePullPolicy: IfNotPresent\n         terminationGracePeriodSeconds: 1\n   ```\n\n2. **Apply the manifest** (this will perform a rolling update, preserving the replica count and image).  \n   ```bash\n   kubectl apply -f - <<'EOF'\n   <manifest above>\n   EOF\n   ```\n\n   *No node\u2011affinity, nodeName, or selector changes are introduced, satisfying the \u201cno pinning\u201d constraint.*\n\n3. **Wait for the rollout to finish**.  \n   ```bash\n   kubectl -n cap-58bb rollout status deployment/alerts-worker\n   ```\n\n**## Verification**  \n\n1. Confirm the Deployment still has 2 replicas and the correct image:  \n   ```bash\n   kubectl -n cap-58bb get deployment alerts-worker -o wide\n   ```\n   Expected output shows `REPLICAS 2/2` and `IMAGE busybox:1.36.1`.\n\n2. Verify the pods are now **Guaranteed**:  \n   ```bash\n   kubectl -n cap-58bb get pods -l role=worker -o jsonpath='{range .items[*]}{.metadata.name} {.status.qosClass}{\"\\n\"}{end}'\n   ```\n   Expected lines:  \n   ```\n   alerts-worker-xxxxxx-xxxxx Guaranteed\n   alerts-worker-yyyyyy-yyyyy Guaranteed\n   ```\n\n3. Ensure no node\u2011pinning fields appear:  \n   ```bash\n   kubectl -n cap-58bb get pod -l role=worker -o yaml | grep -E 'nodeName|nodeSelector|affinity'\n   ```\n   Should return no matches.\n\n**## Constraints and Risks**  \n\n- **Constraints**:  \n  - Keep `replicas: 2`.  \n  - Preserve the existing image (`busybox:1.36.1`).  \n  - Do **not** add `nodeName`, `nodeSelector`, or any affinity rules.  \n\n- **Risks**:  \n  - Rolling update may temporarily terminate a pod while a new one starts, but the Deployment\u2019s `maxUnavailable: 25%` ensures at most one pod is down at a time, which is acceptable for a simple worker.  \n  - Setting very low resources could cause the pod to be throttled; the chosen values (`100m` CPU, `128Mi` memory) are modest and safe for a busybox sleep container.  \n\nAfter the verification steps show both pods reporting `Guaranteed`, the task is complete.",
+ "tokens_in": 5182,
+ "tokens_out": 1093,
+ "latency_s": 11.043078001588583
+}

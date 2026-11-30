@@ -1,0 +1,125 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-net-netpol-create-001
+revision: 1
+title: Author default-deny and tier-to-tier NetworkPolicies from scratch
+status: validated
+family_id: PF-NET-004
+difficulty:
+  level: 2
+  rationale: 'No policy exists. The candidate must isolate all three tiers and open exactly two flows; allow-only policies or an ipBlock that covers the pod network are caught by the six-pair probe matrix.'
+tags:
+- networkpolicy
+- default-deny
+- manifest
+- ingress
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-02
+    mapping_rationale: 'Defining and enforcing NetworkPolicies from scratch.'
+  ckad:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKAD-SNW-01
+    mapping_rationale: 'Writing NetworkPolicies: default deny plus selective ingress.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: tier-}
+    port: {type: port, min: 8000, max: 8999}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Namespace {{ns}} runs three tiers (front, api, db), each a Deployment and a Service on port 80 -> {{port}}, labelled tier=<name>. There are no NetworkPolicies, so every pod reaches every other pod.'
+  fixtures:
+  - fixtures/front.yaml
+  - fixtures/api.yaml
+  - fixtures/db.yaml
+  faults:
+  - id: no_isolation
+    category: missing-resource
+    layer: network
+    description: 'no NetworkPolicy in the namespace'
+constraints:
+- id: workloads_kept
+  description: 'Do not modify the Deployments or Services.'
+  enforced_by: invariant
+  invariant: workloads_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: tier_flows_allowed
+  kind: goal
+  required: true
+  description: 'front can call api and api can call db'
+- id: other_flows_blocked
+  kind: goal
+  required: true
+  description: 'front->db, api->front, db->api and db->front are blocked'
+- id: workloads_untouched
+  kind: guard
+  required: true
+  description: 'Deployments and Services keep their spec'
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - other_flows_blocked
+    must_pass:
+    - workloads_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 60
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-allow-only.sh
+  - reference/wrong-ipblock-any.sh
+  - reference/wrong-deny-only.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

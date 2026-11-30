@@ -1,0 +1,4 @@
+# Hints
+1. Read the Service before you write the Deployment: `kubectl -n {{ns}} get svc {{app}} -o yaml` shows the pod labels it selects and that its `targetPort` is a port *name*, not a number.
+2. A Deployment adopts any ReplicaSet without an owner whose labels match its selector. `kubectl -n {{ns}} get rs --show-labels`: a selector of only `app={{app}}` would take over `{{app}}-v1` and scale it down. Use a selector (and pod labels) that includes the label the Service selects on and that the old ReplicaSet does not carry.
+3. Generate a starting manifest with `kubectl create deployment ... --dry-run=client -o yaml`, then set `selector`/`template.metadata.labels`, `ports: [{name: {{portname}}, containerPort: {{port}}}]`, `strategy.rollingUpdate` (`maxSurge: 1`, `maxUnavailable: 0`), `minReadySeconds: {{minready}}` and `revisionHistoryLimit: {{history}}`.

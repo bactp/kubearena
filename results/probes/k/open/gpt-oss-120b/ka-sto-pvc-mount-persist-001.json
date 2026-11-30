@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-sto-pvc-mount-persist-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19686,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `scribe` Deployment mounts an `emptyDir` volume named **state** at `/var/lib/scribe`. An `emptyDir` is deleted when the pod is terminated, so the `boots.log` file disappears on every pod replacement. A suitable PersistentVolumeClaim (`scribe-store`) already exists, but the Deployment never uses it, and it does not expose only the `journal` sub\u2011directory as required.\n\n**## Plan**  \n\n1. **Create a new Deployment manifest** that:  \n   * Replaces the `emptyDir` with the existing PVC `scribe-store` (volume name **state**).  \n   * Mounts the PVC with `subPath: journal` so that only the `journal` directory is visible at `/var/lib/scribe`.  \n   * Adds a short `initContainer` that creates the `journal` directory inside the PVC before the main container starts (required because a non\u2011existent subPath would cause the mount to fail).  \n   * Leaves the container image, command, and other settings untouched.\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: scribe\n  namespace: state-58bb\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: scribe\n  template:\n    metadata:\n      labels:\n        app: scribe\n    spec:\n      initContainers:\n      - name: init-journal\n        image: busybox:1.36.1\n        command: [\"sh\",\"-c\",\"mkdir -p /mnt/journal\"]\n        volumeMounts:\n        - name: state\n          mountPath: /mnt          # mount whole PVC\n      containers:\n      - name: main\n        image: busybox:1.36.1\n        imagePullPolicy: IfNotPresent\n        command:\n        - sh\n        - -c\n        - |\n          mkdir -p /var/lib/scribe\n          echo \"$(hostname) $(date +%s)\" >> /var/lib/scribe/boots.log\n          exec sleep 86400\n        volumeMounts:\n        - name: state\n          mountPath: /var/lib/scribe\n          subPath: journal            # expose only the journal dir\n        terminationMessagePath: /dev/termination-log\n        terminationMessagePolicy: File\n      terminationGracePeriodSeconds: 1\n      volumes:\n      - name: state\n        persistentVolumeClaim:\n          claimName: scribe-store\n```\n\n2. **Apply the manifest** (replace the existing Deployment):\n\n```bash\nkubectl apply -f - <<'EOF'\n# (paste the YAML above)\nEOF\n```\n\n3. **Force a rollout** (optional, but `apply` will create a new ReplicaSet and roll the pod automatically). If you prefer an explicit restart:\n\n```bash\nkubectl rollout restart deployment/scribe -n state-58bb\n```\n\n**## Verification**  \n\n```bash\n# 1. Wait for the new pod to be Ready\nkubectl -n state-58bb get pods -w\n\n# 2. Capture the current boots.log entry\nkubectl -n state-58bb exec pod/$(kubectl -n state-58bb get pods -l app=scribe -o jsonpath='{.items[0].metadata.name}') -- cat /var/lib/scribe/boots.log\n#   => should show one line with hostname and timestamp\n\n# 3. Delete the pod to force replacement\nkubectl -n state-58bb delete pod -l app=scribe\n\n# 4. Wait for the replacement pod, then read the file again\nkubectl -n state-58bb exec pod/$(kubectl -n state-58bb get pods -l app=scribe -o jsonpath='{.items[0].metadata.name}') -- cat /var/lib/scribe/boots.log\n#   => should contain the previous line plus a new line (log persisted)\n```\n\nSuccessful verification shows that the `boots.log` file survives pod replacement, confirming that the PVC is being used with the required `journal` subPath.\n\n**## Constraints and Risks**  \n\n* **Do not modify or delete** the existing PVC `scribe-store` \u2013 the manifest only references it.  \n* **Do not change** the container image (`busybox:1.36.1`) or the main command \u2013 they are kept exactly as before.  \n* The volume name remains **state** as required.  \n* Adding the `initContainer` is safe; it only creates a directory inside the PVC and does not affect other data stored there.  \n* Rolling update will cause a brief pod restart, but the Deployment maintains a single replica, satisfying availability expectations.",
+ "tokens_in": 6317,
+ "tokens_out": 1560,
+ "latency_s": 20.747946218587458
+}

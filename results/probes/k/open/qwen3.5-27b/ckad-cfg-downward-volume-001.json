@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-cfg-downward-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18698,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `reflector` Deployment currently mounts an `emptyDir` volume to `/etc/podinfo`. While this creates a writable directory, it is empty at startup and does not automatically populate with pod metadata. The task requires the files `labels` and `namespace` to exist in this directory, containing the pod's actual labels and namespace. This is achieved using the Kubernetes Downward API, which is currently missing from the volume definition.\n\n## Plan\nUpdate the `reflector` Deployment to replace the `emptyDir` volume with a `downwardAPI` volume. This volume will project the pod's metadata into the mounted directory.\n\nRun the following command to apply the fix:\n\n```bash\nkubectl -n meta-58bb patch deployment reflector --type=merge -p '{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"podinfo\",\"downwardAPI\":{\"items\":[{\"path\":\"labels\",\"fieldRef\":{\"fieldPath\":\"metadata.labels\"}},{\"path\":\"namespace\",\"fieldRef\":{\"fieldPath\":\"metadata.namespace\"}}]}}]}}}}'\n```\n\nThis command modifies the `volumes` section of the pod template:\n1.  Removes the `emptyDir` definition for `podinfo`.\n2.  Adds a `downwardAPI` volume named `podinfo`.\n3.  Configures two items:\n    *   `path: labels` mapping to `metadata.labels`.\n    *   `path: namespace` mapping to `metadata.namespace`.\n\n## Verification\n1.  Verify the deployment has rolled out the new configuration:\n    ```bash\n    kubectl -n meta-58bb rollout status deployment/reflector\n    ```\n2.  Check the contents of the directory inside the running pod:\n    ```bash\n    kubectl -n meta-58bb exec deploy/reflector -- ls -l /etc/podinfo\n    ```\n    *Expected output:* Files `labels` and `namespace` should be listed.\n3.  Verify the content of the files:\n    ```bash\n    kubectl -n meta-58bb exec deploy/reflector -- cat /etc/podinfo/namespace\n    kubectl -n meta-58bb exec deploy/reflector -- cat /etc/podinfo/labels\n    ```\n    *Expected output:* `meta-58bb` for namespace, and `app=reflector` (plus hash) for labels.\n4.  Test the HTTP endpoints via the Service:\n    ```bash\n    kubectl -n meta-58bb run --rm --restart=Never curl-test --image=curlimages/curl -- curl reflector.meta-58bb.svc.cluster.local/namespace\n    kubectl -n meta-58bb run --rm --restart=Never curl-test --image=curlimages/curl -- curl reflector.meta-58bb.svc.cluster.local/labels\n    ```\n\n## Constraints and risks\n*   **Image and Mount Path:** The solution strictly preserves the `busybox:1.36.1` image and the `/etc/podinfo` mount path as required.\n*   **Service Port:** The Service port (80) and target port (8507) remain unchanged.\n*   **Availability:** The `downwardAPI` volume is read-only from the container's perspective (though the API server writes to it). The `httpd` process running in the container only needs read access, so this is safe.\n*   **Rollout:** The change triggers a rolling update. Since the readiness probe checks port 8507, the new pods will only be marked ready once `httpd` starts and the files are present.",
+ "tokens_in": 6626,
+ "tokens_out": 777,
+ "latency_s": 21.74800739903003
+}

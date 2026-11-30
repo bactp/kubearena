@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-res-oomkilled-limit-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22316,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `thumbnailer` pods are crashing with `OOMKilled` (Exit Code 137) because the container's memory limit (`64Mi`) is insufficient for its workload. The container command explicitly allocates ~40MB of memory (`head -c 40000000`) into a shell variable, plus the overhead of the shell, the `httpd` process, and the filesystem buffers. This total exceeds the 64Mi hard limit, causing the OOM killer to terminate the process immediately.\n\n## Plan\nUpdate the `thumbnailer` Deployment to increase the memory limit to `320Mi` (the maximum allowed by constraints) while keeping the request at `32Mi` (or slightly higher to ensure stability, but keeping the limit is the critical fix).\n\nRun the following command to patch the deployment:\n\n```bash\nkubectl -n mem-7ee9 patch deployment thumbnailer --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/resources/limits/memory\", \"value\": \"320Mi\"}]'\n```\n\n## Verification\n1. Check that the pods are no longer in `CrashLoopBackOff` and have `READY` status `1/1`:\n   ```bash\n   kubectl -n mem-7ee9 get pods\n   ```\n   *Expected Output:* Both pods show `1/1` READY and `Running` status.\n\n2. Verify the new resource limits are applied:\n   ```bash\n   kubectl -n mem-7ee9 describe pod -l app=thumbnailer | grep -A 2 \"Limits:\"\n   ```\n   *Expected Output:* `memory: 320Mi`.\n\n3. Confirm the deployment is available:\n   ```bash\n   kubectl -n mem-7ee9 get deployment thumbnailer\n   ```\n   *Expected Output:* `READY` column shows `2/2`.\n\n## Constraints and risks\n- **Memory Limit:** The limit is set to `320Mi`, which satisfies the constraint \"not larger than 320Mi\".\n- **Replicas:** The deployment retains 2 replicas.\n- **Risk:** Increasing the limit allows the pod to consume more memory. If the node has insufficient memory, this could impact other workloads, but given the single-node cluster and the specific workload size (~40MB + overhead), 320Mi is safe and necessary for stability.",
+ "tokens_in": 8119,
+ "tokens_out": 531,
+ "latency_s": 17.343950513750315
+}

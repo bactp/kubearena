@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-session-affinity-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19418,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster has a Service `session` of type `ClusterIP`, which does not provide session affinity. This means that requests from the same client can be sent to different replicas, causing the shopping cart to \"disappear\". Additionally, the application is not accessible from outside the cluster.\n\n## Plan\nTo fix this issue, we need to update the Service `session` to use session affinity based on the client's IP address and to make the application accessible from outside the cluster. We will achieve this by:\n1. Updating the Service `session` to use `sessionAffinity: ClientIP` and setting the `sessionAffinityConfig` to `clientIP` with a timeout of 7200 seconds.\n2. Creating a new Service of type `NodePort` to expose the application to the outside world.\n\n```yml\n# Update the Service session\napiVersion: v1\nkind: Service\nmetadata:\n  name: session\n  namespace: cart-7ee9\nspec:\n  sessionAffinity: ClientIP\n  sessionAffinityConfig:\n    clientIP:\n      timeoutSeconds: 7200\n  type: ClusterIP\n  ports:\n  - name: http\n    port: 80\n    protocol: TCP\n    targetPort: 8346\n  selector:\n    app: session\n\n# Create a new Service of type NodePort\napiVersion: v1\nkind: Service\nmetadata:\n  name: session-nodeport\n  namespace: cart-7ee9\nspec:\n  type: NodePort\n  ports:\n  - name: http\n    port: 80\n    protocol: TCP\n    targetPort: 8346\n    nodePort: 31519\n  selector:\n    app: session\n```\n\n## Verification\nTo verify that the task is complete, we can run the following commands:\n- `kubectl get svc -n cart-7ee9` to check that the Service `session` has been updated and the new Service `session-nodeport` has been created.\n- `kubectl describe svc session -n cart-7ee9` to check that the `sessionAffinity` is set to `ClientIP` and the `sessionAffinityConfig` is set to `clientIP` with a timeout of 7200 seconds.\n- `curl http://cp-1:31519/` to check that the application is accessible from outside the cluster.\n\n## Constraints and risks\nThe constraints of this task are:\n- The Service `session` must not be deleted or re-created.\n- The application must be reachable from outside the cluster on port `31519` of the nodes.\n- The session affinity must be based on the client's IP address and must be set to 7200 seconds.\nThe risks of this task are:\n- If the Service `session` is not updated correctly, the session affinity may not work as expected, causing issues with the shopping cart.\n- If the new Service `session-nodeport` is not created correctly, the application may not be accessible from outside the cluster.",
+ "tokens_in": 5931,
+ "tokens_out": 634,
+ "latency_s": 43.84405298065394
+}

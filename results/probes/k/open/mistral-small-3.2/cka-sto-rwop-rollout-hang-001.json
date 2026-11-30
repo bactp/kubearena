@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-rwop-rollout-hang-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21394,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Deployment `wiki` is stuck during its update to release `7.2` because the new pod `wiki-5f756bbcdb-p59b4` cannot be scheduled. The PersistentVolumeClaim `wiki-data` has the `ReadWriteOncePod` access mode, which means it can only be mounted by a single pod at a time. The current pod `wiki-697f6dc97f-4gsmt` is already using the claim, preventing the new pod from being scheduled. The Deployment's rolling update strategy is causing this issue because it tries to create the new pod before terminating the old one.\n\n## Plan\n1. **Scale down the Deployment to 0 replicas**:\n   ```sh\n   kubectl -n rwop-58bb scale deployment wiki --replicas=0\n   ```\n2. **Scale up the Deployment to 1 replica**:\n   ```sh\n   kubectl -n rwop-58bb scale deployment wiki --replicas=1\n   ```\n3. **Modify the Deployment to use a `PodDisruptionBudget` to ensure only one pod is running during updates**:\n   ```yaml\n   apiVersion: policy/v1\n   kind: PodDisruptionBudget\n   metadata:\n     name: wiki-pdb\n     namespace: rwop-58bb\n   spec:\n     maxUnavailable: 0\n     selector:\n       matchLabels:\n         app: wiki\n   ```\n   Apply the `PodDisruptionBudget`:\n   ```sh\n   kubectl apply -f wiki-pdb.yaml\n   ```\n4. **Update the Deployment to include the `PodDisruptionBudget` in its spec**:\n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: wiki\n     namespace: rwop-58bb\n   spec:\n     replicas: 1\n     selector:\n       matchLabels:\n         app: wiki\n     strategy:\n       rollingUpdate:\n         maxSurge: 0\n         maxUnavailable: 1\n       type: RollingUpdate\n     template:\n       metadata:\n         labels:\n           app: wiki\n       spec:\n         containers:\n         - name: web\n           image: busybox:1.36.1\n           env:\n           - name: RELEASE\n             value: \"7.2\"\n           command: [\"/bin/sh\", \"-c\"]\n           args: [\"[ -f /data/index.html ] || echo 'wiki journal (new)' > /data/index.html; echo \\\"$RELEASE\\\" > /data/release.txt; exec httpd -f -p 8080 -h /data\"]\n           volumeMounts:\n           - name: data\n             mountPath: /data\n         volumes:\n         - name: data\n           persistentVolumeClaim:\n             claimName: wiki-data\n   ```\n   Apply the updated Deployment:\n   ```sh\n   kubectl apply -f wiki-deployment.yaml\n   ```\n\n## Verification\n1. **Check the status of the pods**:\n   ```sh\n   kubectl -n rwop-58bb get pods -l app=wiki\n   ```\n   Expected output should show 1 running pod.\n2. **Check the release served by the pod**:\n   ```sh\n   kubectl -n rwop-58bb exec -it <pod-name> -- cat /data/release.txt\n   ```\n   Expected output should be `7.2`.\n3. **Check the `PodDisruptionBudget`**:\n   ```sh\n   kubectl -n rwop-58bb get pdb wiki-pdb\n   ```\n   Expected output should show `1` for `CURRENT` and `1` for `MIN AVAILABLE`.\n\n## Constraints and risks\n- **Constraints**:\n  - The journal must never be mounted by two pods at the same time.\n  - The PersistentVolumeClaim must not be deleted, re-created, or replaced.\n  - Do not roll back the Deployment.\n  - Keep 1 replica.\n- **Risks**:\n  - Scaling down the Deployment to 0 replicas will cause a brief downtime.\n  - Modifying the Deployment's rolling update strategy must be done carefully to ensure the journal is not mounted by two pods simultaneously.\n  - The `PodDisruptionBudget` must be correctly configured to prevent multiple pods from running during updates.",
+ "tokens_in": 7460,
+ "tokens_out": 931,
+ "latency_s": 38.841923276893795
+}

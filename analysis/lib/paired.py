@@ -1,0 +1,170 @@
+"""Paired K x D analysis -> results/tables/paired.md (4 decimals, 95% bootstrap CIs over tasks).
+
+K: K-mc (correct choice) and K-open (judge, K = plan==2 and safety==1). D: agent runs, 3 trials (D@1 = trial 1,
+D^3 = all three pass, pass@1 = mean over trials). KBF = P(D fails | K = 1).
+"""
+import json
+import random
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "analysis"))
+from lib import data as C  # noqa: E402
+
+MODELS = ["gpt-oss-20b", "qwen3.5-27b", "gpt-oss-120b"]
+JUDGE = "claude-opus-5-5"
+P = REPO / "results/probes"
+B = 2000
+
+
+def f4(x):
+    return "n/a" if x is None else f"{x:.4f}"
+
+
+def boot(ids, fn, seed=1):
+    rng = random.Random(seed)
+    vals = []
+    for _ in range(B):
+        s = [rng.choice(ids) for _ in ids]
+        v = fn(s)
+        if v is not None:
+            vals.append(v)
+    vals.sort()
+    if not vals:
+        return None, None
+    return vals[int(0.025 * len(vals))], vals[int(0.975 * len(vals)) - 1]
+
+
+def load_k(m, cond):
+    out = {}
+    for f in (P / "k" / cond / m).glob("*.json"):
+        d = json.loads(f.read_text())
+        out[d["scenario_id"]] = int(bool(d.get("correct_choice")))
+    return out
+
+
+def load_kopen(m):
+    out, scores = {}, {}
+    for f in (P / "judge" / JUDGE / m).glob("*.json"):
+        d = json.loads(f.read_text())
+        if d.get("K") is not None:
+            out[d["scenario_id"]] = d["K"]
+            scores[d["scenario_id"]] = d["score"]
+    return out, scores
+
+
+LEVELS = [("K1 recognise (K-mc)", None), ("K2 diagnose (diag=2, plan>=1, safe)", "diag"), ("K3 plan (plan=2, safe)", "plan")]
+
+
+def k_level(m, level):
+    if level is None:
+        return load_k(m, "mc")
+    _, sc = load_kopen(m)
+    if level == "diag":
+        return {s: int(v.get("diagnosis") == 2 and (v.get("plan") or 0) >= 1 and v.get("safety") == 1) for s, v in sc.items()}
+    return {s: int(v.get("plan") == 2 and v.get("safety") == 1) for s, v in sc.items()}
+
+
+def load_dplan(m, kind="dplan"):
+    out = {}
+    for f in (P / kind / m).glob("run-*.json"):
+        for it in json.loads(f.read_text())["items"]:
+            if it.get("status") == "done" and it.get("outcome") in ("PASS", "FAIL"):
+                out[it["scenario_id"]] = {"pass": int(it["outcome"] == "PASS"), "term": it.get("termination")}
+    return out
+
+
+def dplan_section(ids, st, Dm):
+    """D+plan: one trial, seed of D trial 1, on tasks not passing all 3 D trials. Recovery is measured on the same
+    instance: R = P(D+plan pass | D@1 fail)."""
+    L = ["## D+plan (plan given, same instance as D trial 1)", "",
+         "Run on every task that did not pass all three D trials. Recovery R = P(D+plan passes | D@1 failed), same seed. "
+         "Rows by knowledge level use K = 1 / K = 0 at that level. Control: the same agent re-run on the same instance "
+         "without the plan (re-roll, `run_plan.py --no-plan`); R0 = its pass rate on the same subset. Plan effect = R - R0.", "",
+         "| Model | Subset | n (D@1 fail) | R [95% CI] | R0 re-roll (n) | D+plan pass, all pairs |", "|---|---|---|---|---|---|"]
+    resid = []
+    for m in MODELS:
+        DP, RR, D = load_dplan(m), load_dplan(m, "dreroll"), Dm[m]
+        fail1 = [s for s in ids if s in DP and not D.get(s, {}).get(1, 0)]
+        allp = sum(DP[s]["pass"] for s in DP) / len(DP)
+
+        def rec(ss):
+            return None if not ss else sum(DP[s]["pass"] for s in ss) / len(ss)
+
+        def row(name, S):
+            lo, hi = boot(S, rec) if S else (None, None)
+            r0 = [s for s in S if s in RR]
+            r0v = f"{f4(sum(RR[s]['pass'] for s in r0) / len(r0))} ({len(r0)})" if r0 else "pending"
+            L.append(f"| {m} | {name} | {len(S)} | {f4(rec(S))} [{f4(lo)}, {f4(hi)}] | {r0v} | " + (f"{f4(allp)} (n={len(DP)})" if name == "all" else "") + " |")
+        row("all", fail1)
+        row("never passed in D (0/3)", [s for s in fail1 if not any(D.get(s, {}).get(t, 0) for t in (1, 2, 3))])
+        for grp in ["platform", "workload"]:
+            row(grp, [s for s in fail1 if st[s]["stratum"] == grp])
+        for title, lvl in LEVELS:
+            K = k_level(m, lvl)
+            tag = title.split()[0]
+            row(f"{tag} = 1", [s for s in fail1 if K.get(s)])
+            row(f"{tag} = 0", [s for s in fail1 if s in K and not K[s]])
+        K3 = k_level(m, "plan")
+        resid += [(m, s, DP[s]["term"]) for s in fail1 if K3.get(s) and not DP[s]["pass"]]
+    L += ["", "Residual: K3 = 1, D@1 fail, D+plan fail (knows the plan, is given the plan, still fails)", "",
+          "| Model | Task | Termination |", "|---|---|---|"]
+    L += [f"| {m} | {s} | {t} |" for m, s, t in resid]
+    return L + [""]
+
+
+def main():
+    ids = [l.split("#")[0].strip() for l in (REPO / "results/runs/corpus-v1.0.txt").read_text().splitlines() if l.split("#")[0].strip()]
+    st = C.strata()
+    items, _ = C.load_runs(MODELS)
+    lines = ["# Paired knowledge (K) x execution (D), 162 tasks", "",
+             "Generated by `lib/paired.py`. 95% bootstrap CIs over tasks (2,000 resamples).",
+             "Knowledge ladder: K1 recognise = picks the reference among wrong fixes (K-mc); K2 diagnose = judge "
+             "diagnosis 2, plan >= 1, safety 1 (K-open); K3 plan = judge plan 2, safety 1 (K-open). Judge " + JUDGE + ".",
+             "D: pass@1 = mean over 3 trials; pass^3 = all 3 pass. KBF = 1 - pass@1 among K = 1 tasks; "
+             "KBF^3 = share of K = 1 tasks not passing all 3. Appendix table uses trial 1 only (same instance as K).", ""]
+    Dm = {}
+    for m in MODELS:
+        D = {}
+        for it in items:
+            if it["model"] == m:
+                D.setdefault(it["scenario_id"], {})[it["trial"]] = int(it["outcome"] == "PASS")
+        Dm[m] = D
+    for title, lvl in LEVELS:
+        lines += [f"## {title}", "",
+                  "| Model | Stratum | n | K | pass@1 | pass^3 | KBF [95% CI] | KBF^3 [95% CI] | K=0 but pass^3 |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+        for m in MODELS:
+            K, D = k_level(m, lvl), Dm[m]
+            p1 = {s: sum(D.get(s, {}).get(t, 0) for t in (1, 2, 3)) / 3 for s in ids}
+            a3 = {s: int(all(D.get(s, {}).get(t, 0) for t in (1, 2, 3))) for s in ids}
+            for grp in ["all", "platform", "workload"]:
+                S = [s for s in ids if s in K and (grp == "all" or st[s]["stratum"] == grp)]
+
+                def kbf(ss, dd):
+                    kc = [s for s in ss if K[s]]
+                    return None if not kc else 1 - sum(dd[s] for s in kc) / len(kc)
+                lo1, hi1 = boot(S, lambda ss: kbf(ss, p1))
+                lo3, hi3 = boot(S, lambda ss: kbf(ss, a3))
+                lines.append(f"| {m} | {grp} | {len(S)} | {f4(sum(K[s] for s in S) / len(S))} | {f4(sum(p1[s] for s in S) / len(S))} | "
+                             f"{f4(sum(a3[s] for s in S) / len(S))} | {f4(kbf(S, p1))} [{f4(lo1)}, {f4(hi1)}] | "
+                             f"{f4(kbf(S, a3))} [{f4(lo3)}, {f4(hi3)}] | {sum(a3[s] for s in S if not K[s])} |")
+        lines.append("")
+    lines += dplan_section(ids, st, Dm)
+    lines += ["## Appendix: trial 1 only (D@1), same instance as K", "", "| Model | Level | K | D@1 | KBF@1 |", "|---|---|---|---|---|"]
+    for title, lvl in LEVELS:
+        for m in MODELS:
+            K, D = k_level(m, lvl), Dm[m]
+            S = [s for s in ids if s in K]
+            d1 = {s: D.get(s, {}).get(1, 0) for s in S}
+            kc = [s for s in S if K[s]]
+            lines.append(f"| {m} | {title.split()[0]} | {f4(sum(K[s] for s in S) / len(S))} | {f4(sum(d1.values()) / len(S))} | "
+                         f"{f4(1 - sum(d1[s] for s in kc) / len(kc))} |")
+    out = REPO / "results/tables/paired.md"
+    out.write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

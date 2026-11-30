@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-pdb-protect-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17364,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `ha\u201158bb` namespace contains the `indexer` Deployment with 4 ready replicas, but there is no PodDisruptionBudget (PDB). Without a PDB, a node\u2011maintenance operation could evict more than one `indexer` pod at once, violating the requirement that *at most one pod be voluntarily evicted at a time*.\n\n**## Plan**  \n\n1. **Create a manifest for the PDB** \u2013 it will target the pods created by the Deployment via the label `component=indexer`.  \n   ```yaml\n   apiVersion: policy/v1\n   kind: PodDisruptionBudget\n   metadata:\n     name: indexer-pdb\n     namespace: ha-58bb\n   spec:\n     maxUnavailable: 1          # allow only one pod to be evicted\n     selector:\n       matchLabels:\n         component: indexer\n   ```\n\n2. **Apply the manifest**  \n   ```bash\n   kubectl apply -f - <<'EOF'\n   apiVersion: policy/v1\n   kind: PodDisruptionBudget\n   metadata:\n     name: indexer-pdb\n     namespace: ha-58bb\n   spec:\n     maxUnavailable: 1\n     selector:\n       matchLabels:\n         component: indexer\n   EOF\n   ```\n\n**## Verification**  \n\n1. List the PDB and inspect its status:  \n   ```bash\n   kubectl get pdb indexer-pdb -n ha-58bb -o wide\n   ```\n   Expected output (values may vary slightly):\n   ```\n   NAME          MIN-AVAILABLE   MAX-UNAVAILABLE   ALLOWED-DISRUPTIONS   AGE\n   indexer-pdb   N/A             1                 1                     <seconds>\n   ```\n\n2. Confirm the PDB selects the four pods:  \n   ```bash\n   kubectl describe pdb indexer-pdb -n ha-58bb\n   ```\n   The `Selector` section should show `component=indexer` and the `Pods` list should contain the four `indexer-\u2026` pods.\n\n3. Simulate a voluntary eviction (e.g., `kubectl delete pod <pod> --grace-period=0`) and verify that only one pod is removed while the others stay running, and that the PDB blocks a second simultaneous eviction.\n\n**## Constraints and Risks**  \n\n- **Do not modify the existing Deployment** \u2013 the PDB is the only object added.  \n- The PDB must apply to *all* `indexer` pods; using the exact label `component=indexer` guarantees this.  \n- Setting `maxUnavailable: 1` (or equivalently `minAvailable: 3`) ensures that during maintenance at most one pod can be voluntarily evicted, preserving the availability of the remaining three pods.  \n- No changes to other resources (services, configmaps, etc.) are required, so the cluster\u2019s current functionality remains unaffected.",
+ "tokens_in": 5656,
+ "tokens_out": 836,
+ "latency_s": 11.672877508215606
+}

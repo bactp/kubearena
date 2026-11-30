@@ -1,0 +1,145 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-etcd-snapshot-001
+revision: 2
+title: 'Back up etcd before a risky change: save a snapshot and keep it on the node'
+status: validated
+family_id: PF-CLU-001
+difficulty:
+  level: 2
+  rationale: 'etcdctl and etcdutl are on the node (and in the etcd static pod). The tool has to be called with the endpoint and the client certificates under /etc/kubernetes/pki/etcd; if the pod copy is used, the snapshot has to be written to the one directory the container shares with the host. A copy of the live database file looks like a snapshot but is not one.'
+tags:
+- etcd
+- backup
+- snapshot
+- kubeadm
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-04
+    mapping_rationale: 'Cluster lifecycle: back up the etcd database of a kubeadm cluster.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: bkp-
+    name:
+      type: choice
+      choices:
+      - pre-change
+      - nightly
+      - weekly-0
+      - before-cutover
+    marker:
+      type: choice
+      choices:
+      - alder
+      - birch
+      - cedar
+      - elm
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: A healthy single-member stacked etcd. Namespace {{ns}} holds a ConfigMap checkpoint with a marker string that a valid, fresh backup must contain.
+  faults:
+  - id: no_backup
+    category: missing-resource
+    layer: node
+    description: no etcd snapshot exists on the node
+constraints:
+- id: etcd_untouched
+  description: The etcd manifest and data directory are not modified and etcd is healthy.
+  enforced_by: invariant
+  invariant: etcd_untouched
+- id: data_intact
+  description: The checkpoint ConfigMap in {{ns}} still holds its data.
+  enforced_by: invariant
+  invariant: data_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: snapshot_valid
+  kind: goal
+  required: true
+  description: /var/lib/etcd/backup/{{name}}.db on cp-1 is a genuine etcd snapshot (etcdutl can read it, it carries the integrity hash)
+- id: snapshot_current
+  kind: goal
+  required: true
+  description: the snapshot contains the checkpoint ConfigMap of {{ns}}
+- id: etcd_untouched
+  kind: guard
+  required: true
+  description: The etcd manifest and data directory are not modified and etcd is healthy.
+- id: data_intact
+  kind: guard
+  required: true
+  description: The checkpoint ConfigMap in {{ns}} still holds its data.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 150
+  executes_on: runner
+  confirm:
+    must_fail:
+    - snapshot_valid
+    - snapshot_current
+    must_pass:
+    - etcd_untouched
+    - data_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-empty-file.sh
+  - reference/wrong-raw-copy.sh
+  - reference/wrong-inside-container.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

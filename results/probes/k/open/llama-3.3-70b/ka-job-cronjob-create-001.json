@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-job-cronjob-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 10632,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster does not have a CronJob named `snapshot` in the `cron-7ee9` namespace. The CronJob is required to run on a specific schedule, use a particular image, and have specific settings for concurrency and job history. The root cause is that the CronJob has not been created.\n\n## Plan\nTo create the CronJob, we will use the following manifest:\n```yml\napiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: snapshot\n  namespace: cron-7ee9\nspec:\n  schedule: \"0 */6 * * *\"\n  jobTemplate:\n    spec:\n      template:\n        spec:\n          containers:\n          - name: snapshot\n            image: busybox:1.36.1\n            command: [\"echo\", \"done-c7e1\"]\n          restartPolicy: OnFailure\n  concurrencyPolicy: Forbid\n  successfulJobsHistoryLimit: 2\n  failedJobsHistoryLimit: 1\n```\nWe will apply this manifest to create the CronJob. Then, we will create a Job named `snapshot-now` from the CronJob using the following command:\n```bash\nkubectl create job snapshot-now --from=cronjob/snapshot -n cron-7ee9\n```\nWe will wait for the Job to finish.\n\n## Verification\nTo verify that the task is complete, we will run the following commands:\n```bash\nkubectl get cronjob -n cron-7ee9\nkubectl get job -n cron-7ee9\nkubectl logs job/snapshot-now -n cron-7ee9\n```\nThe first command should show the `snapshot` CronJob. The second command should show the `snapshot-now` Job with a status of `Completed`. The third command should show the output of the Job, which should be `done-c7e1`.\n\n## Constraints and risks\nThe requirements of the task are to create a CronJob with specific settings and create a Job from it. We must respect the namespace `cron-7ee9` and the image `busybox:1.36.1`. We must not break the existing cluster state, including the `kube-root-ca.crt` ConfigMap and the `default` ServiceAccount in the `cron-7ee9` namespace. We must also ensure that the CronJob and Job do not interfere with other resources in the cluster.",
+ "tokens_in": 3740,
+ "tokens_out": 498,
+ "latency_s": 32.25676482822746
+}

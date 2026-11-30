@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-rwop-rollout-hang-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21394,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `wiki` Deployment is stuck during a rolling update. The root cause is a conflict between the `RollingUpdate` strategy and the `ReadWriteOncePod` (RWOP) access mode of the `wiki-data` PVC.\n\nThe `RollingUpdate` strategy (with default `maxSurge: 25%`) attempts to create a new pod (release `7.2`) before terminating the old pod (release `8.4` or previous). Because the PVC is `ReadWriteOncePod`, it can only be mounted by a single pod in the entire cluster. The new pod `wiki-5f756bbcdb-p59b4` remains in `Pending` state because the old pod `wiki-697f6dc97f-4gsmt` still holds the lock on the volume.\n\n## Plan\n1. **Finish the update**: Change the Deployment strategy to `Recreate`. This will force the old pod to be terminated before the new pod is created, releasing the RWOP volume lock.\n   ```bash\n   kubectl patch deployment wiki -n rwop-58bb -p '{\"spec\":{\"strategy\":{\"type\":\"Recreate\"}}}'\n   ```\n2. **Ensure future updates don't hang**: The `Recreate` strategy is the correct configuration for applications using `ReadWriteOncePod` volumes to prevent this deadlock. No further changes are needed as `Recreate` satisfies the requirement.\n\n## Verification\n1. **Check Pod status**: Verify that only one pod exists and it is `Running`.\n   ```bash\n   kubectl get pods -n rwop-58bb -l app=wiki\n   ```\n   *Expected: One pod running, the one from the new ReplicaSet (`wiki-5f756bbcdb`).*\n2. **Verify Release version**: Check that the application serves release `7.2`.\n   ```bash\n   kubectl exec -n rwop-58bb deployment/wiki -- cat /data/release.txt\n   ```\n   *Expected output: `7.2`*\n3. **Verify Strategy**: Confirm the strategy is set to `Recreate`.\n   ```bash\n   kubectl get deployment wiki -n rwop-58bb -o jsonpath='{.spec.strategy.type}'\n   ```\n   *Expected output: `Recreate`*\n\n## Constraints and risks\n- **Journal Integrity**: The `Recreate` strategy ensures that the volume is never mounted by two pods simultaneously, respecting the `ReadWriteOncePod` constraint.\n- **Availability**: Using `Recreate` causes a brief period of downtime during updates (since the old pod is killed before the new one starts), but this is mandatory given the `ReadWriteOncePod` constraint and the requirement to keep 1 replica.\n- **Data Persistence**: The PVC `wiki-data` is not deleted or modified, ensuring the journal is preserved.",
+ "tokens_in": 7424,
+ "tokens_out": 626,
+ "latency_s": 39.60002236161381
+}

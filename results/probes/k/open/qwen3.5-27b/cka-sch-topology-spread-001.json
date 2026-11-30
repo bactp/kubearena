@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-sch-topology-spread-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18509,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `sessions` Deployment in namespace `spr-58bb` is pinned to a single rack (`r1`) via a `nodeSelector` in its pod template (`spec.template.spec.nodeSelector: {rack: r1}`). This forces all four replicas to schedule exclusively on node `w-1`, violating the requirement for an even spread across racks. The cluster has two worker nodes (`w-1` with `rack=r1`, `w-2` with `rack=r2`), but the current configuration ignores `w-2`.\n\n## Plan\n1.  **Edit the Deployment** to remove the `nodeSelector` and add a `PodAntiAffinity` rule with `requiredDuringSchedulingIgnoredDuringExecution`. This rule will enforce that pods are spread across nodes with different `rack` labels, ensuring the count in any rack differs by at most one.\n2.  **Apply the change** using `kubectl edit` or `kubectl apply`. Since the Deployment uses a `Recreate` strategy, the existing pods will be terminated and new ones created with the updated spec.\n\n**Command:**\n```bash\nkubectl patch deployment sessions -n spr-58bb --type=json -p='[{\"op\": \"remove\", \"path\": \"/spec/template/spec/nodeSelector\"}, {\"op\": \"add\", \"path\": \"/spec/template/spec/affinity\", \"value\": {\"podAntiAffinity\": {\"requiredDuringSchedulingIgnoredDuringExecution\": [{\"labelSelector\": {\"matchExpressions\": [{\"key\": \"app\", \"operator\": \"In\", \"values\": [\"sessions\"]}]}, \"topologyKey\": \"rack\"}]}}}]'\n```\n\n## Verification\n1.  **Check Pod Distribution:**\n    Run `kubectl get pods -n spr-58bb -o wide`.\n    *Expected Result:* Two pods should be on `w-1` and two pods on `w-2`.\n2.  **Verify Deployment Status:**\n    Run `kubectl get deploy sessions -n spr-58bb`.\n    *Expected Result:* `READY` should be `4/4`.\n3.  **Confirm Affinity:**\n    Run `kubectl get deploy sessions -n spr-58bb -o yaml`.\n    *Expected Result:* `nodeSelector` is absent; `affinity.podAntiAffinity` is present with `topologyKey: rack`.\n\n## Constraints and risks\n*   **Hard Constraint:** The task requires that a pod must stay unscheduled rather than break the even spread rule. Using `requiredDuringSchedulingIgnoredDuringExecution` (hard anti-affinity) ensures this. If the scheduler cannot place a pod without violating the rule (e.g., if one rack goes down), the pod will remain `Pending`.\n*   **Downtime:** The Deployment uses `strategy.type: Recreate`. Updating the spec will cause all 4 pods to be terminated before new ones are created, resulting in a brief service outage. This is inherent to the existing configuration and cannot be avoided without changing the strategy, which is not requested.\n*   **Label Dependency:** The solution relies on the `rack` label existing on all worker nodes. The captured state confirms `w-1` and `w-2` have this label.",
+ "tokens_in": 6557,
+ "tokens_out": 688,
+ "latency_s": 21.422237479127944
+}

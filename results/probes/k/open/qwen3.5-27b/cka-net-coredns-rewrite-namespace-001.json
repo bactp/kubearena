@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-coredns-rewrite-namespace-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15090,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `search` namespace has been deleted, causing DNS queries for `*.search.svc.cluster.local` to fail (NXDOMAIN) because the CoreDNS `kubernetes` plugin only resolves existing namespaces. Applications in `apps-7de9` (e.g., `client`) still reference the old namespace. The current Corefile lacks a mechanism to redirect these queries to the new `search-v2` namespace.\n\n## Plan\n1.  Update the `coredns` ConfigMap in `kube-system` to inject the `rewrite` plugin before the `kubernetes` plugin.\n2.  The rewrite rule will match `^([^.]+)\\.search\\.svc\\.cluster\\.local$` (anchored to prevent matching `search-v2` or other names) and replace it with `$1.search-v2.svc.cluster.local`.\n3.  Use the `answer name` directive to ensure the response name matches the original query.\n4.  Apply the change and restart CoreDNS pods.\n\n**Command:**\n```bash\nkubectl -n kube-system patch configmap coredns --type=merge -p '{\"data\":{\"Corefile\":\".:53 {\\n    errors\\n    health {\\n       lameduck 5s\\n    }\\n    ready\\n    rewrite name regex ^([^.]+)\\\\.search\\\\.svc\\\\.cluster\\\\.local$ $1.search-v2.svc.cluster.local answer name regex ^([^.]+)\\\\.search-v2\\\\.svc\\\\.cluster\\\\.local$ $1.search.svc.cluster.local\\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\\n       pods insecure\\n       fallthrough in-addr.arpa ip6.arpa\\n       ttl 30\\n    }\\n    prometheus :9153\\n    forward . /etc/resolv.conf {\\n       max_concurrent 1000\\n    }\\n    cache 30 {\\n       disable success cluster.local\\n       disable denial cluster.local\\n    }\\n    loop\\n    reload\\n    loadbalance\\n}\"}}'\n```\n*Note: The `answer name` rule rewrites the response name back to the original query name so the client sees the expected FQDN.*\n\n**Restart CoreDNS:**\n```bash\nkubectl -n kube-system rollout restart deployment/coredns\n```\n\n## Verification\n1.  **Check CoreDNS status:**\n    ```bash\n    kubectl -n kube-system get pods -l k8s-app=kube-dns\n    ```\n    Ensure both pods are `Running` and `Ready`.\n\n2.  **Test DNS resolution from a pod:**\n    ```bash\n    kubectl -n apps-7de9 exec -it client-566f5f5494-f7nzz -- nslookup refunds.search.svc.cluster.local\n    ```\n    **Expected Result:** `Name: refunds.search.svc.cluster.local` and `Address: 10.96.108.20` (the IP of `refunds` in `search-v2`).\n\n3.  **Verify `search-v2` names still work directly:**\n    ```bash\n    kubectl -n apps-7de9 exec -it client-566f5f5494-f7nzz -- nslookup gateway.search-v2.svc.cluster.local\n    ```\n    **Expected Result:** Resolves to `10.96.108.10`.\n\n4.  **Verify Kubernetes service resolution:**\n    ```bash\n    kubectl -n apps-7de9 exec -it client-566f5f5494-f7nzz -- nslookup kubernetes.default.svc.cluster.local\n    ```\n    **Expected Result:** Resolves to the API server IP.\n\n## Constraints and risks\n-   **No namespace recreation:** The solution relies entirely on DNS rewriting, not restoring `search`.\n-   **No app changes:** The fix is transparent to the `client` Deployment.\n-   **Future-proofing:** The regex `^([^.]+)\\.search\\.svc\\.cluster\\.local$` captures any service name, so new services added to `search-v2` will automatically be resolvable via the old name.\n-   **Safety:** The regex is anchored (`^` and `$`) to ensure `search-v2` queries are not rewritten (preventing loops) and external domains are unaffected. The `answer name` rule ensures clients receive the name they asked for, preventing application logic errors expecting the old FQDN.",
+ "tokens_in": 5763,
+ "tokens_out": 963,
+ "latency_s": 29.28083200287074
+}

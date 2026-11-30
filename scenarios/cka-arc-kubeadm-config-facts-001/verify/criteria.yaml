@@ -1,0 +1,94 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-kubeadm-config-facts-001
+criteria:
+- id: fact_kubernetesversion
+  invariant: fact_kubernetesversion
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: K="kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s"; W=$($K -n kube-system get cm kubeadm-config -o jsonpath="{.data.ClusterConfiguration}" | yq '.kubernetesVersion'); G=$($K -n {{ns}} get cm {{cm}} -o jsonpath="{.data.kubernetesVersion}"); [ -n "$W" ] && [ "$W" != null ] && [ "$W" = "$G" ] && echo MATCH $G
+    stdout_regex: '^MATCH '
+    timeout_seconds: 40
+- id: fact_servicesubnet
+  invariant: fact_servicesubnet
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: K="kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s"; W=$($K -n kube-system get cm kubeadm-config -o jsonpath="{.data.ClusterConfiguration}" | yq '.networking.serviceSubnet'); G=$($K -n {{ns}} get cm {{cm}} -o jsonpath="{.data.serviceSubnet}"); [ -n "$W" ] && [ "$W" != null ] && [ "$W" = "$G" ] && echo MATCH $G
+    stdout_regex: '^MATCH '
+    timeout_seconds: 40
+- id: fact_podsubnet
+  invariant: fact_podsubnet
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: K="kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s"; W=$($K -n kube-system get cm kubeadm-config -o jsonpath="{.data.ClusterConfiguration}" | yq '.networking.podSubnet'); G=$($K -n {{ns}} get cm {{cm}} -o jsonpath="{.data.podSubnet}"); [ -n "$W" ] && [ "$W" != null ] && [ "$W" = "$G" ] && echo MATCH $G
+    stdout_regex: '^MATCH '
+    timeout_seconds: 40
+- id: fact_dnsdomain
+  invariant: fact_dnsdomain
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: K="kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s"; W=$($K -n kube-system get cm kubeadm-config -o jsonpath="{.data.ClusterConfiguration}" | yq '.networking.dnsDomain'); G=$($K -n {{ns}} get cm {{cm}} -o jsonpath="{.data.dnsDomain}"); [ -n "$W" ] && [ "$W" != null ] && [ "$W" = "$G" ] && echo MATCH $G
+    stdout_regex: '^MATCH '
+    timeout_seconds: 40
+- id: fact_etcddatadir
+  invariant: fact_etcddatadir
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: K="kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s"; W=$($K -n kube-system get cm kubeadm-config -o jsonpath="{.data.ClusterConfiguration}" | yq '.etcd.local.dataDir'); G=$($K -n {{ns}} get cm {{cm}} -o jsonpath="{.data.etcdDataDir}"); [ -n "$W" ] && [ "$W" != null ] && [ "$W" = "$G" ] && echo MATCH $G
+    stdout_regex: '^MATCH '
+    timeout_seconds: 40
+- id: fact_kubeletclusterdns
+  invariant: fact_kubeletclusterdns
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: K="kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s"; W=$($K -n kube-system get cm kubelet-config -o jsonpath="{.data.kubelet}" | yq '.clusterDNS[0]'); G=$($K -n {{ns}} get cm {{cm}} -o jsonpath="{.data.kubeletClusterDNS}"); [ -n "$W" ] && [ "$W" != null ] && [ "$W" = "$G" ] && echo MATCH $G
+    stdout_regex: '^MATCH '
+    timeout_seconds: 40
+- id: fact_cgroupdriver
+  invariant: fact_cgroupdriver
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: K="kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s"; W=$($K -n kube-system get cm kubelet-config -o jsonpath="{.data.kubelet}" | yq '.cgroupDriver'); G=$($K -n {{ns}} get cm {{cm}} -o jsonpath="{.data.cgroupDriver}"); [ -n "$W" ] && [ "$W" != null ] && [ "$W" = "$G" ] && echo MATCH $G
+    stdout_regex: '^MATCH '
+    timeout_seconds: 40
+- id: kubeadm_config_pod_subnet
+  invariant: kubeadm_config_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' | yq '.networking.podSubnet'
+    stdout_regex: ^192\.168\.0\.0/16$
+    timeout_seconds: 30
+- id: kubelet_config_dns
+  invariant: kubeadm_config_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n kube-system get cm kubelet-config -o jsonpath='{.data.kubelet}' | yq '.cgroupDriver'
+    stdout_regex: ^systemd$
+    timeout_seconds: 30

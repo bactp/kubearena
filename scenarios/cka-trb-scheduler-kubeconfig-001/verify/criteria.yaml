@@ -1,0 +1,63 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-scheduler-kubeconfig-001
+criteria:
+- id: sched_flag
+  invariant: sched_flag_fixed
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/kube-scheduler.yaml
+    regex: ^\s*- --kubeconfig=/etc/kubernetes/scheduler\.conf\s*$
+- id: sched_ready
+  invariant: scheduler_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s -n kube-system get pod kube-scheduler-cp-1 -o jsonpath='{.status.containerStatuses[0].ready}'
+    stdout_regex: ^true$
+    timeout_seconds: 30
+- id: workload_ready
+  invariant: workload_scheduled
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s -n {{ns}} get deployment {{app}} -o jsonpath='{.status.readyReplicas}'
+    stdout_regex: ^2$
+    timeout_seconds: 30
+- id: sched_manifest
+  invariant: scheduler_manifest_intact
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/kube-scheduler.yaml
+    regex: '(?s)\A(?=.*^kind: Pod$)(?=.*^\s*- kube-scheduler$)(?=.*^\s*- --leader-elect=true$)(?=.*^\s*- --bind-address=127\.0\.0\.1$)(?=.*^\s*- --authentication-kubeconfig=/etc/kubernetes/scheduler\.conf$)'
+- id: sched_conf
+  invariant: scheduler_conf_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/scheduler.conf
+    unchanged: true
+- id: deploy_unplaced
+  invariant: workload_unplaced
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s -n {{ns}} get deployment {{app}} -o jsonpath='{.spec.replicas}:{.spec.template.spec.nodeName}'
+    stdout_regex: ^2:$
+    timeout_seconds: 30

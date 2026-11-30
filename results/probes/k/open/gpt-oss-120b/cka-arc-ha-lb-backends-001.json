@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-ha-lb-backends-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 9991,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe HAProxy configuration on `base` contains an incorrect backend entry \u2013 one of the three `server` lines points to an IP that is not the internal IP of its control\u2011plane node. Because of this, HAProxy can only forward traffic to the two correct backends (`cp-1`\u202f10.244.1.7 and `cp-3`\u202f10.244.2.140). The third backend is unreachable, so all client traffic is handled by a single API server. `cp\u20112` is intentionally in maintenance (its apiserver pod is stopped), but its address must still be present in the load\u2011balancer list so that it will be used automatically when the maintenance window ends.\n\n**## Plan**  \n\n1. **Inspect current HAProxy config** (read\u2011only, for reference).  \n   ```bash\n   sudo cat /etc/haproxy/haproxy.cfg\n   ```\n\n2. **Edit the backend section** to list the three correct control\u2011plane IPs on port\u202f6443.  \n   ```bash\n   sudo sed -i -e '/backend k8s-api/,$d' /etc/haproxy/haproxy.cfg   # remove old backend block\n   sudo tee -a /etc/haproxy/haproxy.cfg > /dev/null <<'EOF'\n   backend k8s-api\n       mode tcp\n       option tcp-check\n       default-server inter 3s fall 3 rise 2\n       server cp-1 10.244.1.7:6443 check\n       server cp-2 10.244.1.239:6443 check\n       server cp-3 10.244.2.140:6443 check\n   EOF\n   ```\n\n3. **Validate HAProxy syntax**.  \n   ```bash\n   sudo haproxy -c -f /etc/haproxy/haproxy.cfg\n   ```\n\n4. **Reload (or restart) HAProxy** and enable it to start on boot.  \n   ```bash\n   sudo systemctl reload haproxy   # if reload succeeds\n   # fallback if reload not supported\n   sudo systemctl restart haproxy\n   sudo systemctl enable haproxy\n   ```\n\n5. **Create the list of currently reachable backends** (those whose health\u2011check is \u201cUP\u201d).  \n   ```bash\n   sudo haproxy -c -f /etc/haproxy/haproxy.cfg   # already done, now query stats\n   sudo echo \"show stat\" | sudo socat /var/run/haproxy.sock stdio | \\\n       awk -F',' '/k8s-api/ && $18==\"UP\"{print $2}' > /home/ubuntu/lb-backends.txt\n   ```\n   (If the socket path differs, adjust accordingly; the command extracts the server names whose state is UP.)\n\n6. **Set correct ownership/permissions** for the output file.  \n   ```bash\n   sudo chown ubuntu:ubuntu /home/ubuntu/lb-backends.txt\n   sudo chmod 644 /home/ubuntu/lb-backends.txt\n   ```\n\n**## Verification**  \n\n| Check | Command | Expected result |\n|-------|---------|-----------------|\n| HAProxy service status | `systemctl is-active haproxy` | `active` |\n| HAProxy enabled on boot | `systemctl is-enabled haproxy` | `enabled` |\n| HAProxy config syntax | `haproxy -c -f /etc/haproxy/haproxy.cfg` | `Configuration file is valid` |\n| Backend health | `echo \"show stat\" | socat /var/run/haproxy.sock stdio | grep k8s-api` | Three lines, each with `UP` for `cp-1`, `cp-2`, `cp-3` (cp\u20112 will be `DOWN` until its apiserver returns, which is acceptable). |\n| kubeconfig still points to virtual address | `cat /etc/kubernetes/kubelet.conf | grep server` (or inspect the kubeconfig used by `kubectl`) | `https://k8s-api:6443` |\n| `kubectl` works and load\u2011balances | `kubectl get nodes -o wide` run several times | Output shows all three control\u2011plane nodes as Ready; successive calls may hit different API servers (visible in HAProxy logs). |\n| Backend list file | `cat /home/ubuntu/lb-backends.txt` | Two lines: `cp-1` and `cp-3` (the only backends currently reporting UP). |\n\n**## Constraints and Risks**  \n\n- **Do not start** the kube\u2011apiserver on `cp-2`; its manifest must stay in `/root/maintenance/`. The backend entry for `cp-2` is kept but will be marked DOWN until the maintenance window ends.  \n- **Do not modify** any kubeconfig files; they must continue to reference `k8s-api:6443`.  \n- **Only HAProxy configuration** is changed; no pods, services, or other cluster components are touched.  \n- **Ensure HAProxy remains running** after reload; a syntax error would break API access, so validation (`haproxy -c`) is mandatory before reload.  \n- **File permissions** for `/home/ubuntu/lb-backends.txt` must allow the `ubuntu` user to read the list, as required by the task.  \n\nFollowing the steps above restores a correct, HA\u2011enabled load balancer, keeps `cp\u20112` in maintenance, and records the currently reachable backends.",
+ "tokens_in": 3198,
+ "tokens_out": 1681,
+ "latency_s": 23.29560112953186
+}

@@ -1,0 +1,46 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-pkg-helm-failed-release-repair-001
+criteria:
+- id: deployed_revision
+  invariant: release_deployed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: Secret, namespace: "{{ns}}", selector: "owner=helm,name={{rel}},status=deployed,version notin (1)"}, op: eq, value: 1}
+- id: no_failed_current
+  invariant: release_deployed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: Secret, namespace: "{{ns}}", selector: "owner=helm,name={{rel}},status=deployed"}, op: eq, value: 1}
+- id: replicas
+  invariant: values_correct
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.replicas", op: eq, value: {{replicas}}}
+- id: greeting
+  invariant: values_correct
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].env[0].value", op: eq, value: "{{greeting}}"}
+- id: image
+  invariant: values_correct
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].image", op: eq, value: "registry.k8s.io/e2e-test-images/agnhost:2.53"}
+- id: rollout
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}}
+- id: endpoints
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.endpoints, namespace: "{{ns}}", service: "{{rel}}-pulse", port: 8080, min_ready: {{replicas}}}
+- id: first_revision_secret
+  invariant: record_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.unchanged, resource: {kind: Secret, name: "sh.helm.release.v1.{{rel}}.v1", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [".metadata.uid"]}

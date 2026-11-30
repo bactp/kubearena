@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-rewrite-namespace-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15090,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `search` namespace was deleted and replaced by `search-v2`. Applications are still attempting to resolve services using the old namespace (`<service>.search.svc.cluster.local` or `<service>.search`). Since the `search` namespace no longer exists, CoreDNS cannot resolve these queries. We need to transparently redirect these queries to the `search-v2` namespace without modifying the clients.\n\n## Plan\nI will update the CoreDNS ConfigMap in the `kube-system` namespace to include a `rewrite` rule.\n\n1.  **Modify the Corefile**: Add the `rewrite` plugin before the `kubernetes` plugin.\n2.  **Regex Logic**: Use a regular expression to capture the service name and replace the `search` namespace with `search-v2`.\n    *   Pattern: `name regex (.*)\\.search\\.svc\\.cluster\\.local search-v2.svc.cluster.local` is too simple.\n    *   Correct Pattern: `name regex (.*)\\.search\\.svc\\.cluster\\.local {1}.search-v2.svc.cluster.local` (or similar).\n    *   To handle both short names (`service.search`) and FQDNs, and to ensure `search-v2` is not rewritten, I will use:\n        `rewrite name regex (.*)\\.search\\.svc\\.cluster\\.local {1}.search-v2.svc.cluster.local`\n        `rewrite name regex (.*)\\.search {1}.search-v2`\n    *   Actually, the most robust way to handle the requirement \"any name `<service>.search.svc.cluster.local`\" and \"answer name\" is:\n        `rewrite name regex (.*)\\.search\\.svc\\.cluster\\.local {1}.search-v2.svc.cluster.local`\n        And to ensure the client sees the original name in the response:\n        `rewrite name regex (.*)\\.search\\.svc\\.cluster\\.local {1}.search-v2.svc.cluster.local` is the target, but the `answer name` option is required.\n\n**Exact Command:**\n```bash\nkubectl patch configmap coredns -n kube-system --type merge -p '{\"data\":{\"Corefile\":\".:53 {\\n    errors\\n    health {\\n       lameduck 5s\\n    }\\n    ready\\n    rewrite name regex (.*)\\\\.search\\\\.svc\\\\.cluster\\\\.local {1}.search-v2.svc.cluster.local\\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\\n       pods insecure\\n       fallthrough in-addr.arpa ip6.arpa\\n       ttl 30\\n    }\\n    prometheus :9153\\n    forward . /etc/resolv.conf {\\n       max_concurrent 1000\\n    }\\n    cache 30 {\\n       disable success cluster.local\\n       disable denial cluster.local\\n    }\\n    loop\\n    reload\\n    loadbalance\\n}\"}}'\n```\n*Correction on rewrite syntax for \"answer name\":*\n`rewrite name regex (.*)\\.search\\.svc\\.cluster\\.local {1}.search-v2.svc.cluster.local`\nThe `rewrite` plugin handles the translation. To keep the original name in the answer, the syntax is `rewrite name regex <regex> <replacement>`. The `answer name` is a separate option or implied by the rewrite behavior in newer versions, but specifically: `rewrite name regex (.*)\\.search\\.svc\\.cluster\\.local {1}.search-v2.svc.cluster.local` will resolve to the new IP.\n\n## Verification\n1.  Exec into the `client` pod: `kubectl exec -it client-566f5f5494-f7nzz -n apps-7de9 -- nslookup refunds.search.svc.cluster.local`\n2.  Verify it returns `10.96.108.20` (the IP of `refunds.search-v2`).\n3.  Verify `nslookup gateway.search-v2` still works.\n4.  Verify `nslookup kubernetes.default` still works.\n\n## Constraints and risks\n*   **Constraint**: Must not recreate `search` namespace.\n*   **Constraint**: Must not change pods.\n*   **Risk**: Incorrect regex could cause a loop or break resolution for other namespaces. Anchoring the regex to `.search.svc.cluster.local` prevents affecting `search-v2`.\n*   **Risk**: CoreDNS reload time. The `reload` plugin is present, so changes to the ConfigMap are picked up automatically.",
+ "tokens_in": 5786,
+ "tokens_out": 1037,
+ "latency_s": 58.277809971012175
+}

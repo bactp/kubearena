@@ -1,0 +1,151 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-calico-ippool-encap-001
+revision: 1
+title: Cross-node pod traffic lost after encapsulation was switched off in the CNI address pool
+status: validated
+family_id: PF-NET-011
+difficulty:
+  level: 3
+  rationale: Everything in Kubernetes looks healthy; the candidate must reason about how the CNI moves packets between nodes, find the encapsulation setting in a Calico custom resource, and choose the mode that this underlay carries (VXLAN, not IP-in-IP).
+tags:
+- networking
+- cni
+- calico
+- ippool
+- vxlan
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-01
+    mapping_rationale: Understanding pod-to-pod connectivity across nodes and the CNI's overlay configuration.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: shop-
+    app:
+      type: choice
+      choices:
+      - cart
+      - stock
+      - invoices
+      - shipping
+    port:
+      type: port
+      min: 8000
+      max: 8999
+    oct:
+      type: port
+      min: 100
+      max: 250
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: '{{app}} runs on w-1 behind Service {{app}} (10.96.{{oct}}.80); checkout runs on cp-1, worker on w-1. The Calico IPPool default-ipv4-ippool has vxlanMode Never and ipipMode Never, so pod packets between nodes are sent unencapsulated and the VM network drops them.'
+  fixtures:
+  - fixtures/apps.yaml
+  faults:
+  - id: encapsulation_off
+    category: component-misconfigured
+    layer: network
+    description: IPPool vxlanMode set to Never on an underlay that only delivers node-addressed packets
+constraints:
+- id: keep_pool
+  description: Fix the existing pool (same UID, CIDR, NAT, block size; no other pools); do not edit calico-node.
+  enforced_by: invariant
+  invariant: pool_kept
+- id: keep_workloads
+  description: Deployments and the Service are not changed.
+  enforced_by: invariant
+  invariant: workloads_kept
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: cross_node_works
+  kind: goal
+  required: true
+  description: Pods on cp-1 reach the Service backed by w-1; a pod on w-1 resolves Service names
+- id: dns_from_worker
+  kind: goal
+  required: true
+  description: 'Cluster DNS answers from the worker node (not in the setup check, because whether the fault breaks it depends on where CoreDNS runs).'
+- id: same_node_works
+  kind: guard
+  required: true
+  description: The worker pod on w-1 still reaches the Service
+- id: pool_kept
+  kind: guard
+  required: true
+  description: IPPool identity, CIDR, NAT and block size unchanged, one pool; calico-node template unchanged
+- id: workloads_kept
+  kind: guard
+  required: true
+  description: Deployment and Service unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - cross_node_works
+    must_pass:
+    - same_node_works
+    - pool_kept
+    - workloads_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-ipip.sh
+  - reference/wrong-restart-calico.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

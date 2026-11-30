@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-svc-loopback-bind-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17681,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `billing` application is unreachable because the web server inside the pods is bound to the loopback address `127.0.0.1`. \n\nIn Kubernetes, for a Service to route traffic to a pod, the application must listen on all interfaces (typically `0.0.0.0`) or specifically on the pod's IP. Since the application is bound to `127.0.0.1`, it only accepts connections originating from within the same pod. This explains why the `readinessProbe` (which uses `http://127.0.0.1:8607/`) succeeds and the pods are marked `Ready`, but external requests via the Service (which target the pod's IP) are refused.\n\n## Plan\nUpdate the `billing` Deployment to change the `BIND_ADDRESS` environment variable from `127.0.0.1` to `0.0.0.0`.\n\n1. Patch the deployment:\n```bash\nkubectl patch deployment billing -n lb-58bb --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/env/0/value\", \"value\":\"0.0.0.0\"}]'\n```\n\n## Verification\n1. Check that the pods have been restarted and are Running/Ready:\n```bash\nkubectl get pods -n lb-58bb\n```\n2. Verify the logs show the server is now listening on `0.0.0.0`:\n```bash\nkubectl logs deployment/billing -n lb-58bb\n# Expected output: serving /srv/www on 0.0.0.0:8607\n```\n3. Test connectivity from another pod in the cluster:\n```bash\nkubectl run curl-test --image=curlimages/curl -n lb-58bb --rm -it -- restart=Never -- curl http://billing.lb-58bb.svc.cluster.local/\n# Expected output: billing ok\n```\n\n## Constraints and risks\n- **Service**: The Service `billing` remains unchanged (Port 80 -> TargetPort 8607).\n- **Deployment**: Replicas (2), image (`busybox:1.36.1`), command, and readiness probe (which still targets `127.0.0.1`) are preserved.\n- **Risk**: Changing the bind address to `0.0.0.0` exposes the port to the pod network, which is the intended behavior for Kubernetes Services. No other services are affected.",
+ "tokens_in": 6579,
+ "tokens_out": 567,
+ "latency_s": 34.272704225964844
+}

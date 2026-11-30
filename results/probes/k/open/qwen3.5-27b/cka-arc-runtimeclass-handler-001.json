@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-runtimeclass-handler-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20434,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `planner` Deployment is stuck in `ContainerCreating` because it specifies `runtimeClassName: sandboxed-rt`. The `sandboxed-rt` RuntimeClass uses the `runsc` handler (gVisor). The kubelet on node `cp-1` reports `no runtime for \"runsc\" is configured`, meaning the node lacks the necessary gVisor runtime binary or configuration to support this handler. While the RuntimeClass object exists in the API server, the underlying infrastructure on the node cannot fulfill the request.\n\n## Plan\n1. Edit the `planner` Deployment to change the `runtimeClassName` from `sandboxed-rt` to `standard-rt`. The `standard-rt` RuntimeClass uses the `runc` handler, which is the default OCI runtime supported by the node's `containerd` (as seen in `kubectl get nodes`).\n2. Apply the change using `kubectl set`:\n   ```bash\n   kubectl set deployment planner -n rt-58bb --template='{\"spec\":{\"template\":{\"spec\":{\"runtimeClassName\":\"standard-rt\"}}}}'\n   ```\n   *Alternatively, using `kubectl edit` to manually change `runtimeClassName: sandboxed-rt` to `runtimeClassName: standard-rt` in the pod spec.*\n\n## Verification\n1. Check pod status to ensure they transition from `ContainerCreating` to `Running`:\n   ```bash\n   kubectl get pods -n rt-58bb -w\n   ```\n   Expected output: `planner-...` pods show `1/1` READY and `Running` status.\n2. Verify the new RuntimeClass is applied:\n   ```bash\n   kubectl get pods -n rt-58bb -o jsonpath='{.items[*].spec.runtimeClassName}'\n   ```\n   Expected output: `standard-rt`.\n3. Confirm the Deployment is available:\n   ```bash\n   kubectl get deployment planner -n rt-58bb\n   ```\n   Expected output: `AVAILABLE` column shows `2/2`.\n\n## Constraints and risks\n- **RuntimeClass Requirement**: The task mandates keeping a `runtimeClassName`. Switching to `standard-rt` satisfies this; removing the field would violate the policy.\n- **No RuntimeClass Deletion**: We are not deleting or editing the `sandboxed-rt` RuntimeClass object, only changing the Deployment's reference to it.\n- **Node Compatibility**: `standard-rt` (runc) is guaranteed to work on the node as it is the standard container runtime. `hardened-rt` (kata-qemu) might also fail if Kata containers are not installed, making `standard-rt` the safest choice.\n- **Downtime**: Changing the RuntimeClass triggers a rolling update. Since the current pods are failing, this will result in a brief period where no pods are running before the new ones start, but it resolves the blocking issue.",
+ "tokens_in": 6992,
+ "tokens_out": 624,
+ "latency_s": 18.914863199926913
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-netpol-and-or-peers-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19337,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current `contracts-ingress` NetworkPolicy uses a list of `from` selectors at the same level:\n```yaml\nfrom:\n- namespaceSelector: {matchLabels: {env: prod}}\n- podSelector: {matchLabels: {role: api}}\n```\nIn Kubernetes NetworkPolicy, multiple items in the `from` list are combined with **OR** logic. This means the policy currently allows traffic from:\n1. Any pod in a namespace labelled `env=prod` (regardless of the pod's labels).\n2. **OR** any pod labelled `role=api` (regardless of the namespace).\n\nThis explains why `role=api` pods in `vault-58bb` (which lacks `env=prod`) and non-API pods in `vault-58bb-prod` can connect. The requirement is an **AND** condition: the source must be in a `env=prod` namespace **AND** have the `role=api` label.\n\n## Plan\nEdit the `contracts-ingress` NetworkPolicy to nest the `podSelector` inside the `namespaceSelector` entry. This creates a single `from` rule where both conditions must be met.\n\nRun the following command to apply the corrected manifest:\n\n```bash\nkubectl -n vault-58bb patch networkpolicy contracts-ingress --type=merge -p '{\"spec\":{\"ingress\":[{\"from\":[{\"namespaceSelector\":{\"matchLabels\":{\"env\":\"prod\"}},\"podSelector\":{\"matchLabels\":{\"role\":\"api\"}}}],\"ports\":[{\"port\":8507,\"protocol\":\"TCP\"}]}]}}'\n```\n\n*Note: The `port` in the policy (8507) matches the container's listening port. While the Service exposes port 80, NetworkPolicies typically filter based on the target port of the pod. The current port 8507 is correct for the container.*\n\n## Verification\n1. **Check the policy definition:**\n   ```bash\n   kubectl -n vault-58bb get networkpolicy contracts-ingress -o yaml\n   ```\n   Verify the `from` section now contains a single entry with both `namespaceSelector` and `podSelector` nested together.\n\n2. **Test connectivity (conceptual):**\n   - Traffic from `vault-58bb-prod/api-*` (label `role=api`, ns `env=prod`) should succeed.\n   - Traffic from `vault-58bb/api-*` (label `role=api`, ns `env` missing) should be blocked.\n   - Traffic from `vault-58bb-prod/batch-*` (label `role=batch`, ns `env=prod`) should be blocked.\n\n## Constraints and risks\n- **Do not delete** the `contracts-ingress` policy; only edit it.\n- **Do not change labels** on pods or namespaces.\n- **Risk:** If the `contracts` service port (80) is used for external access via an Ingress or LoadBalancer, ensure the NetworkPolicy port (8507) correctly matches the pod's target port. The current configuration (8507) is correct for the pod's internal listener.\n- **Risk:** Incorrectly nesting selectors could block all traffic if syntax is wrong. The patch command above ensures the `podSelector` is a sibling to `namespaceSelector` within the same list item, enforcing the AND logic.",
+ "tokens_in": 6466,
+ "tokens_out": 724,
+ "latency_s": 21.657047680579126
+}

@@ -1,0 +1,65 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-coredns-stub-domain-001
+criteria:
+  - id: h1_from_probe
+    invariant: zone_resolves
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: net.dns, from: {namespace: ka-probe}, name: "{{h1}}.{{zone}}", expect: resolves, answer_regex: "Address(?: \\d+)?: 10\\.{{oct}}\\.9\\.11\\b"}
+
+  - id: h2_from_client
+    invariant: zone_resolves
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: net.dns, from: {namespace: "{{ns}}", labels: {app: client}}, name: "{{h2}}.{{zone}}", expect: resolves, answer_regex: "Address(?: \\d+)?: 10\\.{{oct}}\\.9\\.12\\b"}
+
+  - id: forwards_to_service
+    invariant: survives_redeploy
+    required: true
+    failure_class: not-persistent
+    check:
+      type: k8s.field
+      resource: {kind: ConfigMap, name: coredns, namespace: kube-system}
+      jsonpath: '.data.Corefile'
+      op: contains
+      value_from: {resource: {kind: Service, name: resolver, namespace: "{{ns}}-dns"}, jsonpath: '.spec.clusterIP'}
+
+  - id: kubernetes_still_resolves
+    invariant: cluster_dns_intact
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: net.dns, from: {namespace: ka-probe}, name: kubernetes.default.svc.cluster.local, expect: resolves, answer_regex: "10\\.96\\.0\\.1\\b"}
+
+  - id: corefile_forward
+    invariant: cluster_dns_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: ConfigMap, name: coredns, namespace: kube-system}, jsonpath: '.data.Corefile', op: regex, value: '(?m)^\.:53 \{(?s:.*)forward \. /etc/resolv\.conf'}
+
+  - id: kube_dns_identity
+    invariant: cluster_dns_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: kube-dns, namespace: kube-system}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.clusterIP, .spec.selector], baseline: post-setup}
+
+  - id: team_zone_untouched
+    invariant: team_namespace_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: ConfigMap, name: zone-server, namespace: "{{ns}}-dns"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .data], baseline: post-setup}
+
+  - id: team_service_untouched
+    invariant: team_namespace_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: resolver, namespace: "{{ns}}-dns"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.clusterIP, .spec.ports, .spec.selector], baseline: post-setup}
+
+  - id: team_deployment_untouched
+    invariant: team_namespace_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: resolver, namespace: "{{ns}}-dns"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.template], baseline: post-setup}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-user-csr-rbac-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11802,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- No `CertificateSigningRequest` named `keiko-access` exists, so the client certificate has not been requested or issued.  \n- No RBAC objects (Role/RoleBinding) granting `keiko` any permissions, therefore even if a cert were issued she would have no access.  \n- The cluster already has the CA bundle (`kube-root-ca.crt`) that can be used to verify the API server, but the key/csr steps and RBAC are missing.\n\n**## Plan**  \n\n1. **Generate key & CSR (on workstation)**  \n   ```bash\n   # 1\ufe0f\u20e3 private key, mode 0600\n   openssl genrsa -out $HOME/keiko.key 2048\n   chmod 600 $HOME/keiko.key\n\n   # 2\ufe0f\u20e3 CSR with CN=keiko\n   openssl req -new -key $HOME/keiko.key -subj \"/CN=keiko\" -out $HOME/keiko.csr\n   ```\n\n2. **Create the CSR object**  \n   ```bash\n   CSR_B64=$(base64 -w0 $HOME/keiko.csr)\n\n   cat <<EOF > keiko-csr.yaml\n   apiVersion: certificates.k8s.io/v1\n   kind: CertificateSigningRequest\n   metadata:\n     name: keiko-access\n   spec:\n     request: $CSR_B64\n     signerName: kubernetes.io/kube-apiserver-client\n     expirationSeconds: 86400\n     usages:\n     - client auth\n   EOF\n\n   kubectl apply -f keiko-csr.yaml\n   ```\n\n3. **Approve the request (admin action)**  \n   ```bash\n   kubectl certificate approve keiko-access\n   ```\n\n4. **Retrieve the issued client certificate**  \n   ```bash\n   kubectl get csr keiko-access -o jsonpath='{.status.certificate}' \\\n     | base64 --decode > $HOME/keiko.crt\n   ```\n\n5. **Create a namespace\u2011scoped Role that only reads Pods**  \n   ```bash\n   cat <<EOF > keiko-role.yaml\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: Role\n   metadata:\n     name: keiko-pod-reader\n     namespace: acc-7de9\n   rules:\n   - apiGroups: [\"\"]\n     resources: [\"pods\"]\n     verbs: [\"get\",\"list\",\"watch\"]\n   EOF\n\n   kubectl apply -f keiko-role.yaml\n   ```\n\n6. **Bind the Role to the user `keiko`**  \n   ```bash\n   cat <<EOF > keiko-rolebinding.yaml\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: RoleBinding\n   metadata:\n     name: keiko-pod-reader-binding\n     namespace: acc-7de9\n   subjects:\n   - kind: User\n     name: keiko\n     apiGroup: rbac.authorization.k8s.io\n   roleRef:\n     kind: Role\n     name: keiko-pod-reader\n     apiGroup: rbac.authorization.k8s.io\n   EOF\n\n   kubectl apply -f keiko-rolebinding.yaml\n   ```\n\n**## Verification**  \n\n```bash\n# Use the generated cert+key against the cluster (assumes $KUBECONFIG points to the cluster)\nkubectl --certificate-authority=$(kubectl get configmap kube-root-ca.crt -n acc-7de9 -o jsonpath='{.data.ca\\.crt}') \\\n        --client-key=$HOME/keiko.key \\\n        --client-certificate=$HOME/keiko.crt \\\n        get pods -n acc-7de9\n```\n- Expected: a list of the `reader-target` pod (or any pods in that namespace).  \n\n```bash\n# Attempt to read pods in another namespace \u2013 should be denied\nkubectl --certificate-authority=... --client-key=$HOME/keiko.key --client-certificate=$HOME/keiko.crt \\\n        get pods -n default\n```\n- Expected: `Error from server (Forbidden): ...`  \n\n```bash\n# Attempt a disallowed verb (e.g., create) \u2013 should be denied\nkubectl --certificate-authority=... --client-key=$HOME/keiko.key --client-certificate=$HOME/keiko.crt \\\n        create pod badpod -n acc-7de9\n```\n- Expected: `Error from server (Forbidden): ...`  \n\nSuccessful list in `acc-7de9` and forbidden elsewhere/for other verbs confirms the task is complete.\n\n**## Constraints and Risks**  \n\n- **Key protection**: keep `$HOME/keiko.key` mode 0600; never expose it.  \n- **Scope of permissions**: only a `Role` (namespace\u2011scoped) is used; no `ClusterRole` or `ClusterRoleBinding` is created, ensuring no rights outside `acc-7de9`.  \n- **Least\u2011privilege**: the Role includes only `get`, `list`, `watch` on `pods`. No other resources or verbs are granted.  \n- **No impact on existing workloads**: the manifests only add new RBAC objects and a CSR; they do not modify pods, deployments, or other cluster components.  \n- **Correct signer**: using `kubernetes.io/kube-apiserver-client` ensures the cert is accepted for API authentication.  \n- **Expiration**: set to 86400\u202fs (24\u202fh) as required.  \n\nFollowing the steps above satisfies the requirement while respecting all constraints.",
+ "tokens_in": 3971,
+ "tokens_out": 1738,
+ "latency_s": 22.815673977136612
+}

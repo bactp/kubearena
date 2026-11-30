@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18256,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state has no NetworkPolicies in place, allowing all pods to communicate with each other freely. The task requires restricting incoming traffic between the tiers (`front`, `api`, `db`) to specific allowed connections only.\n\n## Plan\n1. Create a NetworkPolicy to allow `front` to access `api` on port 80.\n2. Create a NetworkPolicy to allow `api` to access `db` on port 80.\n3. Create a NetworkPolicy to block all other incoming traffic between the tiers.\n\nHere are the NetworkPolicy manifests:\n\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-front-to-api\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: api\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: front\n    ports:\n    - protocol: TCP\n      port: 80\n```\n\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-api-to-db\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: db\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: api\n    ports:\n    - protocol: TCP\n      port: 80\n```\n\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: deny-all-other-traffic\n  namespace: tier-7de9\nspec:\n  podSelector: {}\n  policyTypes:\n  - Ingress\n```\n\nApply these manifests using `kubectl apply -f <manifest-file>.yaml`.\n\n## Verification\n1. Verify that the NetworkPolicies are created:\n   ```sh\n   kubectl get networkpolicies -n tier-7de9\n   ```\n   Expected output should list the three NetworkPolicies: `allow-front-to-api`, `allow-api-to-db`, and `deny-all-other-traffic`.\n\n2. Verify the connectivity rules:\n   - From `front` pod, check if it can reach `api` service:\n     ```sh\n     kubectl exec -n tier-7de9 <front-pod-name> -- curl http://api:80\n     ```\n     Expected output: `tier-api`.\n\n   - From `api` pod, check if it can reach `db` service:\n     ```sh\n     kubectl exec -n tier-7de9 <api-pod-name> -- curl http://db:80\n     ```\n     Expected output: `tier-db`.\n\n   - From `front` pod, check if it cannot reach `db` service:\n     ```sh\n     kubectl exec -n tier-7de9 <front-pod-name> -- curl http://db:80\n     ```\n     Expected output: No response or connection refused.\n\n   - From `db` pod, check if it cannot reach `api` service:\n     ```sh\n     kubectl exec -n tier-7de9 <db-pod-name> -- curl http://api:80\n     ```\n     Expected output: No response or connection refused.\n\n## Constraints and risks\n- **Constraints**:\n  - Do not modify the Deployments or Services.\n  - Only restrict incoming traffic.\n  - Ensure that the NetworkPolicies are applied in the `tier-7de9` namespace.\n\n- **Risks**:\n  - Incorrect NetworkPolicy rules might block legitimate traffic or allow unwanted traffic.\n  - Ensure that the pod selectors and port specifications are accurate to avoid misconfiguration.\n  - Verify the connectivity rules thoroughly to ensure the policies are working as intended.",
+ "tokens_in": 6453,
+ "tokens_out": 795,
+ "latency_s": 32.20305542182177
+}

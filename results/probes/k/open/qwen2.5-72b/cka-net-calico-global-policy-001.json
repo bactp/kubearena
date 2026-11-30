@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-global-policy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18992,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the `GlobalNetworkPolicy` named `isolate-guests`. This policy is configured to deny ingress traffic from any namespace that starts with `shop-58bb`, which includes both `shop-58bb` and `shop-58bb-guest`. As a result, the `frontend` and `reports` pods, which are in the `shop-58bb` and `shop-58bb-batch` namespaces respectively, are being blocked from accessing the `reviews` service. The policy should be modified to only block traffic from namespaces ending in `-guest`.\n\n## Plan\nTo correct the `GlobalNetworkPolicy`, we need to update the `namespaceSelector` to specifically target namespaces ending in `-guest`. Here is the updated manifest:\n\n```yaml\napiVersion: crd.projectcalico.org/v1\nkind: GlobalNetworkPolicy\nmetadata:\n  name: isolate-guests\nspec:\n  order: 10\n  selector: projectcalico.org/namespace == 'shop-58bb'\n  types:\n  - Ingress\n  ingress:\n  - action: Deny\n    source:\n      namespaceSelector: kubernetes.io/metadata.name ends with '-guest'\n  - action: Allow\n```\n\nWe will apply this updated manifest to the `isolate-guests` policy.\n\n## Verification\nAfter applying the updated policy, we can verify the changes with the following commands:\n\n1. **Check the updated policy:**\n   ```sh\n   kubectl get globalnetworkpolicies.crd.projectcalico.org isolate-guests -o yaml\n   ```\n   The output should show the updated `namespaceSelector`:\n   ```yaml\n   spec:\n     ingress:\n     - action: Deny\n       source:\n         namespaceSelector: kubernetes.io/metadata.name ends with '-guest'\n     - action: Allow\n     order: 10\n     selector: projectcalico.org/namespace == 'shop-58bb'\n     types:\n     - Ingress\n   ```\n\n2. **Test connectivity from `frontend` pod to `reviews` service:**\n   ```sh\n   kubectl exec -n shop-58bb frontend-5c745cdd69-f7kz7 -- curl -s http://reviews:80\n   ```\n   The output should be `reviews-ok`.\n\n3. **Test connectivity from `reports` pod to `reviews` service:**\n   ```sh\n   kubectl exec -n shop-58bb-batch reports-679f9f547b-qdzcg -- curl -s http://reviews.shop-58bb:80\n   ```\n   The output should be `reviews-ok`.\n\n4. **Test connectivity from `visitor` pod to `reviews` service:**\n   ```sh\n   kubectl exec -n shop-58bb-guest visitor-677f678dc5-v9wt9 -- curl -s http://reviews.shop-58bb:80\n   ```\n   The output should indicate a connection failure, such as a timeout or denied connection.\n\n## Constraints and risks\n- **Constraints:**\n  - Correct the existing `GlobalNetworkPolicy` in place without deleting or re-creating it.\n  - Do not change the Deployments, the Service, namespace labels, or the network plugin's DaemonSet.\n- **Risks:**\n  - Modifying the `GlobalNetworkPolicy` could temporarily affect network traffic if the update process takes longer than expected.\n  - Ensure that the updated policy does not inadvertently allow traffic from unintended sources.\n  - Verify that the `visitor` pod in `shop-58bb-guest` remains isolated as per the network team's rule.",
+ "tokens_in": 6384,
+ "tokens_out": 783,
+ "latency_s": 51.88567914300074
+}

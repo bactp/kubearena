@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-nodeselector-pending-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23063,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe pods of the `encoder` Deployment in namespace `sched-58bb` are all Pending because the node selector `pool=arm-lab-v2` specified in the Deployment does not match any node in the cluster. The available nodes have labels `pool=general` and `pool=arm-lab`, but not `pool=arm-lab-v2`. This mismatch prevents the scheduler from assigning the pods to any node.\n\n## Plan\nTo fix this issue, we need to update the node selector in the Deployment to match the available nodes. Since we want the pods to run on nodes with the label `pool=arm-lab`, we will update the node selector to `pool=arm-lab`. We can do this by patching the Deployment with the correct node selector.\n\n```bash\nkubectl patch deployment encoder -n sched-58bb -p '{\"spec\":{\"template\":{\"spec\":{\"nodeSelector\":{\"pool\":\"arm-lab\"}}}}}'\n```\n\n## Verification\nAfter updating the Deployment, we can verify that the pods are running by checking their status:\n\n```bash\nkubectl get pods -n sched-58bb\n```\n\nWe should see that the pods are now running and assigned to nodes with the label `pool=arm-lab`.\n\n## Constraints and risks\nThe constraints of this task are that we cannot change any node labels and we must keep 3 replicas. The risk of updating the Deployment is that it may cause temporary downtime or errors if the update is not applied correctly. However, since we are only updating the node selector, the risk is minimal. We must ensure that the updated node selector matches the available nodes to avoid any scheduling issues.",
+ "tokens_in": 7040,
+ "tokens_out": 340,
+ "latency_s": 21.990238673985004
+}

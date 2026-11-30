@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-quota-exceeded-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19743,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `exporter` Deployment asks for resources that exceed the namespace\u2019s `ResourceQuota` **compute**:\n\n| quota (hard) | per\u2011pod request | per\u2011pod limit |\n|--------------|----------------|---------------|\n| limits.cpu   |\u202f\u2264\u202f1\u202fCPU total \u2192\u202f\u2264\u202f250\u202fm per pod (4\u202f\u00d7\u202f250\u202fm\u202f=\u202f1) |\n| limits.memory|\u202f\u2264\u202f1\u202fGi total \u2192\u202f\u2264\u202f256\u202fMi per pod (4\u202f\u00d7\u202f256\u202fMi\u202f=\u202f1\u202fGi) |\n| requests.cpu |\u202f\u2264\u202f500\u202fm total \u2192\u202f\u2264\u202f125\u202fm per pod |\n| requests.memory|\u202f\u2264\u202f512\u202fMi total \u2192\u202f\u2264\u202f128\u202fMi per pod |\n\nThe Deployment currently requests **600\u202fm CPU** and **2\u202fGi memory limit** per pod, so the API server rejects pod creation with *\u201cexceeded quota: compute\u201d*. No pods can be created, which is why the Deployment stays at 0/4.\n\n**Root cause:** Resource requests/limits are larger than the namespace quota.\n\n---\n\n**## Plan**  \n\n1. **Patch the Deployment to fit the quota** (keep 4 replicas).  \n   ```bash\n   kubectl -n team-58bb set resources deployment exporter \\\n       --limits=cpu=250m,memory=256Mi \\\n       --requests=cpu=125m,memory=64Mi\n   ```\n   *Resulting totals:*  \n   - limits.cpu\u202f=\u202f1\u202fCPU, limits.memory\u202f=\u202f1\u202fGi  \n   - requests.cpu\u202f=\u202f500\u202fm, requests.memory\u202f=\u202f256\u202fMi (well under the 512\u202fMi quota)\n\n2. **Verify the Deployment rolls out** (the ReplicaSet will create the pods).  \n   ```bash\n   kubectl -n team-58bb rollout status deployment exporter --watch --timeout=60s\n   ```\n\n3. **(Optional) Persist the change as a manifest** for auditability:  \n   ```yaml\n   # exporter-patched.yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: exporter\n     namespace: team-58bb\n   spec:\n     replicas: 4\n     selector:\n       matchLabels:\n         app: exporter\n     template:\n       metadata:\n         labels:\n           app: exporter\n       spec:\n         containers:\n         - name: worker\n           image: busybox:1.36.1\n           command: [\"sh\",\"-c\",\"exec sleep 86400\"]\n           resources:\n             limits:\n               cpu: \"250m\"\n               memory: \"256Mi\"\n             requests:\n               cpu: \"125m\"\n               memory: \"64Mi\"\n           terminationGracePeriodSeconds: 1\n   ```\n   Apply with `kubectl apply -f exporter-patched.yaml`.\n\n---\n\n**## Verification**  \n\n```bash\n# 1. Pods are created and running\nkubectl -n team-58bb get pods -o wide\n# Expected: 4 pods, STATUS = Running, each on node cp-1\n\n# 2. Deployment reports success\nkubectl -n team-58bb describe deployment exporter | grep -E \"Replicas|Available|Unavailable\"\n# Expected: Replicas: 4 desired | 4 updated | 4 total | 4 available | 0 unavailable\n\n# 3. Quota usage reflects the new totals\nkubectl -n team-58bb describe resourcequota compute\n# Expected Used:\n#   limits.cpu       1\n#   limits.memory    1Gi\n#   requests.cpu     500m\n#   requests.memory  256Mi\n```\n\nIf all three checks match the expectations, the task is complete.\n\n---\n\n**## Constraints and risks**  \n\n- **Do not modify or delete** the existing `ResourceQuota` (must stay intact).  \n- **Keep the replica count at 4** \u2013 the patch only changes resources, not `spec.replicas`.  \n- The workload is a simple `busybox sleep`; lowering CPU/memory limits will not affect its behavior.  \n- No other objects (services, RBAC, etc.) are touched, preserving the rest of the namespace.  ",
+ "tokens_in": 6245,
+ "tokens_out": 1403,
+ "latency_s": 18.483744609169662
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-ippool-encap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20373,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the Calico IPPool configuration has `ipipMode: Never` and `vxlanMode: Never`, which means Calico is not using any overlay network to enable cross-node pod communication. Given that the underlying network only delivers packets addressed to the nodes' own IP addresses and drops IP-in-IP packets, pods on different nodes cannot communicate with each other. The `checkout` pod on `cp-1` cannot reach the `shipping` pod on `w-1` because the network does not support direct pod-to-pod communication across nodes without an overlay network.\n\n## Plan\nTo fix this, we need to enable either IP-in-IP tunneling or VXLAN encapsulation in the Calico IPPool configuration. Since the network drops IP-in-IP packets, we should enable VXLAN mode. Here are the steps:\n\n1. Edit the `default-ipv4-ippool` IPPool resource to set `vxlanMode: Always`:\n```yaml\nkubectl edit ippools.crd.projectcalico.org default-ipv4-ippool\n```\nChange the `spec` section to:\n```yaml\nspec:\n  allowedUses:\n  - Workload\n  - Tunnel\n  assignmentMode: Automatic\n  blockSize: 26\n  cidr: 192.168.0.0/16\n  ipipMode: Never\n  natOutgoing: true\n  nodeSelector: all()\n  vxlanMode: Always\n```\n\n## Verification\nAfter making the change, verify that the IPPool configuration has been updated and that the Calico nodes are healthy:\n\n1. Check the IPPool configuration:\n```sh\nkubectl get ippools.crd.projectcalico.org default-ipv4-ippool -o yaml\n```\nEnsure that `vxlanMode: Always` is set.\n\n2. Check the status of the Calico nodes:\n```sh\nkubectl get pods -n kube-system | grep calico\n```\nEnsure that all Calico pods are in the `Running` state.\n\n3. Verify that the `checkout` pod can reach the `shipping` service:\n```sh\nkubectl exec -n shop-58bb checkout-7748fdcd89-ct8bb -- wget -qO- http://shipping\n```\nThe output should be `shipping-ok`.\n\n## Constraints and risks\n- **Constraints**:\n  - Do not add or delete IP pools.\n  - Do not change the CIDR or NAT setting of the existing pool.\n  - Do not edit the network plugin's DaemonSet.\n  - Do not change the Deployments or the Service.\n\n- **Risks**:\n  - Changing the IPPool configuration might temporarily disrupt network connectivity for pods.\n  - If the VXLAN mode is not supported or configured correctly, it might not resolve the communication issue.\n  - Ensure that the changes are applied correctly to avoid further network issues.",
+ "tokens_in": 6930,
+ "tokens_out": 627,
+ "latency_s": 25.367733205668628
+}

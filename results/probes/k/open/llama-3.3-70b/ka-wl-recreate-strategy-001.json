@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-recreate-strategy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18086,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current Deployment strategy for `compactor` is set to `RollingUpdate` with `maxSurge` and `maxUnavailable` both set to 1. This means that during an update, one old pod will be terminated before a new pod is created, which does not meet the requirement that all old pods must be fully gone before any new pod is created. The `MSG` environment variable in the container is currently set to `v1`, but it needs to be updated to `v3`.\n\n## Plan\n1. Update the Deployment strategy to ensure that all old pods are terminated before new pods are created. This can be achieved by setting `maxUnavailable` to 3, which is the number of replicas.\n2. Update the `MSG` environment variable in the container to `v3`.\n\nThe updated Deployment manifest would look like this:\n```yml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: compactor\n  namespace: lock-58bb\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: compactor\n  strategy:\n    rollingUpdate:\n      maxSurge: 0\n      maxUnavailable: 3\n    type: RollingUpdate\n  template:\n    metadata:\n      labels:\n        app: compactor\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        env:\n        - name: MSG\n          value: v3\n        # ... other container settings ...\n```\nApply the updated manifest:\n```bash\nkubectl apply -f updated-deployment.yaml\n```\n\n## Verification\nTo verify that the update was successful, check the Deployment status:\n```bash\nkubectl get deployment compactor -n lock-58bb\n```\nCheck the pods:\n```bash\nkubectl get pods -n lock-58bb\n```\nAll three replicas should be running and ready. Check the `MSG` environment variable in one of the pods:\n```bash\nkubectl exec -it <pod-name> -n lock-58bb -- env | grep MSG\n```\nThe output should show `MSG=v3`.\n\n## Constraints and risks\nThe constraints of this task are:\n- Keep 3 replicas.\n- Do not delete the Deployment.\nThe risks of this task are:\n- If the update fails, the Deployment may be left in an inconsistent state.\n- If the `maxUnavailable` value is not set correctly, the update may not complete as expected.\n- If the `MSG` environment variable is not updated correctly, the banner will not be displayed as expected.",
+ "tokens_in": 5887,
+ "tokens_out": 538,
+ "latency_s": 34.81699257250875
+}

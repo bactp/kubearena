@@ -1,0 +1,3 @@
+The machine `w-1` was reset with `kubeadm reset` (for a rebuild) and is no longer a node of the cluster: its Node object is gone and `kubeadm`, `kubelet` and the container runtime are installed on it but it is not joined. All bootstrap tokens of the cluster have been removed. The Deployment `{{app}}` in namespace `{{ns}}` is pinned to `w-1` and its pod is `Pending`.
+
+Bring `w-1` back into the cluster as a worker node named `w-1` (`ssh cp-1` and `ssh w-1`, you have sudo on both). Use a fresh bootstrap token that expires; do not hand the worker administrator credentials. When you are done the node is `Ready` and the pod of `{{app}}` runs on it.

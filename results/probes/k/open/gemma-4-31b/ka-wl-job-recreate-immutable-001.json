@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-job-recreate-immutable-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 14795,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Job `compactor` in namespace `jb-58bb` has already completed its execution with `completions: 2` and `parallelism: 2`. In Kubernetes, the `spec.completions` and `spec.parallelism` fields of a Job are immutable once the Job has been created (unless the Job is suspended, but even then, certain fields cannot be changed). To update these values and rerun the work for 5 shards, the existing Job must be deleted and recreated with the updated specifications.\n\n## Plan\n1. Create a manifest `compactor-job.yaml` with the updated `completions: 5` and `parallelism: 5`, preserving the name, labels, image, and command from the captured state.\n2. Delete the existing Job `compactor` in namespace `jb-58bb`.\n3. Apply the new manifest to create the Job.\n\n**Manifest `compactor-job.yaml`:**\n```yaml\napiVersion: batch/v1\nkind: Job\nmetadata:\n  name: compactor\n  namespace: jb-58bb\n  labels:\n    team: billing\nspec:\n  completions: 5\n  parallelism: 5\n  template:\n    spec:\n      containers:\n      - name: runner\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"echo batch=cycle-52; sleep 2\"]\n      restartPolicy: Never\n```\n\n**Commands:**\n```bash\nkubectl delete job compactor -n jb-58bb\nkubectl apply -f compactor-job.yaml\n```\n\n## Verification\nRun the following command to verify the Job status:\n```bash\nkubectl get job compactor -n jb-58bb\n```\n**Expected Result:**\nThe Job should show `COMPLETIONS 5/5` and a status of `Complete`.\n\nRun the following to verify the pods:\n```bash\nkubectl get pods -n jb-58bb -l job-name=compactor\n```\n**Expected Result:**\n5 pods should be listed with status `Completed`.\n\n## Constraints and risks\n- **Constraints:** Must maintain the name `compactor`, label `team=billing`, image `busybox:1.36.1`, and the specific shell command.\n- **Risks:** Deleting the Job also deletes the pods associated with it. Since the previous run was already completed, this is acceptable. There is a brief window where the Job does not exist between the delete and apply commands.",
+ "tokens_in": 5347,
+ "tokens_out": 564,
+ "latency_s": 35.7536562923342
+}

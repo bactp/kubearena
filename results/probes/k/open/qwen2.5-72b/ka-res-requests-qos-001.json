@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-requests-qos-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15870,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the `alerts-worker` Deployment shows that its pods are running in the **BestEffort** QoS class. This is because the resource requests and limits for the containers are not defined, which is a requirement for the **Guaranteed** QoS class. The **Guaranteed** QoS class ensures that the pods will be the last to be evicted when a node is under resource pressure, provided that they specify both requests and limits for CPU and memory, and these values are equal.\n\n## Plan\nTo change the QoS class of the `alerts-worker` pods to **Guaranteed**, we need to update the Deployment manifest to include resource requests and limits for the containers. Here are the steps:\n\n1. **Edit the Deployment Manifest**: Add resource requests and limits to the `worker` container in the `alerts-worker` Deployment.\n2. **Apply the Updated Manifest**: Apply the updated Deployment manifest to the cluster.\n\n### Updated Deployment Manifest\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: alerts-worker\n  namespace: cap-58bb\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: alerts\n      role: worker\n  template:\n    metadata:\n      labels:\n        app: alerts\n        role: worker\n    spec:\n      containers:\n      - name: worker\n        image: busybox:1.36.1\n        command:\n        - sh\n        - -c\n        - exec sleep 86400\n        resources:\n          requests:\n            cpu: \"100m\"\n            memory: \"128Mi\"\n          limits:\n            cpu: \"100m\"\n            memory: \"128Mi\"\n      terminationGracePeriodSeconds: 1\n```\n\n### Commands\n1. **Patch the Deployment**:\n   ```sh\n   kubectl patch deployment alerts-worker -n cap-58bb --patch-file=updated-deployment.yaml\n   ```\n\n2. **Verify the Patch**:\n   ```sh\n   kubectl get deployment alerts-worker -n cap-58bb -o yaml\n   ```\n\n## Verification\nAfter applying the updated manifest, run the following commands to verify that the `alerts-worker` pods are now in the **Guaranteed** QoS class:\n\n1. **Check the Pods**:\n   ```sh\n   kubectl -n cap-58bb get pods -l role=worker -o jsonpath={.items[*].status.qosClass}\n   ```\n   Expected output:\n   ```\n   Guaranteed Guaranteed\n   ```\n\n2. **Check the Deployment**:\n   ```sh\n   kubectl get deployment alerts-worker -n cap-58bb -o yaml\n   ```\n   Ensure that the `resources` section in the `worker` container is correctly set with both requests and limits.\n\n## Constraints and Risks\n- **Keep the Deployment at 2 replicas**: The updated manifest should maintain the `replicas: 2` setting.\n- **Keep the Image**: The image for the `worker` container should remain `busybox:1.36.1`.\n- **Do not pin pods to nodes**: Avoid using `nodeName`, `nodeSelector`, or `affinity` in the pod specification.\n- **Ensure the QoS Class Change**: The primary goal is to change the QoS class to **Guaranteed** without disrupting the existing functionality of the `alerts-worker` Deployment.\n- **Risk of Eviction**: While changing the QoS class, ensure that the node has sufficient resources to accommodate the new resource requirements. If the node is already under pressure, this change might lead to pod eviction. However, since the cluster is relatively new and has minimal load, this risk is low.",
+ "tokens_in": 5678,
+ "tokens_out": 789,
+ "latency_s": 65.22779096200247
+}

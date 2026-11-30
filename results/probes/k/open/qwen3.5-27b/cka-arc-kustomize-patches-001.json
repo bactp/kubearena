@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-kustomize-patches-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11466,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `kz-58bb` exists but is empty of the required workloads. The base Kustomize configuration in `~/kustomize-lab/base` has not been applied, and no overlay exists to customize it for the staging environment. The cluster is healthy (Calico issues in logs are historical; current pods are Running), so the failure to meet the task requirements is purely due to missing configuration files and deployment.\n\n## Plan\n1.  **Create Overlay Directory**:\n    `mkdir -p ~/kustomize-lab/overlays/staging`\n\n2.  **Create `kustomization.yaml`**:\n    Define the base, namespace, name suffix, and common labels.\n    ```yaml\n    apiVersion: kustomize.config.k8s.io/v1beta1\n    kind: Kustomization\n    resources:\n      - ../../base\n    namespace: kz-58bb\n    nameSuffix: -stg\n    commonLabels:\n      tier: staging\n    patches:\n      - path: worker-patch.yaml\n        target:\n          kind: Deployment\n          name: reports-worker\n    ```\n\n3.  **Create `worker-patch.yaml`**:\n    Apply specific changes to the worker Deployment (env var, resources) without touching selectors.\n    ```yaml\n    apiVersion: apps/v1\n    kind: Deployment\n    metadata:\n      name: reports-worker\n    spec:\n      template:\n        spec:\n          containers:\n            - name: reports-worker\n              env:\n                - name: MODE\n                  value: \"batch\"\n              resources:\n                requests:\n                  memory: \"32Mi\"\n                limits:\n                  memory: \"64Mi\"\n    ```\n    *Note: Kustomize `commonLabels` automatically adds labels to pod templates but respects the `selector` exclusion logic if the patch is applied correctly or if the base selector is immutable. Since the task forbids changing selectors, we rely on Kustomize's default behavior where `commonLabels` applies to metadata and pod templates, but we must ensure the patch doesn't accidentally overwrite the selector. The patch above only touches `spec.template.spec`, leaving `spec.selector` untouched.*\n\n4.  **Deploy**:\n    `kubectl apply -k ~/kustomize-lab/overlays/staging`\n\n## Verification\n1.  **Check Resources**:\n    `kubectl get all -n kz-58bb`\n    *Expected*: `reports-web-stg` and `reports-worker-stg` Deployments and Service `reports-web-stg` exist.\n\n2.  **Verify Labels**:\n    `kubectl get deploy reports-worker-stg -n kz-58bb -o jsonpath='{.metadata.labels.tier}'`\n    *Expected*: `staging`\n    `kubectl get pod -n kz-58bb -l tier=staging`\n    *Expected*: Both pods listed.\n\n3.  **Verify Worker Specifics**:\n    `kubectl get deploy reports-worker-stg -n kz-58bb -o jsonpath='{.spec.template.spec.containers[0].env}'`\n    *Expected*: Contains `MODE=batch`.\n    `kubectl get deploy reports-worker-stg -n kz-58bb -o jsonpath='{.spec.template.spec.containers[0].resources}'`\n    *Expected*: `requests.memory: 32Mi`, `limits.memory: 64Mi`.\n\n4.  **Verify Service Endpoint**:\n    `kubectl get ep reports-web-stg -n kz-58bb`\n    *Expected*: Shows an endpoint IP.\n\n## Constraints and risks\n-   **Immutable Base**: Do not modify `~/kustomize-lab/base`.\n-   **Selector Integrity**: The `tier=staging` label must **not** appear in `spec.selector` of Deployments or `spec.selector` of the Service. Kustomize `commonLabels` applies to pod templates by default, but if the base has a selector, Kustomize will not add the label to the selector field automatically unless explicitly patched. The plan relies on this default behavior.\n-   **Web Deployment**: Must remain identical to the base (no env vars or resource changes).\n-   **Namespace**: All objects must be in `kz-58bb`.",
+ "tokens_in": 4382,
+ "tokens_out": 929,
+ "latency_s": 27.863398214802146
+}

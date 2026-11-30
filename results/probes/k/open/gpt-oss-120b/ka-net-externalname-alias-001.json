@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-externalname-alias-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 14596,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `alias\u201158bb` namespace has no service named `data\u2011api`. Pods in this namespace therefore cannot resolve `http://data-api/`. A normal `ClusterIP` service cannot select pods that live in a different namespace, so creating a regular service with a selector would either fail or require duplicating the backend pods \u2013 both prohibited. The missing piece is a DNS\u2011based alias that points to the existing `geo` service in `alias\u201158bb-data`.\n\n**## Plan**  \n\n1. **Create an ExternalName service** in `alias\u201158bb` that forwards DNS look\u2011ups to the fully\u2011qualified name of the backend service.  \n   ```yaml\n   apiVersion: v1\n   kind: Service\n   metadata:\n     name: data-api\n     namespace: alias-58bb\n   spec:\n     type: ExternalName\n     externalName: geo.alias-58bb-data.svc.cluster.local\n   ```\n2. Apply the manifest:  \n   ```bash\n   kubectl apply -f - <<'EOF'\n   apiVersion: v1\n   kind: Service\n   metadata:\n     name: data-api\n     namespace: alias-58bb\n   spec:\n     type: ExternalName\n     externalName: geo.alias-58bb-data.svc.cluster.local\n   EOF\n   ```\n\n**## Verification**  \n\n1. Confirm the service exists and is of type `ExternalName`:  \n   ```bash\n   kubectl get svc data-api -n alias-58bb -o wide\n   ```\n   Expected output includes `TYPE` = `ExternalName` and `EXTERNAL-IP` showing `geo.alias-58bb-data.svc.cluster.local`.\n\n2. Test DNS resolution from the client pod:  \n   ```bash\n   kubectl exec -n alias-58bb -it pod/client-844695685f-wwrb5 -- nslookup data-api\n   ```\n   The answer should resolve to the same IP as `geo.alias-58bb-data.svc.cluster.local`.\n\n3. Verify connectivity (optional, since the pod only sleeps):  \n   ```bash\n   kubectl exec -n alias-58bb -it pod/client-844695685f-wwrb5 -- wget -qO- http://data-api/\n   ```\n   Should return the response from the `geo` service (or at least a successful TCP connection).\n\n**## Constraints and risks**  \n\n- **Do not modify** anything in `alias-58bb-data`; the backend service remains untouched.  \n- **Do not duplicate** pods or endpoints \u2013 using `ExternalName` satisfies the DNS\u2011only requirement.  \n- The new service must be created **only** in `alias-58bb` and named exactly `data-api`.  \n- No changes to existing deployments, network policies, or CoreDNS configuration are needed, so the rest of the cluster remains unaffected.",
+ "tokens_in": 4807,
+ "tokens_out": 943,
+ "latency_s": 12.613964464515448
+}

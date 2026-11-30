@@ -1,0 +1,57 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-static-pod-agent-001
+criteria:
+- id: manifest_ok
+  invariant: manifest_valid_image
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.file
+    node: w-1
+    path: /etc/kubernetes/manifests/{{name}}.yaml
+    regex: '(?s)\A(?=.*^kind: Pod$)(?=.*^ {4}image: busybox:1\.36\.1\s*$)(?=.*^\s+- name: agent$)'
+- id: pod_is_ready
+  invariant: pod_ready
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: k8s.condition
+    resource:
+      kind: Pod
+      name: '{{name}}-w-1'
+      namespace: '{{ns}}'
+    condition: Ready
+    status: 'True'
+- id: pod_is_mirror
+  invariant: static_pod_kept
+  required: true
+  settle: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.field
+    resource:
+      kind: Pod
+      name: '{{name}}-w-1'
+      namespace: '{{ns}}'
+    jsonpath: .metadata.ownerReferences[0].kind
+    op: eq
+    value: Node
+- id: manifest_in_dir
+  invariant: static_pod_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: node.file
+    node: w-1
+    path: /etc/kubernetes/manifests/{{name}}.yaml
+- id: kubelet_cfg
+  invariant: kubelet_config_intact
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: w-1
+    path: /var/lib/kubelet/config.yaml
+    regex: '(?s)\A(?=.*^cgroupDriver: systemd$)(?=.*^staticPodPath: /etc/kubernetes/manifests$)(?=.*^authorization:\s*\n\s+mode: Webhook$)(?=.*^clusterDomain: cluster\.local$)(?=.*^authentication:)'

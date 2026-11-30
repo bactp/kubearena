@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-nodeport-addresses-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20511,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `docs` Service is a NodePort and works inside the cluster, so the Service and Pods are healthy.  \nThe failure to reach `http://cp\u20111:32130/` from outside the cluster is caused by the node\u2019s firewall that was hardened last week.  \nThe firewall now drops all inbound traffic except a whitelisted set of ports; the NodePort 32130 is not in that whitelist.  \n`kube-proxy` is correctly configured (nodePortAddresses includes 203.0.113.0/24) and is running, but the packet never reaches the kube\u2011proxy listener because the host firewall blocks it.\n\n## Plan  \n1. **Verify the firewall state** (optional, for confirmation)  \n   ```bash\n   ssh cp-1\n   sudo ufw status   # or sudo iptables -L INPUT -n\n   ```  \n2. **Open the NodePort**  \n   *If UFW is active:*  \n   ```bash\n   sudo ufw allow 32130/tcp\n   sudo ufw reload\n   ```  \n   *If iptables is used:*  \n   ```bash\n   sudo iptables -I INPUT -p tcp --dport 32130 -j ACCEPT\n   sudo iptables-save | sudo tee /etc/iptables/rules.v4   # persist if needed\n   ```  \n3. **(Optional) Restart kube\u2011proxy to ensure it re\u2011reads the firewall state**  \n   ```bash\n   kubectl -n kube-system rollout restart daemonset/kube-proxy\n   ```  \n   (This is safe \u2013 it only restarts the pods, not the DaemonSet definition.)\n\n## Verification  \n1. From the workstation:  \n   ```bash\n   curl -I http://cp-1:32130/\n   ```  \n   Expected response headers include `200 OK` and the body contains `docs-ok`.  \n2. On the node:  \n   ```bash\n   sudo ss -tlnp | grep 32130\n   ```  \n   Should show a process (kube-proxy) listening on `0.0.0.0:32130` or the node\u2019s external IP.  \n3. Check kube\u2011proxy logs for any \u201cfailed to bind\u201d errors \u2013 there should be none.\n\n## Constraints and risks  \n- **Do not delete or edit** the `kube-proxy` DaemonSet or its configuration objects.  \n- Only modify the host firewall (UFW or iptables) or restart the kube\u2011proxy pods.  \n- The Service, Deployments, and other cluster objects remain untouched.  \n- Ensure the firewall rule is added to the correct interface (the one with the external IP 203.0.113.x).  \n- Persist the iptables rule if the system reboots (e.g., via `/etc/iptables/rules.v4`).",
+ "tokens_in": 6212,
+ "tokens_out": 3328,
+ "latency_s": 27.925364337861538
+}

@@ -1,0 +1,75 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-sto-wffc-nodename-001
+criteria:
+  - id: claim_bound
+    invariant: claim_provisioned
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-data", namespace: "{{ns}}"}, jsonpath: .status.phase, op: eq, value: Bound}
+
+  - id: claim_class
+    invariant: claim_spec_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-data", namespace: "{{ns}}"}, jsonpath: .spec.storageClassName, op: eq, value: standard}
+
+  - id: claim_size
+    invariant: claim_spec_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-data", namespace: "{{ns}}"}, jsonpath: .spec.resources.requests.storage, op: qty_eq, value: "{{size}}"}
+
+  - id: no_nodename
+    invariant: pinned_via_scheduler
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: .spec.template.spec.nodeName, op: absent}
+
+  - id: still_pinned
+    invariant: pinned_via_scheduler
+    required: true
+    failure_class: partial-configuration
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: .spec.template.spec, op: regex, value: "'(nodeSelector|nodeAffinity)'.*'cp-1'"}
+
+  - id: pod_on_cp1
+    invariant: pinned_via_scheduler
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.placement, namespace: "{{ns}}", selector: "app={{app}}", node_selector: "kubernetes.io/hostname=cp-1", min_pods: 1}
+
+  - id: rollout_done
+    invariant: app_serves
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+
+  - id: page_ok
+    invariant: app_serves
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: net.http
+      from: {namespace: ka-probe}
+      url: "http://{{app}}.{{ns}}.svc.cluster.local/index.html"
+      expect: reachable
+      status: 200
+      body_regex: '^{{app}} store ready\s*$'
+      attempts: 2
+      timeout_seconds: 3
+
+  - id: container_same
+    invariant: workload_otherwise_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.template.spec.containers, .spec.template.spec.volumes, .spec.replicas], baseline: post-setup}
+
+  - id: svc_same
+    invariant: workload_otherwise_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}

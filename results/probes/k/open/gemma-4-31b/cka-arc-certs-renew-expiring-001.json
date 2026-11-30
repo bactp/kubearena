@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-certs-renew-expiring-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23661,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nBased on `kubeadm certs check-expiration`, the following certificates expire in 9 days (which is within the 45-day window):\n- `apiserver`\n- `apiserver-kubelet-client`\n- `front-proxy-client`\n\nAll other certificates and CAs have over 360 days remaining. The API server is currently running but showing as `0/1 READY` in the captured state, likely due to the pending certificate issues or startup timing.\n\n## Plan\n1. **Renew specific certificates**: Use `kubeadm certs renew` for only the affected certificates to avoid touching those that are not due.\n   ```bash\n   ssh cp-1 -- sudo kubeadm certs renew apiserver\n   ssh cp-1 -- sudo kubeadm certs renew apiserver-kubelet-client\n   ssh cp-1 -- sudo kubeadm certs renew front-proxy-client\n   ```\n2. **Refresh the running API server**: Since the API server is a static pod, the most reliable way to ensure it picks up the new certificates from disk is to restart the container.\n   ```bash\n   ssh cp-1 -- sudo mv /etc/kubernetes/manifests/kube-apiserver.yaml /tmp/kube-apiserver.yaml\n   # Wait a few seconds for kubelet to kill the pod\n   ssh cp-1 -- sudo mv /tmp/kube-apiserver.yaml /etc/kubernetes/manifests/kube-apiserver.yaml\n   ```\n3. **Wait for API readiness**: Monitor the pod status until it becomes `1/1 READY`.\n\n## Verification\n1. **Check expiration dates**:\n   ```bash\n   ssh cp-1 -- sudo kubeadm certs check-expiration\n   ```\n   *Expected: `apiserver`, `apiserver-kubelet-client`, and `front-proxy-client` should now show ~364 days residual time.*\n2. **Verify API server health**:\n   ```bash\n   kubectl get pods -n kube-system -l component=kube-apiserver\n   ```\n   *Expected: `kube-apiserver-cp-1` status is `Running` and `READY` is `1/1`.*\n3. **Verify API connectivity**:\n   ```bash\n   kubectl get nodes\n   ```\n   *Expected: Successful return of node list.*\n\n## Constraints and risks\n- **CAs**: Must not be renewed (they have 9 years left).\n- **Admin/Scheduler/Controller-Manager**: Must not be renewed as they are not within the 45-day window.\n- **API Server Manifest**: Must not be modified; only moved temporarily to trigger a restart.\n- **Downtime**: Moving the manifest causes a brief API outage. Since this is a single control-plane node, the cluster API will be unavailable for a few seconds.",
+ "tokens_in": 9529,
+ "tokens_out": 633,
+ "latency_s": 39.118986090645194
+}

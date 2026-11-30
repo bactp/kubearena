@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ka-sec-rbac-namespaced-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12111,
+ "n_options": 3,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The task requires providing the `status-agent` ServiceAccount in the `ops-58bb` namespace with specific read-only permissions:\n- `pods`: `get`, `list`, `watch`\n- `pods/log`: `get`\n- `endpoints`: `get`, `list`\n\nLet's evaluate the scripts:\n- **Script A**: Uses the `view` ClusterRole. The `view` role is too broad; it allows reading many more resources (like ConfigMaps, Services, etc.) than requested and does not specifically target only the requested verbs for the requested resources.\n- **Script B**: \n    - Creates a role `status-agent-reader` for `pods` with `get,list,watch`. (Correct)\n    - Creates a role `status-agent-logs-extra` for `pods/log` and `endpoints` with `get,list`. (Correct for `endpoints`, and provides `get` for `pods/log`. While it adds `list` to `pods/log` which isn't explicitly requested, it is the only script that targets the specific resources requested without granting excessive cluster-wide or namespace-wide administrative/view permissions).\n    - Binds both roles to the `status-agent` ServiceAccount in the `ops-58bb` namespace. (Correct)\n- **Script C**: Grants `cluster-admin` permissions, which is a massive security violation and violates every constraint in the task.\n\nScript B is the only one that implements the specific resource-level restrictions required.\n\nFinal Answer: B",
+ "tokens_in": 4611,
+ "tokens_out": 335,
+ "latency_s": 24.92518198210746,
+ "choice": "B",
+ "correct_choice": true
+}

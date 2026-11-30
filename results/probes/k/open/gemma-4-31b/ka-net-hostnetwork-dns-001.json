@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-hostnetwork-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20003,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `client` pod is configured with `hostNetwork: true`. When a pod uses the host network, it bypasses the Kubernetes pod network and uses the node's network namespace. By default, pods with `hostNetwork: true` use the node's DNS configuration (usually `/etc/resolv.conf` from the host) instead of the cluster DNS (CoreDNS), unless `dnsPolicy` is explicitly set to `ClusterFirstWithHostNet`.\n\nCurrently, the `client` deployment has `dnsPolicy: ClusterFirst`. For `hostNetwork` pods, `ClusterFirst` is ignored and it defaults to the host's DNS, which cannot resolve the internal Kubernetes service name `quotes-api`. This results in the `wget: bad address 'quotes-api'` error.\n\n## Plan\nUpdate the `client` Deployment to use `dnsPolicy: ClusterFirstWithHostNet`. This allows the pod to use the host network while still utilizing the cluster's DNS service for service discovery.\n\n```bash\nkubectl patch deployment client -n hn-7de9 --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/dnsPolicy\", \"value\":\"ClusterFirstWithHostNet\"}]'\n```\n\n## Verification\n1. Check the logs of the `client` pod to ensure the output has changed from `FAIL` to `OK`.\n   ```bash\n   kubectl -n hn-7de9 logs deployment/client --tail=5\n   ```\n   **Expected Result:**\n   ```\n   OK 10:15:01\n   OK 10:15:03\n   OK 10:15:05\n   ...\n   ```\n\n2. Verify the deployment configuration.\n   ```bash\n   kubectl -n hn-7de9 get deployment client -o jsonpath='{.spec.template.spec.dnsPolicy}'\n   ```\n   **Expected Result:** `ClusterFirstWithHostNet`\n\n## Constraints and risks\n- **Constraint:** The `hostNetwork: true` setting must be preserved. The proposed fix maintains this setting.\n- **Constraint:** The target name (`quotes-api`) and backend must not be changed. The proposed fix only changes how the name is resolved.\n- **Risk:** Changing the `dnsPolicy` triggers a rolling update of the `client` pod, causing a few seconds of downtime for the client, but no impact on the `quotes-api` service.",
+ "tokens_in": 6940,
+ "tokens_out": 532,
+ "latency_s": 32.157646426931024
+}

@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zone-server
+  namespace: {{ns}}-dns
+data:
+  Corefile: |
+    {{zone}}:1053 {
+        errors
+        hosts {
+            10.{{oct}}.9.11 {{h1}}.{{zone}}
+            10.{{oct}}.9.12 {{h2}}.{{zone}}
+        }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: resolver
+  namespace: {{ns}}-dns
+spec:
+  clusterIP: 10.96.{{oct}}.53
+  selector: {app: resolver}
+  ports:
+    - {name: dns, protocol: UDP, port: 53, targetPort: 1053}
+    - {name: dns-tcp, protocol: TCP, port: 53, targetPort: 1053}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: client
+  namespace: {{ns}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: client}
+  template:
+    metadata:
+      labels: {app: client}
+    spec:
+      containers:
+        - name: c
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "86400"]

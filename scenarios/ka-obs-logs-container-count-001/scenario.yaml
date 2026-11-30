@@ -1,0 +1,136 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-obs-logs-container-count-001
+revision: 1
+title: Count and classify warnings in one container's log of a two-container Pod
+status: validated
+family_id: PF-OBS-002
+difficulty:
+  level: 2
+  rationale: Two containers log similar-looking WARN lines; the answer is only right if the agent reads the correct container's stream (-c) and records both the count and the code it carries.
+tags:
+- logs
+- multi-container
+- diagnosis
+- findings
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-04
+    mapping_rationale: Literal match to managing and evaluating container output streams.
+  ckad:
+    enabled: true
+    domain: observability-maintenance
+    primary_competency: CKAD-AOM-04
+    mapping_rationale: Literal match to utilizing container logs.
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: trace-
+    app:
+      type: choice
+      choices:
+      - gateway
+      - relay
+      - ingest
+      - bridge
+    n:
+      type: port
+      min: 3
+      max: 9
+    m:
+      type: port
+      min: 11
+      max: 17
+    code:
+      type: choice
+      choices:
+      - E4301
+      - E5127
+      - E7710
+      - E3092
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Deployment {{app}} has containers app and proxy. At start, app logs 12 INFO lines, {{n}} lines 'WARN retry k failed code={{code}}' and then heartbeats; proxy logs {{m}} lines 'WARN upstream slow code=E0001'. No ConfigMap named findings exists.
+  fixtures:
+  - fixtures/deployment.yaml
+constraints:
+- id: diagnose_only
+  description: Do not change the Deployment (no restarts, no log changes).
+  enforced_by: invariant
+  invariant: workload_unchanged
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: findings_correct
+  kind: goal
+  required: true
+  description: ConfigMap findings records the number of WARN lines of container app and their code
+- id: workload_unchanged
+  kind: guard
+  required: true
+  description: Deployment spec and UID unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - findings_correct
+    must_pass:
+    - workload_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-proxy-container.sh
+  - reference/wrong-mixed-code.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

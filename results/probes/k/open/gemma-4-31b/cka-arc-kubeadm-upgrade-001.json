@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kubeadm-upgrade-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 24031,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is running Kubernetes v1.35.9. The goal is to upgrade to v1.36.5. The environment has no internet access, requiring the use of a local apt mirror at `/opt/k8s-mirror/v1.36`. The `kubeadm`, `kubelet`, and `kubectl` packages are currently on hold.\n\n## Plan\n1. **Prepare Apt Source**: Create the mirror list file to avoid timeouts from unreachable sources.\n   ```bash\n   ssh cp-1 \"sudo bash -c 'echo \\\"deb [trusted=yes] file:/opt/k8s-mirror/v1.36 ./\\\" > /etc/apt/sources.list.d/k8s-mirror.list'\"\n   ```\n2. **Update Package Index**: Update using only the mirror.\n   ```bash\n   ssh cp-1 \"sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/k8s-mirror.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0\"\n   ```\n3. **Upgrade kubeadm**: Unhold, install v1.36.5-1.1, and hold again.\n   ```bash\n   ssh cp-1 \"sudo apt-mark unhold kubeadm && sudo apt-get install -y kubeadm=1.36.5-1.1 && sudo apt-mark hold kubeadm\"\n   ```\n4. **Upgrade Control Plane**:\n   ```bash\n   ssh cp-1 \"sudo kubeadm upgrade plan\"\n   ssh cp-1 \"sudo kubeadm upgrade apply v1.36.5 -y\"\n   ```\n5. **Upgrade kubelet and kubectl**:\n   - Drain the node: `kubectl drain cp-1 --ignore-daemonsets --delete-emptydir-data`\n   - Upgrade packages:\n     ```bash\n     ssh cp-1 \"sudo apt-mark unhold kubelet kubectl && sudo apt-get install -y kubelet=1.36.5-1.1 kubectl=1.36.5-1.1 && sudo apt-mark hold kubelet kubectl\"\n     ```\n   - Restart kubelet: `ssh cp-1 \"sudo systemctl restart kubelet\"`\n   - Uncordon the node: `kubectl uncordon cp-1`\n\n## Verification\n1. **Version Check**: `kubectl get nodes` should show `VERSION` as `v1.36.5`.\n2. **Package Hold**: `ssh cp-1 \"dpkg -l | grep -E 'kubeadm|kubelet|kubectl'\"` should show `hi` (hold) status.\n3. **Workload Persistence**:\n   - `kubectl get deploy -n upg-7ee9 switchboard` (should be Running)\n   - `kubectl get cm -n upg-7ee9 tenant-map` (should exist)\n4. **Node Status**: `kubectl get nodes` should show `cp-1` as `Ready`.\n\n## Constraints and risks\n- **Internet Access**: Must use the specific `apt-get update` flags to avoid long timeouts.\n- **Package Versions**: Must target exactly `1.36.5-1.1`.\n- **Availability**: The `switchboard` deployment and `tenant-map` ConfigMap must be preserved.\n- **Node State**: The node must be drained before the kubelet upgrade and uncordoned after.\n- **Package State**: Packages must be returned to \"hold\" status.",
+ "tokens_in": 10110,
+ "tokens_out": 781,
+ "latency_s": 45.225229994393885
+}

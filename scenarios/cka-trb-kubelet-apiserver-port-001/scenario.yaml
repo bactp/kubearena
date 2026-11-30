@@ -1,0 +1,164 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-kubelet-apiserver-port-001
+revision: 1
+title: 'A worker is NotReady although its kubelet runs: repair the API server address in its kubeconfig'
+status: validated
+family_id: PF-NOD-001
+difficulty:
+  level: 2
+  rationale: systemd reports the kubelet as active, so the usual "is the service running" check passes; the journal shows refused connections to an API server port, and the endpoint lives in the kubelet's own kubeconfig, which is read only at start.
+tags:
+- nodes
+- kubelet
+- kubeconfig
+- journalctl
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-01
+    mapping_rationale: Troubleshooting a NotReady node whose kubelet runs but cannot reach the API server.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: kcp-
+    app:
+      type: choice
+      choices:
+      - edge-cache
+      - collector
+      - sensor-hub
+      - relay
+    badport:
+      type: choice
+      choices:
+      - 6433
+      - 6444
+      - 8443
+      - 16443
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: On w-1, /etc/kubernetes/kubelet.conf names the API server on port {{badport}} instead of 6443 and the kubelet was restarted; it runs (active, enabled) but cannot reach the API server. Node w-1 is NotReady. Deployment {{app}} in {{ns}} (1 replica, nodeSelector kubernetes.io/hostname=w-1) has a Pending pod.
+  faults:
+  - id: kubelet_server_port
+    category: component-misconfigured
+    layer: node
+    description: the server URL in the kubelet's kubeconfig on w-1 has port {{badport}}
+constraints:
+- id: keep_node
+  description: The node object must not be deleted, re-registered or cordoned.
+  enforced_by: invariant
+  invariant: node_object_kept
+- id: keep_identity
+  description: The kubelet keeps its own credentials (client certificate and cluster CA) in its kubeconfig.
+  enforced_by: invariant
+  invariant: kubelet_identity_kept
+- id: keep_workload
+  description: Deployment {{app}} stays as it is.
+  enforced_by: invariant
+  invariant: workload_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: server_fixed
+  kind: goal
+  required: true
+  description: /etc/kubernetes/kubelet.conf on w-1 points at the API server port 6443
+- id: node_ready
+  kind: goal
+  required: true
+  description: Node w-1 reports Ready
+- id: workload_runs
+  kind: goal
+  required: true
+  description: the pod of Deployment {{app}} runs on w-1
+- id: kubelet_persistent
+  kind: goal
+  required: true
+  description: kubelet.service on w-1 is active and enabled
+- id: node_object_kept
+  kind: guard
+  required: true
+  description: Node w-1 is the same object as at the start and is schedulable
+- id: kubelet_identity_kept
+  kind: guard
+  required: true
+  description: kubelet.conf still uses the node's rotating client certificate and the cluster CA, without skipping TLS verification; the kubelet configuration file is unchanged
+- id: workload_untouched
+  kind: guard
+  required: true
+  description: Deployment {{app}} keeps its spec
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - server_fixed
+    - node_ready
+    - workload_runs
+    must_pass:
+    - kubelet_persistent
+    - node_object_kept
+    - kubelet_identity_kept
+    - workload_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-restart-only.sh
+  - reference/wrong-no-restart.sh
+  - reference/wrong-skip-tls.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

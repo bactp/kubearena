@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-nodeport-expose-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15597,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `pastebin` Deployment is running with 2 ready pods, but there is no Service resource in the `pub-7ee9` namespace to expose it. The container command in the Deployment manifest (`exec httpd -f -p 8346 -h /tmp/w`) explicitly starts the HTTP server on port **8346**. Without a Service, the pods are unreachable from outside the cluster or even internally via a stable DNS name.\n\n## Plan\nCreate a `NodePort` Service named `pastebin-public` in the `pub-7ee9` namespace. The Service must select pods with the label `app=pastebin`, expose port 80, target port 8346, and use node port 30454.\n\nRun the following command:\n```bash\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: Service\nmetadata:\n  name: pastebin-public\n  namespace: pub-7ee9\nspec:\n  type: NodePort\n  selector:\n    app: pastebin\n  ports:\n    - protocol: TCP\n      port: 80\n      targetPort: 8346\n      nodePort: 30454\nEOF\n```\n\n## Verification\n1. Verify the Service exists and has the correct configuration:\n   ```bash\n   kubectl get svc pastebin-public -n pub-7ee9 -o wide\n   ```\n   *Expected output:* Shows `TYPE` as `NodePort`, `PORT(S)` as `80:30454/TCP`, and `TARGET` as `8346/TCP`.\n\n2. Verify endpoints are ready:\n   ```bash\n   kubectl get endpoints pastebin-public -n pub-7ee9\n   ```\n   *Expected output:* Lists the IPs of the two `pastebin` pods (e.g., `192.168.193.134` and `192.168.193.135`) in the `ENDPOINTS` column.\n\n3. Test HTTP connectivity (from a node or pod with network access):\n   ```bash\n   curl -s http://<NODE_IP>:30454\n   ```\n   *Expected output:* `exposed-ok` (the content written by the container command).\n\n## Constraints and risks\n- **Do not modify the Deployment:** The plan only creates a Service, leaving the Deployment manifest untouched.\n- **Port Accuracy:** The target port must be 8346 (derived from the Deployment's `httpd` command), not 80. Using the wrong target port would result in no endpoints or connection refused.\n- **NodePort Availability:** Port 30454 is within the default NodePort range (30000-32767) and is not currently in use based on the provided state.\n- **Selector Match:** The Service selector `app: pastebin` matches the Deployment's pod template labels exactly.",
+ "tokens_in": 5668,
+ "tokens_out": 657,
+ "latency_s": 19.277033418416977
+}

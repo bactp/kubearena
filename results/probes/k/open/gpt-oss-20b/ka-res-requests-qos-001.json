@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-requests-qos-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15870,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `alerts-worker` pods are currently **BestEffort** because the container spec has no `resources` field.  \nKubernetes assigns a pod to the Guaranteed QoS class only when **every container** in the pod has *equal* `requests` and `limits` for CPU and memory.  \nWithout these, the pods fall back to BestEffort, violating the platform rule that worker pods must be Guaranteed.\n\n## Plan  \n1. **Patch the Deployment** to add equal CPU and memory requests/limits to the `worker` container.  \n   ```bash\n   kubectl patch deployment alerts-worker -n cap-58bb --type merge -p \\\n   '{\n     \"spec\":{\n       \"template\":{\n         \"spec\":{\n           \"containers\":[\n             {\n               \"name\":\"worker\",\n               \"resources\":{\n                 \"limits\":{\"cpu\":\"100m\",\"memory\":\"128Mi\"},\n                 \"requests\":{\"cpu\":\"100m\",\"memory\":\"128Mi\"}\n               }\n             }\n           ]\n         }\n       }\n     }\n   }'\n   ```\n   *The patch keeps the existing image, command, replicas, and does not add any node affinity or nodeName.*\n\n2. **Verify the rollout** \u2013 the Deployment will terminate the old pods and create new ones with the updated spec.  \n   ```bash\n   kubectl rollout status deployment/alerts-worker -n cap-58bb\n   ```\n\n## Verification  \n1. Check that the new pods are running and have the correct QoS class:  \n   ```bash\n   kubectl get pods -n cap-58bb -l role=worker -o jsonpath='{.items[*].status.qosClass}'\n   ```\n   Expected output: `Guaranteed Guaranteed`\n\n2. Inspect one pod to confirm resources:  \n   ```bash\n   kubectl describe pod <pod-name> -n cap-58bb | grep -A4 \"Resources\"\n   ```\n   Should show `Limits: cpu=100m memory=128Mi` and `Requests: cpu=100m memory=128Mi`.\n\n3. Ensure the Deployment still has 2 replicas:  \n   ```bash\n   kubectl get deployment alerts-worker -n cap-58bb -o jsonpath='{.status.replicas}'\n   ```\n   Expected: `2`\n\n## Constraints and risks  \n- **Do not change** the number of replicas (must stay 2).  \n- **Do not alter** the container image or command.  \n- **Do not add** any node affinity, nodeSelector, or nodeName; pods must remain schedulable on any node.  \n- The patch only modifies the `resources` field; all other spec fields remain untouched, so the rollout is safe and minimal.",
+ "tokens_in": 5182,
+ "tokens_out": 923,
+ "latency_s": 6.5046184519305825
+}

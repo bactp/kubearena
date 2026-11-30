@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-wl-recreate-strategy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18086,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `compactor` Deployment currently uses a `RollingUpdate` strategy with `maxSurge: 1` and `maxUnavailable: 1`. This allows new pods to be created before old ones are terminated. Since the application requires an exclusive lock on startup, running old and new pods simultaneously will cause a lock conflict, preventing the new pods from starting correctly or causing data corruption. Additionally, the environment variable `MSG` is currently set to `v1`, but the task requires it to be `v3`.\n\n## Plan\n1.  **Update the Deployment Strategy**: Change the update strategy to `Recreate`. This ensures all old pods are terminated before any new pods are created, satisfying the exclusive lock requirement.\n2.  **Update the Image/Environment**: Update the `MSG` environment variable to `v3` in the container spec.\n3.  **Execute the Rollout**: Apply the changes. Kubernetes will scale down the current ReplicaSet to 0, wait for pods to terminate, and then scale up the new ReplicaSet.\n\n**Command to apply both changes:**\n```bash\nkubectl -n lock-58bb patch deployment compactor --type=merge -p '{\n  \"spec\": {\n    \"strategy\": {\n      \"type\": \"Recreate\"\n    },\n    \"template\": {\n      \"spec\": {\n        \"containers\": [\n          {\n            \"name\": \"web\",\n            \"env\": [\n              {\n                \"name\": \"MSG\",\n                \"value\": \"v3\"\n              }\n            ]\n          }\n        ]\n      }\n    }\n  }\n}'\n```\n\n## Verification\n1.  **Check Deployment Status**: Ensure the rollout is complete and 3 replicas are ready.\n    ```bash\n    kubectl -n lock-58bb rollout status deployment/compactor\n    kubectl -n lock-58bb get deployment compactor\n    ```\n    *Expected Output*: `3/3` available and ready.\n\n2.  **Verify Banner Content**: Curl the Service to confirm the new banner `v3` is served.\n    ```bash\n    kubectl -n lock-58bb run --rm --restart=Never curl-test --image=curlimages/curl -- curl -s compactor:80\n    ```\n    *Expected Output*: `v3`\n\n## Constraints and risks\n-   **Replica Count**: The plan maintains `replicas: 3` as required.\n-   **No Deletion**: The Deployment is patched, not deleted.\n-   **Downtime**: Using `Recreate` strategy will cause a brief period of zero available pods (downtime) while the old pods terminate and new ones start. This is the necessary trade-off to satisfy the exclusive lock constraint.\n-   **Lock Safety**: The `Recreate` strategy guarantees that no two pods exist simultaneously, preventing lock contention.",
+ "tokens_in": 6656,
+ "tokens_out": 629,
+ "latency_s": 17.824693640694022
+}

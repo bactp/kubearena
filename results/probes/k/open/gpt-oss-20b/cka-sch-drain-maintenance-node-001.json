@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-drain-maintenance-node-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19331,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe node **w\u20112** is marked `maintenance=scheduled` but still hosts two replicas of the `scraper` Deployment.  \n- New pods will still be scheduled onto w\u20112 because it is not unschedulable.  \n- The running scraper pods must be evicted so that the Deployment can reschedule them on the remaining nodes.  \n- System DaemonSet pods (e.g., calico\u2011node, kube\u2011proxy) may stay on w\u20112.  \n- The Deployment must keep 4 replicas; we must not scale it down or affect other nodes.\n\n## Plan  \n1. **Cordon the node** \u2013 prevents any new pods from being scheduled onto w\u20112.  \n   ```bash\n   kubectl cordon w-2\n   ```\n2. **Drain the node** \u2013 evicts all non\u2011DaemonSet pods, keeping DaemonSet pods intact.  \n   ```bash\n   kubectl drain w-2 \\\n     --ignore-daemonsets \\\n     --delete-emptydir-data \\\n     --force \\\n     --grace-period=0\n   ```\n   *`--ignore-daemonsets`* keeps system DaemonSet pods.  \n   *`--delete-emptydir-data`* removes any emptyDir data (safe for the scraper).  \n   *`--force`* and *`--grace-period=0`* ensure the pods are evicted immediately.\n\n3. **Verify** that the Deployment still has 4 replicas and that all pods are running on the remaining nodes (w\u20111 or cp\u20111). No pods should remain on w\u20112 except DaemonSet pods.\n\n## Verification  \nRun the following checks:\n\n1. **Node unschedulable**  \n   ```bash\n   kubectl get node w-2 -o jsonpath='{.spec.unschedulable}'\n   # Expected output: true\n   ```\n\n2. **No non\u2011DaemonSet pods on w\u20112**  \n   ```bash\n   kubectl get pods --all-namespaces -o wide | grep w-2\n   # Expected: only DaemonSet pods (e.g., calico-node\u2011vc7vs, kube\u2011proxy\u2011xqlvd)\n   ```\n\n3. **Deployment status**  \n   ```bash\n   kubectl get deployment scraper -n mnt-58bb -o jsonpath='{.status.availableReplicas}'\n   # Expected: 4\n   ```\n\n4. **Pods running on remaining nodes**  \n   ```bash\n   kubectl get pods -n mnt-58bb -o wide\n   # Expected: all 4 scraper pods on w-1 (or cp-1), none on w-2\n   ```\n\n5. **No new pods scheduled on w\u20112** \u2013 try creating a dummy pod and confirm it is not assigned to w\u20112 (optional test).\n\n## Constraints and risks  \n- **Do not scale the Deployment down** \u2013 the drain command preserves the replica count.  \n- **Do not cordon or drain other nodes** \u2013 only w\u20112 is affected.  \n- **Keep DaemonSet pods** \u2013 `--ignore-daemonsets` ensures system services remain.  \n- **Avoid data loss** \u2013 `--delete-emptydir-data` is safe for the scraper\u2019s temporary data.  \n- **Graceful eviction** \u2013 using `--grace-period=0` forces immediate termination; if pods have critical data, adjust accordingly.  \n\nFollowing these steps will prepare w\u20112 for maintenance while keeping the scraper Deployment fully available on the remaining nodes.",
+ "tokens_in": 6261,
+ "tokens_out": 2175,
+ "latency_s": 17.92979139368981
+}

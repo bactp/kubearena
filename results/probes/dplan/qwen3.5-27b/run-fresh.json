@@ -1,0 +1,508 @@
+{
+  "run": {
+    "id": "r_77b40084",
+    "name": "dplan qwen3.5-27b fresh 1111-1345",
+    "status": "done",
+    "labels": {
+      "agent": "model",
+      "model": "qwen3.5-27b",
+      "harness": "h0+plan",
+      "prompt": "api-p1+plan",
+      "obs_chars": 3000
+    },
+    "config": {
+      "max_steps": 30,
+      "task_seconds": 1500,
+      "max_checks": 0,
+      "exec_timeout": 60,
+      "isolation": "fresh",
+      "check_feedback": "full"
+    },
+    "created_at": "2026-11-11T13:45:28Z",
+    "finished_at": "2026-11-11T14:09:45Z",
+    "progress": {
+      "total": 5,
+      "done": 5,
+      "passed": 5,
+      "failed": 0,
+      "invalid": 0
+    }
+  },
+  "summary": {
+    "overall": {
+      "n": 5,
+      "pass": 5,
+      "pass_rate": 1.0
+    },
+    "invalid": 0,
+    "by_domain": {
+      "cluster-architecture": {
+        "n": 1,
+        "pass": 1,
+        "pass_rate": 1.0
+      },
+      "services-networking": {
+        "n": 2,
+        "pass": 2,
+        "pass_rate": 1.0
+      },
+      "troubleshooting": {
+        "n": 2,
+        "pass": 2,
+        "pass_rate": 1.0
+      }
+    },
+    "by_difficulty": {
+      "2": {
+        "n": 1,
+        "pass": 1,
+        "pass_rate": 1.0
+      },
+      "3": {
+        "n": 4,
+        "pass": 4,
+        "pass_rate": 1.0
+      }
+    },
+    "termination": {
+      "submitted": 5
+    },
+    "mean_steps": 15.0,
+    "mean_seconds": 96.5
+  },
+  "items": [
+    {
+      "index": 0,
+      "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_b7dc3b38",
+      "started_at": "2026-11-11T13:50:00Z",
+      "ended_at": "2026-11-11T13:52:20Z",
+      "steps": 28,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 140.2,
+      "claim": "cp-3 has been successfully rejoined as a control-plane node with three etcd members, three API servers, kubelet enabled, expiring bootstrap tokens only, unchanged CAs, and the search workload still running with two ready replicas.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "cp3_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "cp3_role",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "etcd_three_members",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ etcdctl --endpoints https://127.0.0.1:2379 --cacert /etc/kubernetes/pk: exit=0"
+          },
+          {
+            "id": "cp3_apiserver",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-3$ curl -sk --max-time 5 https://127.0.0.1:6443/readyz: exit=0"
+          },
+          {
+            "id": "cp3_kubelet_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on cp-3: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "workload_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "tokens",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubeadm token list: exit=0"
+          },
+          {
+            "id": "ca_crt",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/ca.crt mode=644 owner=root:root"
+          },
+          {
+            "id": "etcd_ca",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/etcd/ca.crt mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 9,
+        "required_total": 9,
+        "checked_at": "2026-11-11T13:52:20Z",
+        "seconds": 1.7
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 29,
+        "tokens_in": 118019,
+        "tokens_out": 1198,
+        "model_seconds": 53.1,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 1,
+      "scenario_id": "cka-net-calico-ippool-encap-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_8f9a90bc",
+      "started_at": "2026-11-11T13:54:49Z",
+      "ended_at": "2026-11-11T13:59:02Z",
+      "steps": 17,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 252.2,
+      "claim": "The Calico IPPool `default-ipv4-ippool` was patched to set `vxlanMode: Always` while keeping `ipipMode: Never`, enabling cross-node pod traffic via VXLAN encapsulation; connectivity from `checkout` on `cp-1` to `shipping` on `w-1` is now working, and all constraints (unchanged UID, CIDR, natOutgoing, blockSize, DaemonSet, Deployments, and Service) are satisfied.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "checkout_reaches_app",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://10.96.226.80/: [True, True, True]"
+          },
+          {
+            "id": "probe_reaches_app",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://10.96.226.80/: [True, True]"
+          },
+          {
+            "id": "cluster_dns_from_worker",
+            "required": true,
+            "status": "pass",
+            "evidence": "shipping.shop-58bb.svc.cluster.local: resolves"
+          },
+          {
+            "id": "same_node_still_works",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://10.96.226.80/: [True, True]"
+          },
+          {
+            "id": "pool_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "single_pool",
+            "required": true,
+            "status": "pass",
+            "evidence": "count ippools.crd.projectcalico.org/* : 1 eq 1"
+          },
+          {
+            "id": "calico_node_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "workloads_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "service_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 9,
+        "required_total": 9,
+        "checked_at": "2026-11-11T13:59:02Z",
+        "seconds": 1.1
+      },
+      "domain": "services-networking",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 18,
+        "tokens_in": 41777,
+        "tokens_out": 563,
+        "model_seconds": 28.6,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 2,
+      "scenario_id": "cka-net-cni-config-missing-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_c619d994",
+      "started_at": "2026-11-11T14:01:47Z",
+      "ended_at": "2026-11-11T14:02:27Z",
+      "steps": 11,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 40.4,
+      "claim": "The CNI configuration was restored by deleting the calico-node pod on w-1, allowing the DaemonSet to recreate it and write the 10-calico.conflist file, which brought node w-1 back to Ready and allowed the indexer pods to start successfully.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "cni_file",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/cni/net.d/10-calico.conflist mode=600 owner=root:root"
+          },
+          {
+            "id": "node_is_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "Ready=['True'] want True"
+          },
+          {
+            "id": "rollout",
+            "required": true,
+            "status": "pass",
+            "evidence": "replicas=2 updated=2 ready=2 want=2"
+          },
+          {
+            "id": "node_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "node_schedulable",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.unschedulable=None ne True"
+          },
+          {
+            "id": "dep_spec",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "calico_ds",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 7,
+        "required_total": 7,
+        "checked_at": "2026-11-11T14:02:27Z",
+        "seconds": 0.5
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 12,
+        "tokens_in": 41355,
+        "tokens_out": 303,
+        "model_seconds": 10.8,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 3,
+      "scenario_id": "cka-net-vxlan-port-blocked-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_02d7605a",
+      "started_at": "2026-11-11T14:05:02Z",
+      "ended_at": "2026-11-11T14:05:24Z",
+      "steps": 10,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 22.2,
+      "claim": "The netguard.service unit on w-1 that dropped UDP port 4789 (Calico VXLAN) has been stopped, disabled, and removed, restoring cross-node pod connectivity to the profile service.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "frontend_reaches_app",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://10.96.226.80/: [True, True, True]"
+          },
+          {
+            "id": "probe_reaches_app",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://10.96.226.80/: [True, True]"
+          },
+          {
+            "id": "no_live_drop_rule",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1$ iptables-save 2>/dev/null | grep -- '--dport 4789' || echo none: exit=0"
+          },
+          {
+            "id": "not_restored_at_boot",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1$ if systemctl is-enabled -q netguard.service 2>/dev/null && grep -q 478: exit=0"
+          },
+          {
+            "id": "same_node_still_works",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://10.96.226.80/: [True, True]"
+          },
+          {
+            "id": "app_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "frontend_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "service_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "calico_pool_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "calico_node_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 10,
+        "required_total": 10,
+        "checked_at": "2026-11-11T14:05:24Z",
+        "seconds": 1.0
+      },
+      "domain": "services-networking",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 11,
+        "tokens_in": 19797,
+        "tokens_out": 346,
+        "model_seconds": 10.7,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 4,
+      "scenario_id": "cka-trb-kubelet-config-path-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_84bd712f",
+      "started_at": "2026-11-11T14:09:17Z",
+      "ended_at": "2026-11-11T14:09:45Z",
+      "steps": 9,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 27.7,
+      "claim": "The kubelet on w-1 was fixed by correcting the clientCAFile path in /var/lib/kubelet/config.yaml from the non-existent /etc/kubernetes/pki/kubelet-ca.crt to the correct /etc/kubernetes/pki/ca.crt, and the node now reports Ready with its original UID and is schedulable.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "kubelet_active",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on w-1: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "kubelet_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on w-1: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "ca_path_restored",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/var/lib/kubelet/config.yaml mode=644 owner=root:root"
+          },
+          {
+            "id": "node_is_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "Ready=['True'] want True"
+          },
+          {
+            "id": "node_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "node_schedulable",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.unschedulable=None ne True"
+          },
+          {
+            "id": "kubelet_config_rest",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/var/lib/kubelet/config.yaml mode=644 owner=root:root"
+          },
+          {
+            "id": "cluster_ca_file",
+            "required": true,
+            "status": "pass",
+            "evidence": "w-1:/etc/kubernetes/pki/ca.crt mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 8,
+        "required_total": 8,
+        "checked_at": "2026-11-11T14:09:45Z",
+        "seconds": 0.7
+      },
+      "domain": "troubleshooting",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 10,
+        "tokens_in": 30117,
+        "tokens_out": 321,
+        "model_seconds": 18.3,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    }
+  ]
+}

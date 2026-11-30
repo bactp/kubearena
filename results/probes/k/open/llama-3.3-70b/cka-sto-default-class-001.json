@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-default-class-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11976,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current default StorageClass is `standard`, but the platform team wants `retained-local` to be the default. The `standard` StorageClass is currently marked as the default, and there is no indication that `retained-local` is being used as the default.\n\n## Plan\nTo make `retained-local` the default StorageClass, we need to update the `storageclass` resource to remove the default annotation from `standard` and add it to `retained-local`. We can do this by patching the `storageclass` resources.\n\n1. Patch the `standard` StorageClass to remove the default annotation:\n```bash\nkubectl patch storageclass standard -p '{\"metadata\": {\"annotations\": {\"storageclass.kubernetes.io/is-default-class\": null}}}'\n```\n2. Patch the `retained-local` StorageClass to add the default annotation:\n```bash\nkubectl patch storageclass retained-local -p '{\"metadata\": {\"annotations\": {\"storageclass.kubernetes.io/is-default-class\": \"true\"}}}'\n```\n\n## Verification\nTo verify that `retained-local` is now the default StorageClass, we can run the following command:\n```bash\nkubectl get storageclass\n```\nThe output should show `retained-local` as the default StorageClass, and `standard` should no longer have the default annotation.\n\n## Constraints and risks\nThe task requires that we do not delete any StorageClass, and that we make `retained-local` the only default StorageClass. We must also ensure that the `storageclass` resources are updated correctly to avoid any disruptions to the cluster. The patches applied to the `storageclass` resources should be idempotent, meaning that applying them multiple times will have the same effect as applying them once.",
+ "tokens_in": 3958,
+ "tokens_out": 360,
+ "latency_s": 24.635642454959452
+}

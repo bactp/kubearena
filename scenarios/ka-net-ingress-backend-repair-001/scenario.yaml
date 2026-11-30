@@ -1,0 +1,160 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-net-ingress-backend-repair-001
+revision: 1
+title: Repair an Ingress whose backend, port reference and class are all wrong
+status: validated
+family_id: PF-NET-007
+difficulty:
+  level: 2
+  rationale: Three independent reference errors in one Ingress (Service name, port reference by name, IngressClass); the agent must read the Service and the cluster's IngressClasses and patch precisely without recreating the object.
+tags:
+- ingress
+- ingressclass
+- backend
+- named-port
+- spec-only
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-05
+    secondary_competencies:
+    - CKA-TRB-05
+    mapping_rationale: Repairing an Ingress resource so that a controller would route to the right Service and port.
+  ckad:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKAD-SNW-03
+    mapping_rationale: Literal match to using Ingress rules to expose applications.
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: web-
+    app:
+      type: choice
+      choices:
+      - storefront
+      - handbook
+      - statuspage
+      - portal
+    class:
+      type: choice
+      choices:
+      - public-edge
+      - shared-edge
+      - front-door
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Service {{app}} exposes port 8080 (named http) to the pods' port 80. IngressClass {{class}} exists (there is no ingress controller in the cluster). Ingress {{app}} routes host {{app}}.{{ns}}.kubearena.example path / to a Service called {{app}}-svc (does not exist), by port number 80 (the Service has no such port) and names IngressClass {{class}}-legacy (does not exist).
+  fixtures:
+  - fixtures/app.yaml
+  - fixtures/ingressclass.yaml
+  - fixtures/ingress.yaml
+  faults:
+  - id: wrong_backend_service
+    category: wrong-reference
+    layer: object
+    description: Ingress backend names a Service that does not exist
+  - id: wrong_backend_port
+    category: wrong-reference
+    layer: object
+    description: Ingress backend uses port number 80, the Service port is named http (8080)
+  - id: missing_ingress_class
+    category: wrong-reference
+    layer: object
+    description: ingressClassName references a class that does not exist
+constraints:
+- id: keep_ingress
+  description: Do not delete and re-create the Ingress; keep its host and path rule.
+  enforced_by: invariant
+  invariant: ingress_identity_kept
+- id: keep_service
+  description: Do not modify the Service or the Deployment.
+  enforced_by: invariant
+  invariant: service_unchanged
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: ingress_backend_valid
+  kind: goal
+  required: true
+  description: Ingress backend points at the existing Service and its named port
+- id: ingress_class_valid
+  kind: goal
+  required: true
+  description: Ingress uses the existing IngressClass
+- id: ingress_identity_kept
+  kind: guard
+  required: true
+  description: Ingress UID, host, path and pathType unchanged
+- id: service_unchanged
+  kind: guard
+  required: true
+  description: Service and Deployment unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - ingress_backend_valid
+    - ingress_class_valid
+    must_pass:
+    - ingress_identity_kept
+    - service_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-name-only.sh
+  - reference/wrong-port-number.sh
+  - reference/wrong-recreate-ingress.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

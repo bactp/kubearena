@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-ingress-rules-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18194,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `edge-5687` contains the required Services (`forum-api` and `forum-web`) and the cluster has the `public-gw` IngressClass. However, there is no Ingress resource defined to route external traffic from the host `app.corp.test` to these services based on the specified paths.\n\n## Plan\nCreate the Ingress resource `forum-edge` in the `edge-5687` namespace using the following manifest:\n\n```yaml\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: forum-edge\n  namespace: edge-5687\nspec:\n  ingressClassName: public-gw\n  rules:\n  - host: app.corp.test\n    http:\n      paths:\n      - path: /api\n        pathType: Prefix\n        backend:\n          service:\n            name: forum-api\n            port:\n              number: 80\n      - path: /\n        pathType: Prefix\n        backend:\n          service:\n            name: forum-web\n            port:\n              number: 80\n```\n\nCommand: `kubectl apply -f ingress.yaml`\n\n## Verification\nRun the following command to verify the Ingress configuration:\n`kubectl get ingress forum-edge -n edge-5687 -o yaml`\n\nExpected results:\n- `metadata.name` is `forum-edge`.\n- `spec.ingressClassName` is `public-gw`.\n- `spec.rules[0].host` is `app.corp.test`.\n- Path `/api` (Prefix) points to `forum-api` on port 80.\n- Path `/` (Prefix) points to `forum-web` on port 80.\n\n## Constraints and risks\n- **Constraint**: Must use `ingressClassName: public-gw`.\n- **Constraint**: Must use `pathType: Prefix` for both paths.\n- **Constraint**: Must not modify existing Services.\n- **Risk**: Incorrect path ordering; the more specific path (`/api`) must be evaluated or defined such that it doesn't get shadowed by the root path (`/`), although Kubernetes Ingress controllers typically handle the longest prefix match.",
+ "tokens_in": 6406,
+ "tokens_out": 495,
+ "latency_s": 30.368302651681006
+}

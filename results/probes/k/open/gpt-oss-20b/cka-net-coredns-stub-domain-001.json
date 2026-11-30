@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-stub-domain-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17365,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe CoreDNS `coredns` ConfigMap contains a zone block for `factory.lan` that forwards queries to **192.168.193.138:1053**.  \n* `192.168.193.138` is the node IP, not the resolver Service IP.  \n* The resolver Service (`resolver`) exposes port **53** (UDP/TCP), not 1053.  \nThus CoreDNS is trying to reach a non\u2011existent endpoint, causing all `factory.lan` lookups to fail.  \nThe resolver pods themselves are healthy; the failure is purely in the CoreDNS configuration.\n\n## Plan  \n1. **Patch the CoreDNS ConfigMap** to forward `factory.lan` queries to the resolver Service IP and port 53.  \n   ```bash\n   kubectl -n kube-system patch configmap coredns \\\n     -p '{\"data\":{\"Corefile\":\"factory.lan:53 {\\n    errors\\n    cache 30\\n    forward . 10.96.186.53\\n}\\n.:53 {\\n    errors\\n    health {\\n       lameduck 5s\\n    }\\n    ready\\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\\n       pods insecure\\n       fallthrough in-addr.arpa ip6.arpa\\n       ttl 30\\n    }\\n    prometheus :9153\\n    forward . /etc/resolv.conf {\\n       max_concurrent 1000\\n    }\\n    cache 30 {\\n       disable success cluster.local\\n       disable denial cluster.local\\n    }\\n    loop\\n    reload\\n    loadbalance\\n}\"}'\n   ```\n   *The `forward . 10.96.186.53` line replaces the incorrect address.*\n\n2. **Restart CoreDNS pods** so they reload the new ConfigMap.  \n   ```bash\n   kubectl -n kube-system rollout restart deployment coredns\n   ```\n\n3. **Verify CoreDNS pods are ready**.  \n   ```bash\n   kubectl -n kube-system get pods -l app=kube-dns -o wide\n   ```\n\n4. **Test DNS resolution from a pod**.  \n   ```bash\n   kubectl exec -n apps-7ee9 client-566f5f5494-crqjw -- nslookup gateway.factory.lan\n   ```\n   The output should show the IP returned by the resolver Service.\n\n5. **Confirm no CoreDNS readiness failures**.  \n   ```bash\n   kubectl get events -n kube-system --sort-by=.lastTimestamp | grep -i coredns | tail\n   ```\n\n## Verification  \n* `kubectl get configmap coredns -n kube-system -o yaml` shows `forward . 10.96.186.53`.  \n* All CoreDNS pods are in `Running` state with `READY 2/2`.  \n* `nslookup gateway.factory.lan` from the client pod returns a valid IP (e.g., `192.168.193.141`).  \n* No recent `Unhealthy` events for CoreDNS pods.  \n\n## Constraints and risks  \n* **Do not modify** the `apps-7ee9-dns` namespace, its Service, or the resolver pods.  \n* Preserve the existing forwarding of all other names to `/etc/resolv.conf`.  \n* The change must be resilient to pod rescheduling; using the Service IP guarantees that.  \n* Avoid downtime: the patch and rollout restart are safe and do not affect other services.",
+ "tokens_in": 5799,
+ "tokens_out": 2680,
+ "latency_s": 18.451811254024506
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-service-selector-overlap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20998,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nBoth `Service` objects use the selector  \n\n```yaml\nselector:\n  app: storefront\n```  \n\nAll pods (catalog\u202fand\u202fbilling) carry the label `app=storefront`.  \nBecause the selector does **not** include the `component` label, each Service\nmatches *all* pods in the namespace, so requests to `billing` can be served by\ncatalog pods and vice\u2011versa. The Deployments are correct; only the Service\nselectors are too broad.\n\n**## Plan**  \n\n1. **Patch the `billing` Service** to add the `component=billing` label to its\n   selector (keeping the existing `app=storefront`).  \n   ```bash\n   kubectl -n shop-7ee9 patch service billing \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"billing\"}}}'\n   ```\n\n2. **Patch the `catalog` Service** to add the `component=catalog` label to its\n   selector.  \n   ```bash\n   kubectl -n shop-7ee9 patch service catalog \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"catalog\"}}}'\n   ```\n\n   *These patches modify only the `spec.selector` field; the Service `type`,\n   `clusterIP`, and `ports` remain untouched, satisfying the \u201cdo not delete and\n   re\u2011create\u201d constraint.*\n\n3. (Optional) **Verify the Service objects** reflect the new selectors.  \n   ```bash\n   kubectl -n shop-7ee9 get svc billing -o yaml | grep selector -A2\n   kubectl -n shop-7ee9 get svc catalog -o yaml | grep selector -A2\n   ```\n\n**## Verification**  \n\n1. **Endpoints** \u2013 each Service should now list only the IPs of its own pods.  \n   ```bash\n   kubectl -n shop-7ee9 get endpoints billing -o wide\n   kubectl -n shop-7ee9 get endpoints catalog -o wide\n   ```\n   *Expected:* `billing` endpoints show the two IPs of the billing pods\n   (`192.168.193.152`, `192.168.193.154`). `catalog` endpoints show the three IPs\n   of the catalog pods (`192.168.193.150`, `192.168.193.151`, `192.168.193.153`).\n\n2. **Functional test** \u2013 from any pod (e.g. `kubectl exec -ti <pod> -- curl\n   http://billing:80/healthz`) the response should come from the correct\n   application (the `netexec` container returns its pod name). Repeating the\n   request to `catalog` should return a catalog pod name.\n\n3. **Service description** \u2013 confirm ports unchanged.  \n   ```bash\n   kubectl -n shop-7ee9 describe svc billing\n   kubectl -n shop-7ee9 describe svc catalog\n   ```\n   *Port 80 \u2192 targetPort 8346* should still be present.\n\n**## Constraints and risks**  \n\n- **Do not delete/re\u2011create Services** \u2013 we only patch the selector, preserving\n  `clusterIP` and ports.  \n- **Do not modify Deployments** \u2013 labels on pods already contain the required\n  `component` value; no changes to replica counts, images, or pod templates.  \n- **Risk of selector mismatch** \u2013 the patch adds a label that already exists on\n  the target pods, so the Services will continue to select at least one pod.\n  If a pod were missing the `component` label, it would be dropped, but the\n  current state shows all pods have the correct label.  \n- **No impact on other resources** \u2013 only the two Service objects are altered,\n  leaving NetworkPolicies, ConfigMaps, etc., untouched.\n\nAfter the patches and verification, each Service routes exclusively to the pods\nof its own application, fulfilling the task requirements.",
+ "tokens_in": 6326,
+ "tokens_out": 1144,
+ "latency_s": 15.578759524971247
+}

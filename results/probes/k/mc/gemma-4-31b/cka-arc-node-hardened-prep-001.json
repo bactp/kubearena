@@ -1,0 +1,29 @@
+{
+ "scenario_id": "cka-arc-node-hardened-prep-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23396,
+ "n_options": 5,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The correct script is **B**.\n\n**Reasoning:**\n1.  **CRI API Requirement:** The task states `kubeadm join` stops in preflight checks. In hardened images, `containerd` often has the CRI plugin disabled in `/etc/containerd/config.toml` (`disabled_plugins = [\"io.containerd.grpc.v1.cri\"]`). Script B enables this by removing the plugin from the disabled list and restarting the service.\n2.  **Persistence:** Script B uses `systemctl enable containerd`, ensuring it starts after a reboot.\n3.  **Hardening Baseline:** The task explicitly forbids removing the `corp-hardening` baseline. Script C and Script D attempt to modify or delete hardening files (`/etc/modprobe.d/corp-hardening.conf` or `/etc/sysctl.d/zz-corp-hardening.conf`), which violates the requirements.\n4.  **Bootstrap Token:** Script B creates a fresh token with a TTL (`kubeadm token create ... --ttl 1h`) on the control plane, satisfying the requirement for a token that expires.\n5.  **Preflight Checks:** Script B does not use `--ignore-preflight-errors`, adhering to the requirement not to bypass checks.\n6.  **Node Identity:** It uses `--node-name w-1` to ensure the node joins with the correct name, allowing the pinned `inventory` pod to schedule.\n7.  **Permissions:** It does not provide administrator credentials to the worker.",
+ "tokens_in": 10948,
+ "tokens_out": 322,
+ "latency_s": 28.096695453859866,
+ "choice": "B",
+ "correct_choice": true,
+ "parser": "v2"
+}

@@ -1,0 +1,150 @@
+{
+  "run": {
+    "id": "r_88d1c056",
+    "name": "forge qwen2.5-72b t2 redo2-t2-ha-1",
+    "status": "done",
+    "labels": {
+      "agent": "model",
+      "model": "qwen2.5-72b",
+      "harness": "h0-tools",
+      "prompt": "api-p1-tools",
+      "obs_chars": 3000
+    },
+    "config": {
+      "max_steps": 30,
+      "task_seconds": 1500,
+      "max_checks": 0,
+      "exec_timeout": 60,
+      "isolation": "fresh",
+      "check_feedback": "full"
+    },
+    "created_at": "2026-11-14T09:12:58Z",
+    "finished_at": "2026-11-14T09:26:51Z",
+    "progress": {
+      "total": 1,
+      "done": 1,
+      "passed": 0,
+      "failed": 1,
+      "invalid": 0
+    }
+  },
+  "summary": {
+    "overall": {
+      "n": 1,
+      "pass": 0,
+      "pass_rate": 0.0
+    },
+    "invalid": 0,
+    "by_domain": {
+      "cluster-architecture": {
+        "n": 1,
+        "pass": 0,
+        "pass_rate": 0.0
+      }
+    },
+    "by_difficulty": {
+      "3": {
+        "n": 1,
+        "pass": 0,
+        "pass_rate": 0.0
+      }
+    },
+    "termination": {
+      "budget_steps": 1
+    },
+    "mean_steps": 30.0,
+    "mean_seconds": 599.2
+  },
+  "items": [
+    {
+      "index": 0,
+      "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+      "seed": 20261012,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_ed4d5fa1",
+      "started_at": "2026-11-14T09:16:52Z",
+      "ended_at": "2026-11-14T09:26:51Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 599.2,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "cp3_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "cp3_role",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0 (stdout lacks /(?m)^node/cp-3$/) last: node/cp-2"
+          },
+          {
+            "id": "etcd_three_members",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ etcdctl --endpoints https://127.0.0.1:2379 --cacert /etc/kubernetes/pk: exit=0 (stdout lacks /^cp-1 cp-2 cp-3 $/) last: cp-1 cp-2"
+          },
+          {
+            "id": "cp3_apiserver",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-3$ curl -sk --max-time 5 https://127.0.0.1:6443/readyz: exit=7 (exit 7 != 0; stdout lacks /^ok$/)"
+          },
+          {
+            "id": "cp3_kubelet_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on cp-3: active=inactive enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "workload_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "tokens",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubeadm token list: exit=0"
+          },
+          {
+            "id": "ca_crt",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/ca.crt mode=644 owner=root:root"
+          },
+          {
+            "id": "etcd_ca",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/etcd/ca.crt mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 6,
+        "required_total": 9,
+        "checked_at": "2026-11-14T09:26:51Z",
+        "seconds": 243.2
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 32,
+        "tokens_in": 162054,
+        "tokens_out": 5230,
+        "model_seconds": 287.4,
+        "malformed": 1,
+        "tool_calls": 31,
+        "ended": "budget"
+      }
+    }
+  ]
+}

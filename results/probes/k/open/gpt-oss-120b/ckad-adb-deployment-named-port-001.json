@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-deployment-named-port-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15011,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- The Service `ledger` selects pods with labels `app=ledger, track=stable`.  \n- The existing hand\u2011made ReplicaSet `ledger\u2011v1` uses labels `app=ledger, track=legacy`, so its pods are **not** selected by the Service.  \n- No Deployment exists that provides pods matching the Service selector, therefore the Service currently has no ready endpoints for the new version.  \n\n**## Plan**  \n\n1. **Create the Deployment manifest** (inline, no file needed).  \n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ledger\n  namespace: api-5687\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: ledger\n      track: stable          # must match the Service selector\n  template:\n    metadata:\n      labels:\n        app: ledger\n        track: stable\n    spec:\n      containers:\n      - name: api\n        image: registry.k8s.io/e2e-test-images/agnhost:2.53\n        args: [\"netexec\", \"--http-port=8285\"]\n        ports:\n        - name: http-api      # matches Service targetPort\n          containerPort: 8285\n          protocol: TCP\n        readinessProbe:\n          httpGet:\n            path: /hostname\n            port: http-api\n          initialDelaySeconds: 1\n          periodSeconds: 2\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxSurge: 1          # at most one extra pod during update\n      maxUnavailable: 0   # never drop below desired replicas\n  minReadySeconds: 7      # pod counts as available after 7\u202fs ready\n  revisionHistoryLimit: 3 # keep at most three old ReplicaSets\n```\n\n2. **Apply the manifest**  \n\n```bash\nkubectl apply -f - <<'EOF'\n<the YAML above>\nEOF\n```\n\n   *No other resources are touched; the existing `ledger\u2011v1` ReplicaSet remains unchanged.*\n\n**## Verification**  \n\n```bash\n# 1. Verify the Deployment is created and has 3 ready pods\nkubectl -n api-5687 get deployment ledger -o wide\nkubectl -n api-5687 get pods -l app=ledger,track=stable -o wide\n\n# Expected: 3 pods, each READY 1/1, STATUS Running, AGE > a few seconds.\n\n# 2. Verify the Service now has 3 endpoints (the new pods)\nkubectl -n api-5687 get endpoints ledger -o yaml\n\n# Expected: subsets with 3 addresses, each pointing to the pod IPs on port 8285.\n\n# 3. Test the Service returns a pod hostname from the new Deployment\ncurl -s http://ledger.api-5687.svc.cluster.local/hostname\n\n# Expected: a hostname that matches one of the new pod names (e.g. ledger-xxxxxxx-xxxxx),\n# not the old `ledger-v1-\u2026` names.\n\n# 4. Ensure the old ReplicaSet is untouched\nkubectl -n api-5687 get rs ledger-v1 -o yaml | grep -A2 \"metadata:\"   # should show unchanged replica count 2\n```\n\nIf all commands show the Deployment with 3 ready pods, the Service endpoints list those pods, and the HTTP request returns a new\u2011pod hostname, the task is complete.\n\n**## Constraints and risks**  \n\n- **Do not modify** the Service `ledger`; its selector and ports stay unchanged.  \n- **Do not touch** the existing ReplicaSet `ledger\u2011v1`; it must keep its 2 replicas running.  \n- Deployment must keep **\u2265\u202f3 available pods** at all times (`maxUnavailable: 0`).  \n- During updates, at most **one extra pod** may be created (`maxSurge: 1`).  \n- Pods are considered available only after **7\u202fseconds** of readiness (`minReadySeconds: 7`).  \n- Keep **\u2264\u202f3** old ReplicaSets for rollback (`revisionHistoryLimit: 3`).  \n- All changes are confined to the `api-5687` namespace; no cluster\u2011wide impact.",
+ "tokens_in": 5122,
+ "tokens_out": 1187,
+ "latency_s": 13.34612663462758
+}

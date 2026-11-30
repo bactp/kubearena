@@ -1,0 +1,43 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ckad-sec-capability-least-privilege-001
+criteria:
+  - id: least_privilege_behaviour
+    invariant: serves_with_one_capability
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: net.http
+      from: {namespace: ka-probe}
+      url: "http://{{app}}.{{ns}}.svc.cluster.local/"
+      expect: reachable
+      status: 200
+      body_regex: '^port=80 unpriv_start=\d+ nnp=1 capbnd=0000000000000400\s*$'
+      attempts: 5
+      timeout_seconds: 3
+
+  - id: rollout_done
+    invariant: rolled_out
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+
+  - id: not_privileged
+    invariant: no_privileged_container
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].securityContext.privileged", op: ne, value: true}
+
+  - id: app_container
+    invariant: app_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, ".spec.template.spec.containers[0].image", ".spec.template.spec.containers[0].command", ".spec.template.spec.containers[0].ports"], baseline: post-setup}
+
+  - id: service_spec
+    invariant: app_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.ports, .spec.selector], baseline: post-setup}

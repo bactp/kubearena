@@ -1,0 +1,84 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-traffic-policy-local-001
+criteria:
+- id: monitor_reaches_service
+  invariant: in_cluster_from_every_node
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: net.http
+    from: {namespace: '{{ns}}', labels: {app: monitor}}
+    url: http://{{app}}.{{ns}}.svc.cluster.local/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 3
+    timeout_seconds: 3
+- id: nodeport_on_cp1
+  invariant: node_port_on_every_node
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: base
+    root: false
+    cmd: for i in 1 2 3; do curl -s -m 3 http://cp-1:{{np}}/ || echo FAILED; done
+    stdout_regex: \A({{app}}-ok\n){3}\Z
+    timeout_seconds: 30
+- id: nodeport_on_w1
+  invariant: w1_paths_work
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: base
+    root: false
+    cmd: curl -s -m 3 http://w-1:{{np}}/
+    stdout_regex: ^{{app}}-ok\s*$
+    timeout_seconds: 20
+- id: reporter_reaches_service
+  invariant: w1_paths_work
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: net.http
+    from: {namespace: '{{ns}}', labels: {app: reporter}}
+    url: http://{{app}}.{{ns}}.svc.cluster.local/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 2
+    timeout_seconds: 3
+- id: app_deployment_unchanged
+  invariant: deployments_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template, .spec.replicas]
+    baseline: post-setup
+- id: monitor_unchanged
+  invariant: deployments_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: monitor, namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template]
+    baseline: post-setup
+- id: service_identity
+  invariant: service_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Service, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.clusterIP, .spec.type, .spec.selector, '.spec.ports[0].nodePort']
+    baseline: post-setup

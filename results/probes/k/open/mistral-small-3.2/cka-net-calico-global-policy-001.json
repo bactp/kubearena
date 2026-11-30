@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-global-policy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18992,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is with the GlobalNetworkPolicy `isolate-guests`. The current policy denies ingress traffic to the `shop-58bb` namespace from any namespace whose name starts with `shop-58bb`, which includes `shop-58bb-batch`. This is why the `reports` pod in `shop-58bb-batch` cannot reach the `reviews` service. The policy should only deny traffic from namespaces ending with `-guest`.\n\n## Plan\n1. Modify the GlobalNetworkPolicy `isolate-guests` to use a namespaceSelector that matches namespaces ending with `-guest` instead of starting with `shop-58bb`.\n2. Apply the changes to the GlobalNetworkPolicy.\n\n```yaml\napiVersion: crd.projectcalico.org/v1\nkind: GlobalNetworkPolicy\nmetadata:\n  name: isolate-guests\nspec:\n  ingress:\n  - action: Deny\n    source:\n      namespaceSelector: kubernetes.io/metadata.name ends with '-guest'\n  - action: Allow\n  order: 10\n  selector: projectcalico.org/namespace == 'shop-58bb'\n  tier: default\n  types:\n  - Ingress\n```\n\n## Verification\n1. Check that the `frontend` pod in `shop-58bb` and the `reports` pod in `shop-58bb-batch` can reach the `reviews` service.\n2. Verify that the `visitor` pod in `shop-58bb-guest` cannot reach the `reviews` service.\n\n```sh\nkubectl exec -n shop-58bb frontend-5c745cdd69-f7kz7 -- wget -qO- http://reviews:80\nkubectl exec -n shop-58bb-batch reports-679f9f547b-qdzcg -- wget -qO- http://reviews.shop-58bb:80\nkubectl exec -n shop-58bb-guest visitor-677f678dc5-v9wt9 -- wget -qO- http://reviews.shop-58bb:80\n```\n\nExpected results:\n- The first two commands should return \"reviews-ok\".\n- The third command should time out or fail to connect.\n\n## Constraints and risks\n- The existing configuration object must be corrected in place; it cannot be deleted or re-created.\n- The Deployments, the Service, namespace labels, and the network plugin's DaemonSet must not be changed.\n- The network team's rule must be respected: pods in namespaces ending with `-guest` must not be able to connect to any pod in `shop-58bb`.\n- The risk is that misconfiguring the GlobalNetworkPolicy could block legitimate traffic or allow unwanted traffic. Ensure the changes are applied correctly and verified thoroughly.",
+ "tokens_in": 6557,
+ "tokens_out": 611,
+ "latency_s": 24.838459342718124
+}

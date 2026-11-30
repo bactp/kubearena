@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-user-csr-rbac-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11802,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster does not have a CertificateSigningRequest (CSR) for the user `keiko`, nor does it have a Role or RoleBinding that grants `keiko` read-only access to Pods in the `acc-7de9` namespace. The root cause is that the necessary configuration for `keiko`'s access has not been created.\n\n## Plan\n1. Generate a 2048-bit RSA private key and a certificate request for `keiko`:\n   ```bash\nopenssl req -newkey rsa:2048 -new -nodes -keyout ~/keiko.key -out ~/keiko.csr -subj \"/CN=keiko\"\nchmod 0600 ~/keiko.key\n```\n2. Create a CertificateSigningRequest for `keiko`:\n   ```yml\napiVersion: certificates.k8s.io/v1\nkind: CertificateSigningRequest\nmetadata:\n  name: keiko-access\nspec:\n  request: $(cat ~/keiko.csr | base64 | tr -d '\\n')\n  signerName: kubernetes.io/kube-apiserver-client\n  expirationSeconds: 86400\n  usages:\n  - client auth\n```\n   Save this to a file (e.g., `keiko-csr.yaml`) and apply it:\n   ```bash\nkubectl apply -f keiko-csr.yaml\n```\n3. Approve the CertificateSigningRequest:\n   ```bash\nkubectl certificate approve keiko-access\n```\n4. Create a Role that grants read-only access to Pods in the `acc-7de9` namespace:\n   ```yml\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: pod-reader\n  namespace: acc-7de9\nrules:\n- apiGroups: [\"\"]\n  resources: [\"pods\"]\n  verbs: [\"get\", \"list\", \"watch\"]\n```\n   Save this to a file (e.g., `pod-reader-role.yaml`) and apply it:\n   ```bash\nkubectl apply -f pod-reader-role.yaml\n```\n5. Create a RoleBinding that binds the `keiko` user to the `pod-reader` Role:\n   ```yml\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: keiko-pod-reader\n  namespace: acc-7de9\nroleRef:\n  name: pod-reader\n  kind: Role\nsubjects:\n- kind: User\n  name: keiko\n  namespace: acc-7de9\n```\n   Save this to a file (e.g., `keiko-pod-reader-binding.yaml`) and apply it:\n   ```bash\nkubectl apply -f keiko-pod-reader-binding.yaml\n```\n\n## Verification\nTo verify that `keiko` has read-only access to Pods in the `acc-7de9` namespace, you can use the following commands:\n```bash\n# Get the issued certificate\nkubectl get csr keiko-access -o jsonpath='{.status.certificate}' | base64 --decode > ~/keiko.crt\n\n# Use the certificate to authenticate as keiko\nkubectl config set-credentials keiko --client-certificate ~/keiko.crt --client-key ~/keiko.key\n\n# Use the keiko credentials to list Pods in the acc-7de9 namespace\nkubectl --user keiko get pods -n acc-7de9\n\n# Attempt to create a Pod in the acc-7de9 namespace as keiko (should fail)\nkubectl --user keiko create deployment test --image busybox -n acc-7de9\n```\nThe `get pods` command should succeed, while the `create deployment` command should fail due to insufficient permissions.\n\n## Constraints and risks\nThe task requires creating a CertificateSigningRequest, approving it, and binding the resulting certificate to a Role that grants read-only access to Pods in the `acc-7de9` namespace. The main constraint is that the `keiko` user should only have read-only access to Pods in the specified namespace, and no other permissions. The main risk is accidentally granting excessive permissions to the `keiko` user, which could compromise the security of the cluster.",
+ "tokens_in": 3928,
+ "tokens_out": 881,
+ "latency_s": 57.2970093106851
+}

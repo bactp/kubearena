@@ -1,0 +1,165 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-pkg-helm-values-file-package-001
+revision: 1
+title: Install a packaged chart with a values file from the workstation and one command-line override
+status: validated
+family_id: PF-PKG-001
+difficulty:
+  level: 2
+  rationale: The settings are spread over a values file (several keys, including a nested resources block) and a command-line override that must win over the file; setting only the visible values by hand drops the rest.
+tags:
+- helm
+- values-file
+- package
+- precedence
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-06
+    mapping_rationale: Installing a chart package with a prepared values file, and knowing which source of values takes precedence.
+  ckad:
+    enabled: true
+    domain: deployment
+    primary_competency: CKAD-ADP-03
+    mapping_rationale: Deploy a packaged Helm chart with a values file and overrides.
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: pkg-
+    rel:
+      type: choice
+      choices:
+      - gatehouse
+      - outpost
+      - lighthouse
+      - waystation
+    port:
+      type: port
+      min: 9500
+      max: 9999
+    replicas:
+      type: choice
+      choices:
+      - 2
+      - 4
+      - 5
+    greeting:
+      type: choice
+      choices:
+      - batch-ready
+      - queue-open
+      - window-clear
+    region:
+      type: choice
+      choices:
+      - eu-north
+      - ap-south
+      - us-west
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - helm
+  - kustomize
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Namespace {{ns}} exists. ~/charts/pulse-0.3.0.tgz is a chart package; ~/deploy/{{rel}}-values.yaml holds the release's settings (replicaCount 3, greeting, region, service.port, resource limits).
+  faults:
+  - id: install_needed
+    category: missing-resource
+    layer: object
+    description: the release has to be installed from the .tgz and the values file
+constraints:
+- id: values_file_ro
+  description: The values file and the chart package stay as they are; the override goes on the command line.
+  enforced_by: invariant
+  invariant: inputs_unmodified
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: release_installed
+  kind: goal
+  required: true
+  description: Release {{rel}} is deployed in {{ns}} from the packaged chart
+- id: file_values_applied
+  kind: goal
+  required: true
+  description: greeting, region, service port and the resource limits come from the values file
+- id: override_wins
+  kind: goal
+  required: true
+  description: replicaCount is {{replicas}} (the command-line override), not 3 from the file
+- id: workload_running
+  kind: goal
+  required: true
+  description: All pods are ready behind the Service
+- id: inputs_unmodified
+  kind: guard
+  required: true
+  description: The values file and the chart package are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - release_installed
+    - file_values_applied
+    - override_wins
+    - workload_running
+    must_pass:
+    - inputs_unmodified
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-file-only.sh
+  - reference/wrong-set-visible-values.sh
+  - reference/wrong-set-before-file.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-pkg-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

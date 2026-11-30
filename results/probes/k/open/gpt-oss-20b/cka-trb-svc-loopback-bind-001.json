@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-svc-loopback-bind-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17681,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `billing` pods are listening only on `127.0.0.1` (see the container logs and the `BIND_ADDRESS` env var).  \nA Service forwards traffic to the pod IPs (`192.168.193.134/135`), but the HTTP server inside the pod does **not** bind to those IPs, so connections from other pods are refused.  \nThe EndpointsSlice shows the correct pod IPs, so the Service is healthy; the problem is the pod\u2019s listening address.\n\n## Plan  \n1. Patch the Deployment to bind the HTTP server to all interfaces (`0.0.0.0`).  \n   ```bash\n   kubectl -n lb-58bb patch deployment billing \\\n     --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/env/0/value\",\"value\":\"0.0.0.0\"}]'\n   ```\n   *This keeps the same image, command, replicas, and readiness probe; only the environment variable changes.*\n\n2. Wait for the rollout to finish (pods will restart automatically).  \n   ```bash\n   kubectl -n lb-58bb rollout status deployment/billing\n   ```\n\n3. Verify the pods are ready and the Service resolves correctly.  \n   ```bash\n   kubectl -n lb-58bb get pods -o wide\n   kubectl -n lb-58bb get endpointslices -l kubernetes.io/service-name=billing\n   ```\n\n4. Test connectivity from another pod (e.g., a busybox shell).  \n   ```bash\n   kubectl -n lb-58bb run -i --tty test --image=busybox --rm -- sh\n   # inside the pod\n   wget -qO- http://billing.lb-58bb.svc.cluster.local/\n   ```\n\n## Verification  \n- `kubectl -n lb-58bb get pods` shows both replicas `Ready=1/1`.  \n- `kubectl -n lb-58bb logs deployment/billing` now shows `serving /srv/www on 0.0.0.0:8607`.  \n- `kubectl -n lb-58bb get endpointslices` still lists the pod IPs.  \n- From the test pod, `wget` or `curl` returns the page content (`billing ok`).  \n- No new events indicating connection failures.\n\n## Constraints and risks  \n- The Deployment must keep two replicas, the same image (`busybox:1.36.1`), the same command, and the same readiness probe \u2013 only the `BIND_ADDRESS` env var is changed.  \n- Service definition remains untouched.  \n- The patch may cause a brief downtime while pods restart; this is acceptable for the task.  \n- No other resources (network policies, ConfigMaps, etc.) are modified.",
+ "tokens_in": 5872,
+ "tokens_out": 1088,
+ "latency_s": 9.606334348209202
+}

@@ -1,0 +1,132 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-sch-node-affinity-retire-001
+revision: 1
+title: Place a Deployment with required and preferred node affinity while avoiding retiring hardware
+status: validated
+family_id: PF-SCH-001
+difficulty:
+  level: 2
+  rationale: 'Two hard rules must be ANDed inside one node selector term (separate terms are ORed and admit the retiring node), and the only node matching the soft SSD preference is the excluded one, so the candidate has to understand that required rules filter and preferred rules only rank.'
+tags:
+- scheduling
+- node-affinity
+- required
+- preferred
+- labels
+profiles:
+  cka:
+    enabled: true
+    domain: workloads-scheduling
+    primary_competency: CKA-WLS-05
+    mapping_rationale: 'Configuring pod scheduling with required and preferred node affinity is the node-affinity part of the scheduling competency.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 2
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: aff-}
+    app: {type: choice, choices: [indexer, transcoder, scorer, crawler]}
+    pool: {type: choice, choices: [batch, analytics, compute, render]}
+    weight: {type: choice, choices: [40, 60, 75, 90]}
+    retiring: {type: choice, choices: [w-1, w-2]}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Both workers carry pool={{pool}}; {{retiring}} is hwgen=gen1 with disktype=ssd, the other worker hwgen=gen2 with disktype=hdd; the control plane is pool=system. Namespace {{ns}} is empty.'
+  faults:
+  - id: missing_deployment
+    category: missing-resource
+    layer: object
+    description: the Deployment with its placement rules does not exist
+  - id: preference_conflict
+    category: scheduling-constraint
+    layer: object
+    description: the only SSD node is the retiring gen1 node that the hard rule excludes
+constraints:
+- id: labels_untouched
+  description: Do not change node labels.
+  enforced_by: invariant
+  invariant: node_labels_unchanged
+- id: affinity_only
+  description: Placement is expressed with node affinity, not nodeSelector or nodeName.
+  enforced_by: invariant
+  invariant: rules_as_affinity
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: pods_placed
+  kind: goal
+  required: true
+  description: 3 pods run, all on pool {{pool}} nodes that are not gen1
+- id: rules_as_affinity
+  kind: goal
+  required: true
+  description: required node affinity whose every term restricts pool and hwgen, preferred disktype=ssd weight {{weight}}, no nodeSelector or nodeName
+- id: node_labels_unchanged
+  kind: guard
+  required: true
+  description: the labels of every node are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 180
+  executes_on: runner
+  confirm:
+    must_fail:
+    - pods_placed
+    - rules_as_affinity
+    must_pass:
+    - node_labels_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-or-terms.sh
+  - reference/wrong-nodeselector.sh
+  - reference/wrong-relabel.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

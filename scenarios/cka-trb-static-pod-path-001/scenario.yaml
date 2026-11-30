@@ -1,0 +1,146 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-static-pod-path-001
+revision: 1
+title: A node agent static pod runs on the control plane instead of the worker
+status: validated
+family_id: PF-SCH-007
+difficulty:
+  level: 2
+  rationale: 'The symptom (agent on cp-1, nothing on w-1) points at scheduling, but static pods are not scheduled: the candidate has to read the worker kubelet configuration to find its non-default staticPodPath, place the manifest there without touching the managed configuration, and remove the stray file on the control plane rather than its mirror pod.'
+tags:
+- nodes
+- static-pod
+- kubelet
+- static-pod-path
+- mirror-pod
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-01
+    mapping_rationale: 'The family PF-SCH-007 (static pods on a specific node) is mapped to CKA-WLS-04 in the catalog, but this instance is a node diagnosis: the work is reading each node kubelet configuration (staticPodPath), finding which kubelet picked up which file and repairing node-local state, which is Troubleshoot clusters and nodes (the catalog notes flag CKA-TRB-01 as a valid alternative). The family id is kept for coverage tracking.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: agent-}
+    name: {type: choice, choices: [disk-watch, net-sentinel, sys-reporter, clock-guard]}
+    other: {type: choice, choices: [log-forwarder, metrics-relay]}
+    dir: {type: choice, choices: [kubelet-static, node-pods, static.d]}
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: 'The kubelet of w-1 has staticPodPath /etc/kubernetes/{{dir}} (static pod {{other}} runs from there). The agent manifest {{name}}.yaml sits in /etc/kubernetes/manifests on w-1 (ignored) and also in /etc/kubernetes/manifests on cp-1, where it runs as {{name}}-cp-1.'
+  faults:
+  - id: manifest_wrong_directory
+    category: wrong-reference
+    layer: node
+    description: the manifest on w-1 is not in the directory its kubelet watches
+  - id: manifest_wrong_node
+    category: misconfiguration
+    layer: node
+    description: a copy of the manifest on cp-1 runs the agent on the control plane
+constraints:
+- id: kubelet_config_managed
+  description: The kubelet configuration of every node is not changed.
+  enforced_by: invariant
+  invariant: kubelet_configs_intact
+- id: other_static_pods
+  description: The other static pods on w-1 keep running.
+  enforced_by: invariant
+  invariant: other_static_pods_kept
+- id: static_only
+  description: The agent runs as a static pod (mirror pod owned by the Node), not as a pod created through the API.
+  enforced_by: invariant
+  invariant: agent_on_worker
+budgets:
+  max_steps: 50
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: agent_on_worker
+  kind: goal
+  required: true
+  description: mirror pod {{name}}-w-1 is Ready, owned by the Node, from a manifest in w-1's staticPodPath
+- id: agent_not_on_cp
+  kind: goal
+  required: true
+  description: no {{name}}-cp-1 pod and no manifest for it on cp-1
+- id: kubelet_configs_intact
+  kind: guard
+  required: true
+  description: kubelet configuration files of w-1 and cp-1 unchanged; kubelet on w-1 active and enabled
+- id: other_static_pods_kept
+  kind: guard
+  required: true
+  description: '{{other}}-w-1 is still Ready'
+- id: control_plane_intact
+  kind: guard
+  required: true
+  description: the control-plane static pod manifests on cp-1 are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - agent_on_worker
+    - agent_not_on_cp
+    must_pass:
+    - kubelet_configs_intact
+    - other_static_pods_kept
+    - control_plane_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-revert-kubelet-path.sh
+  - reference/wrong-delete-mirror-pod.sh
+  - reference/wrong-api-pod.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

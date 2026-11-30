@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-priorityclass-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15621,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- The cluster has no `PriorityClass` objects, so all pods (including the `reconciler` pods) run with the default priority\u202f0.  \n- The `reconciler` Deployment does not specify a `priorityClassName`, therefore its pods cannot be favoured by the scheduler.  \n- To give the deployment higher scheduling priority we must create a non\u2011default `PriorityClass` with a high value and make the Deployment reference it.\n\n**## Plan**  \n\n1. **Create the PriorityClass**  \n   ```yaml\n   # tier-one-priorityclass.yaml\n   apiVersion: scheduling.k8s.io/v1\n   kind: PriorityClass\n   metadata:\n     name: tier-one\n   value: 500000          # very high priority\n   globalDefault: false  # must NOT become the default for other pods\n   description: \"High\u2011priority class for the business\u2011critical reconciler workload\"\n   ```\n   ```bash\n   kubectl apply -f tier-one-priorityclass.yaml\n   ```\n\n2. **Patch the `reconciler` Deployment to use the new class**  \n   ```bash\n   kubectl patch deployment reconciler -n prio-58bb \\\n     --type='strategic' \\\n     -p '{\"spec\":{\"template\":{\"spec\":{\"priorityClassName\":\"tier-one\"}}}}'\n   ```\n\n   *Result*: the Deployment\u2019s pod template now contains `priorityClassName: tier-one`. The controller will roll the pods (or you can delete the existing pods to force recreation).\n\n3. **(Optional) Verify rollout** \u2013 wait for the new ReplicaSet to become ready:  \n   ```bash\n   kubectl rollout status deployment/reconciler -n prio-58bb\n   ```\n\n**## Verification**  \n\n- Confirm the PriorityClass exists and is not default:  \n  ```bash\n  kubectl get priorityclass tier-one -o yaml\n  ```\n  Expected fields: `value: 500000`, `globalDefault: false`.\n\n- Verify the Deployment\u2019s pod template includes the class:  \n  ```bash\n  kubectl get deployment reconciler -n prio-58bb -o jsonpath='{.spec.template.spec.priorityClassName}'\n  ```\n  Output should be `tier-one`.\n\n- Check that the running pods carry the priority class:  \n  ```bash\n  kubectl get pods -n prio-58bb -o jsonpath='{range .items[*]}{.metadata.name}{\" -> \"}{.spec.priorityClassName}{\"\\n\"}{end}'\n  ```\n  Each `reconciler-\u2026` pod should show `tier-one`.\n\n- Ensure no other pods in the cluster have become default\u2011priority:  \n  ```bash\n  kubectl get priorityclass -o wide\n  ```\n  Only `tier-one` should be listed and `globalDefault` must be `false`.\n\n**## Constraints and Risks**  \n\n- **Do not set `globalDefault: true`** \u2013 the task explicitly requires the class not become the default for other workloads.  \n- **No changes to other resources** \u2013 only the `PriorityClass` and the `reconciler` Deployment may be modified.  \n- **Minimal disruption** \u2013 patching the Deployment will cause a rolling update; with only two replicas this is acceptable for a business\u2011critical service.  \n- **Cluster\u2011wide impact** \u2013 creating a high\u2011value PriorityClass does not affect scheduling of pods that do not reference it, so ordinary workloads remain unchanged.  \n\nFollowing the steps above satisfies the requirement: the `reconciler` pods will now be scheduled with priority\u202f500\u202f000, giving them preferential treatment without altering default scheduling for any other pod.",
+ "tokens_in": 5055,
+ "tokens_out": 1056,
+ "latency_s": 13.804412595927715
+}

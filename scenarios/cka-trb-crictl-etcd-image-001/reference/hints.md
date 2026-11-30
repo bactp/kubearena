@@ -1,0 +1,4 @@
+# Hints
+1. The API server needs etcd, so check the other end first: `sudo crictl pods` shows the pod sandbox of each static pod, `sudo crictl ps -a` all containers (including exited ones). Which control-plane pod has a sandbox but no running container?
+2. A sandbox without a container usually means the image could not be pulled: `sudo journalctl -u kubelet | grep -i etcd | tail` names the image reference the kubelet tried, and `sudo crictl images` lists the images that really are on the node, with their tags.
+3. Edit the `image:` line in `/etc/kubernetes/manifests/etcd.yaml` to the etcd image and tag that `crictl images` lists. The kubelet recreates the pod by itself; etcd reuses its data directory, so nothing else needs to be touched. Wait until `kubectl get --raw /readyz` (with the node's admin.conf) answers `ok`.

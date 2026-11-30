@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-drain-maintenance-node-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19331,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe worker node `w-2` is scheduled for maintenance. Currently, it is active and hosting two replicas of the `scraper` Deployment in namespace `mnt-58bb`. To prepare the node, it must be cordoned to prevent new scheduling and drained to evict existing pods. However, the `scraper` Deployment has 4 replicas and a `RollingUpdate` strategy with `maxUnavailable: 25%` (1 pod). If we drain `w-2` without adjusting the Deployment, 2 pods will be evicted simultaneously, potentially dropping the available replicas to 2, which violates the requirement that all replicas must remain running on the remaining nodes.\n\n## Plan\n1. **Cordon the node**: Mark `w-2` as unschedulable.\n   ```bash\n   kubectl cordon w-2\n   ```\n2. **Adjust Deployment Strategy**: Update the `scraper` Deployment to ensure no pods are unavailable during the eviction process by setting `maxUnavailable` to 0.\n   ```bash\n   kubectl patch deployment scraper -n mnt-58bb -p '{\"spec\":{\"strategy\":{\"rollingUpdate\":{\"maxUnavailable\":0}}}}'\n   ```\n3. **Drain the node**: Evict all pods from `w-2`, ignoring DaemonSet pods.\n   ```bash\n   kubectl drain w-2 --ignore-daemonsets --delete-emptydir-data\n   ```\n\n## Verification\n1. **Check Node Status**: Verify `w-2` is `SchedulingDisabled`.\n   ```bash\n   kubectl get nodes\n   ```\n2. **Check Pod Distribution**: Verify all 4 `scraper` pods are running on `w-1` (or `cp-1` if allowed).\n   ```bash\n   kubectl get pods -n mnt-58bb -o wide\n   ```\n3. **Check Node Pods**: Verify only DaemonSet pods (like `calico-node` and `kube-proxy`) remain on `w-2`.\n   ```bash\n   kubectl get pods -A -o wide | grep w-2\n   ```\n\n## Constraints and risks\n- **Constraint**: The `scraper` Deployment must maintain all 4 replicas. Setting `maxUnavailable: 0` forces the ReplicaSet to create new pods on `w-1` before the old ones on `w-2` are terminated.\n- **Constraint**: Do not scale the Deployment.\n- **Risk**: If `w-1` has insufficient resources to host all 4 replicas, the new pods will remain in `Pending` state, and the drain may hang or the application may lose capacity. Based on the current state, `w-1` already hosts 2 replicas, so it must accommodate 2 more.",
+ "tokens_in": 7044,
+ "tokens_out": 585,
+ "latency_s": 34.62709464970976
+}

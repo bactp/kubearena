@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-ingress-backend-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19139,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Ingress `portal` in namespace `web-7ee9` is incorrectly configured. Specifically, the `ingressClassName` should be `shared-edge` instead of `shared-edge-legacy`. Additionally, the backend service name in the Ingress is incorrect; it should reference the Service `portal` instead of `portal-svc`. Lastly, the backend service port should be referenced by its name `http` rather than its number `80`.\n\n## Plan\n1. **Update the Ingress Class Name**: Change the `ingressClassName` from `shared-edge-legacy` to `shared-edge`.\n2. **Correct the Service Name**: Update the backend service name from `portal-svc` to `portal`.\n3. **Reference the Service Port by Name**: Change the port reference from `number: 80` to `name: http`.\n\n### Manifest for Ingress Update\n```yaml\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: portal\n  namespace: web-7ee9\nspec:\n  ingressClassName: shared-edge\n  rules:\n  - host: portal.web-7ee9.kubearena.example\n    http:\n      paths:\n      - backend:\n          service:\n            name: portal\n            port:\n              name: http\n        path: /\n        pathType: Prefix\n```\n\n### Command to Apply the Update\n```sh\nkubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: portal\n  namespace: web-7ee9\nspec:\n  ingressClassName: shared-edge\n  rules:\n  - host: portal.web-7ee9.kubearena.example\n    http:\n      paths:\n      - backend:\n          service:\n            name: portal\n            port:\n              name: http\n        path: /\n        pathType: Prefix\nEOF\n```\n\n## Verification\n1. **Check the Ingress Configuration**:\n   ```sh\n   kubectl -n web-7ee9 describe ingress portal\n   ```\n   Expected Output:\n   ```plaintext\n   Name:             portal\n   Labels:           <none>\n   Namespace:        web-7ee9\n   Address:          \n   Ingress Class:    shared-edge\n   Default backend:  <default>\n   Rules:\n     Host                               Path  Backends\n     ----                               ----  --------\n     portal.web-7ee9.kubearena.example  \n                                        /   portal:http (10.102.180.38:8080)\n   Annotations:                         <none>\n   Events:                              <none>\n   ```\n\n2. **Verify the Ingress YAML**:\n   ```sh\n   kubectl -n web-7ee9 get ingress portal -o yaml\n   ```\n   Expected Output:\n   ```yaml\n   apiVersion: networking.k8s.io/v1\n   kind: Ingress\n   metadata:\n     name: portal\n     namespace: web-7ee9\n   spec:\n     ingressClassName: shared-edge\n     rules:\n     - host: portal.web-7ee9.kubearena.example\n       http:\n         paths:\n         - backend:\n             service:\n               name: portal\n               port:\n                 name: http\n           path: /\n           pathType: Prefix\n   status:\n     loadBalancer: {}\n   ```\n\n## Constraints and Risks\n- **Do Not Delete and Re-Create the Ingress**: The task explicitly states that the Ingress should not be deleted and re-created. Instead, it should be updated in place.\n- **Keep the Host and Path Rule**: The host `portal.web-7ee9.kubearena.example` and the path `/` must remain unchanged.\n- **Reference the Service Port by Name**: The backend service port must be referenced by its name `http` rather than its number.\n- **Do Not Modify the Service or Deployment**: The Service `portal` and the Deployment `portal` should not be altered in any way.\n- **Ensure Correct Ingress Class**: The Ingress should use the `shared-edge` IngressClass, which is the correct one according to the cluster state.",
+ "tokens_in": 6503,
+ "tokens_out": 875,
+ "latency_s": 65.74384419000125
+}

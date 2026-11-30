@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-kubelet-client-cert-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20539,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe kubelet on `w-1` fails to start because:\n\n1. **Missing bootstrap configuration** \u2013 `/etc/kubernetes/bootstrap-kubelet.conf` is absent, so the kubelet cannot bootstrap to the API server.  \n2. **Broken client\u2011cert symlink** \u2013 `/var/lib/kubelet/pki/kubelet-client-current.pem` points to a non\u2011existent file (`kubelet-client-2026-01-09-22-08-17.pem`). The kubelet.conf still references this symlink, causing \u201cunable to read client\u2011cert \u2026 no such file or directory\u201d.  \n\nThese two issues prevent the kubelet from registering with the control plane, leaving the node `NotReady` and the `relay` pod unschedulable.\n\n## Plan  \n1. **Fix the client\u2011cert symlink**  \n   ```bash\n   sudo ln -sf /var/lib/kubelet/pki/kubelet-client-2026-11-11-09-12-50.pem \\\n               /var/lib/kubelet/pki/kubelet-client-current.pem\n   ```\n\n2. **Create a valid bootstrap kubeconfig**  \n   ```bash\n   # Get the current bootstrap token (any existing token will work)\n   TOKEN=$(kubectl get secret -n kube-system -l 'kubernetes.io/bootstraptoken' \\\n           -o jsonpath='{.items[0].data.token}' | base64 -d)\n\n   # Get the cluster CA bundle\n   CA=$(kubectl get configmap kube-root-ca.crt -n kube-system \\\n        -o jsonpath='{.data.ca\\.crt}')\n\n   # Get the API\u2011server endpoint\n   SERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')\n\n   # Build bootstrap-kubelet.conf\n   cat <<EOF | sudo tee /etc/kubernetes/bootstrap-kubelet.conf\n   apiVersion: v1\n   kind: Config\n   clusters:\n   - cluster:\n       certificate-authority-data: $(echo -n \"$CA\" | base64 | tr -d '\\n')\n       server: $SERVER\n     name: default\n   contexts:\n   - context:\n       cluster: default\n       user: kubelet-bootstrap\n     name: default\n   current-context: default\n   users:\n   - name: kubelet-bootstrap\n     user:\n       token: $TOKEN\n   EOF\n   sudo chmod 600 /etc/kubernetes/bootstrap-kubelet.conf\n   ```\n\n3. **Restart kubelet**  \n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n4. **Verify** \u2013 see next section.\n\n## Verification  \n```bash\n# Node status\nkubectl get nodes -o wide\n# Expect: w-1 Ready\n\n# Pod status\nkubectl get pods -n kcc-58bb -o wide\n# Expect: relay-5c79b5f67d-5hnz9 Running on w-1\n\n# Kubelet logs (last 20 lines)\nsudo journalctl -u kubelet -n 20\n# Expect no \u201cfailed to load bootstrap kubeconfig\u201d or \u201cno such file or directory\u201d errors\n```\n\n## Constraints and risks  \n- **Do not delete, re\u2011register, or cordon the node** \u2013 we only modify existing files.  \n- **Do not alter kubelet\u2019s kubeconfig (`/etc/kubernetes/kubelet.conf`)** \u2013 only the symlink is updated.  \n- **Do not modify the cluster CA file** \u2013 we use the existing CA from the configmap.  \n- The changes are persistent across reboots because the symlink and bootstrap file are stored on disk.",
+ "tokens_in": 6830,
+ "tokens_out": 3512,
+ "latency_s": 25.155145741067827
+}

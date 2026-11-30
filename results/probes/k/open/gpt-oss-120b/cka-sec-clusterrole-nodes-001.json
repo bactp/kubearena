@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sec-clusterrole-nodes-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11733,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe ServiceAccount `inventory-bot` exists in namespace `obs-58bb`, but there is no `ClusterRole` named `fleet-reader` and no binding that grants it the required permissions. Consequently the pod that will run the inventory exporter cannot read Nodes or PersistentVolumes cluster\u2011wide.\n\n**## Plan**  \n\n1. **Create the `fleet-reader` ClusterRole** \u2013 only the exact verbs on the exact resources are allowed.  \n```yaml\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: fleet-reader\nrules:\n- apiGroups: [\"\"]\n  resources: [\"nodes\"]\n  verbs: [\"get\",\"list\",\"watch\"]\n- apiGroups: [\"\"]\n  resources: [\"persistentvolumes\"]\n  verbs: [\"get\",\"list\"]\n```\n\n2. **Bind the role to the ServiceAccount** \u2013 a `ClusterRoleBinding` is required because the resources are cluster\u2011scoped.  \n```yaml\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata:\n  name: fleet-reader-inventory-bot\nsubjects:\n- kind: ServiceAccount\n  name: inventory-bot\n  namespace: obs-58bb\nroleRef:\n  kind: ClusterRole\n  name: fleet-reader\n  apiGroup: rbac.authorization.k8s.io\n```\n\n3. **Apply the manifests** (single `kubectl apply -f -` command or two separate files). Example single\u2011file apply:  \n\n```bash\ncat <<'EOF' | kubectl apply -f -\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: fleet-reader\nrules:\n- apiGroups: [\"\"]\n  resources: [\"nodes\"]\n  verbs: [\"get\",\"list\",\"watch\"]\n- apiGroups: [\"\"]\n  resources: [\"persistentvolumes\"]\n  verbs: [\"get\",\"list\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata:\n  name: fleet-reader-inventory-bot\nsubjects:\n- kind: ServiceAccount\n  name: inventory-bot\n  namespace: obs-58bb\nroleRef:\n  kind: ClusterRole\n  name: fleet-reader\n  apiGroup: rbac.authorization.k8s.io\nEOF\n```\n\n**## Verification**  \n\nRun the following checks as the ServiceAccount:\n\n```bash\n# Nodes\nkubectl auth can-i --as=system:serviceaccount:obs-58bb:inventory-bot get nodes\nkubectl auth can-i --as=system:serviceaccount:obs-58bb:inventory-bot list nodes\nkubectl auth can-i --as=system:serviceaccount:obs-58bb:inventory-bot watch nodes\n\n# PersistentVolumes\nkubectl auth can-i --as=system:serviceaccount:obs-58bb:inventory-bot get persistentvolumes\nkubectl auth can-i --as=system:serviceaccount:obs-58bb:inventory-bot list persistentvolumes\n```\n\nAll should output `yes`.\n\nNegative tests (must be denied):\n\n```bash\nkubectl auth can-i --as=system:serviceaccount:obs-58bb:inventory-bot create pods\nkubectl auth can-i --as=system:serviceaccount:obs-58bb:inventory-bot get secrets\nkubectl auth can-i --as=system:serviceaccount:obs-58bb:inventory-bot update nodes\n```\n\nAll should output `no`, confirming no extra permissions.\n\n**## Constraints and risks**  \n\n- **Scope limitation** \u2013 the `fleet-reader` role contains *only* the required verbs on `nodes` and `persistentvolumes`. No other resources or verbs are listed, satisfying \u201cnothing else may be allowed.\u201d\n- **No node changes** \u2013 the plan only creates RBAC objects; it does not modify node objects, DaemonSets, or any system component.\n- **No secret or pod access** \u2013 the role does not grant `secrets` or `pods` permissions; verification steps ensure they remain denied.\n- **No new workloads** \u2013 we only add RBAC resources; no Pods, Deployments, or other workloads are created, respecting the \u201cno creating Pods\u201d rule.",
+ "tokens_in": 4005,
+ "tokens_out": 1097,
+ "latency_s": 14.302154889330268
+}

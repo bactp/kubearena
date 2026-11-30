@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-released-pv-reuse-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18470,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `records-claim` PVC is stuck in `Pending` because it requests a `StorageClass` named `archive`, which does not exist in the cluster. \n\nThe `records-vol` PV is available and has the same `storageClassName: archive` and capacity, but it is currently in the `Released` phase. A PV in `Released` phase cannot be bound to a new PVC because it still contains a `claimRef` pointing to the UID of the *previous* PVC that used it. To allow the new `records-claim` to bind to `records-vol`, the `claimRef` must be removed from the PV.\n\n## Plan\n1. Patch the `records-vol` PersistentVolume to remove the `spec.claimRef` section. This resets the PV to `Available` status.\n2. Since the PVC and PV both share the same `storageClassName` (`archive`) and compatible access modes/capacity, the Kubernetes controller will automatically bind them once the PV is `Available`.\n\n**Command:**\n```bash\nkubectl patch pv records-vol -p '{\"spec\":{\"claimRef\":null}}'\n```\n\n## Verification\n1. Check the status of the PVC to ensure it is `Bound`:\n   `kubectl get pvc records-claim -n data-58bb`\n   *Expected: STATUS should be Bound.*\n2. Check the status of the PV to ensure it is `Bound` to the new claim:\n   `kubectl get pv records-vol`\n   *Expected: STATUS should be Bound.*\n3. Verify the Deployment pod is running:\n   `kubectl get pods -n data-58bb`\n   *Expected: pod/records-6f69d88b8d-77t5g should be Running.*\n\n## Constraints and risks\n- **Constraints:** The PV was not deleted or recreated, the reclaim policy remains `Retain`, and the PVC was not recreated.\n- **Risks:** Removing the `claimRef` is a standard procedure for reusing `Retain` volumes. There is no risk to the data on the host path `/tmp/kubearena/data-58bb/vol`.",
+ "tokens_in": 6385,
+ "tokens_out": 464,
+ "latency_s": 27.957689242437482
+}

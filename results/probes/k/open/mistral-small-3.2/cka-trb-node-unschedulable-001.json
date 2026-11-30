@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-node-unschedulable-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23854,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the worker node `w-1` is unschedulable due to a taint and a label that indicates it was cordoned. The taint `node.kubernetes.io/unschedulable:NoSchedule` on `w-1` prevents any pods from being scheduled on it. The node `w-2` is schedulable but the pods from the `etl-batch` Deployment cannot be scheduled on it because they do not tolerate the taint on the control-plane node `cp-1`, which has the taint `node-role.kubernetes.io/control-plane:NoSchedule`.\n\n## Plan\n1. Remove the taint from the worker node `w-1` to make it schedulable:\n   ```sh\n   kubectl taint nodes w-1 node.kubernetes.io/unschedulable:NoSchedule-\n   ```\n2. Remove the label `hold=cordon` from the worker node `w-1`:\n   ```sh\n   kubectl label nodes w-1 hold=cordon-\n   ```\n3. Ensure that the `etl-batch` Deployment pods can be scheduled on `w-2` by adding a toleration for the control-plane taint to the Deployment's pod template. However, since modifying the Deployment is not allowed, this step cannot be performed. Instead, we need to ensure that the pods are scheduled on `w-1` and `w-2` without requiring changes to the Deployment.\n\n## Verification\n1. Check the status of the nodes to ensure that `w-1` is no longer unschedulable:\n   ```sh\n   kubectl get nodes\n   ```\n   Expected output should show `w-1` as `Ready` without the `SchedulingDisabled` status.\n2. Check the status of the pods in the `etl-batch` Deployment to ensure they are running:\n   ```sh\n   kubectl get pods -n cap-7ee9\n   ```\n   Expected output should show all pods in the `Running` state.\n3. Verify that the pods are scheduled on the worker nodes `w-1` and `w-2`:\n   ```sh\n   kubectl get pods -n cap-7ee9 -o wide\n   ```\n   Expected output should show the pods distributed across `w-1` and `w-2`.\n\n## Constraints and risks\n- **Constraints**:\n  - Keep the control-plane node's taint.\n  - Do not modify the Deployment.\n- **Risks**:\n  - Removing the taint and label from `w-1` could potentially allow other pods to be scheduled on it, which might not be desired if the node was intentionally cordoned for maintenance or other reasons.\n  - If the `etl-batch` pods cannot be scheduled on `w-2` due to other constraints not visible in the current state, they might remain pending, requiring further investigation.",
+ "tokens_in": 8330,
+ "tokens_out": 615,
+ "latency_s": 26.509221105836332
+}

@@ -1,0 +1,51 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-net-ingress-backend-repair-001
+criteria:
+  - id: backend_service_name
+    invariant: ingress_backend_valid
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Ingress, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.rules[0].http.paths[0].backend.service.name", op: eq, value: "{{app}}"}
+
+  - id: backend_service_port_name
+    invariant: ingress_backend_valid
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Ingress, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.rules[0].http.paths[0].backend.service.port.name", op: eq, value: http}
+
+  - id: backend_service_port_number_absent
+    invariant: ingress_backend_valid
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Ingress, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.rules[0].http.paths[0].backend.service.port.number", op: absent}
+
+  - id: class_name
+    invariant: ingress_class_valid
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Ingress, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: .spec.ingressClassName, op: eq, value: "{{class}}"}
+
+  - id: class_exists
+    invariant: ingress_identity_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.exists, resource: {kind: IngressClass, name: "{{class}}"}, expect: present}
+
+  - id: ingress_identity
+    invariant: ingress_identity_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Ingress, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, ".spec.rules[0].host", ".spec.rules[0].http.paths[0].path", ".spec.rules[0].http.paths[0].pathType"], baseline: post-setup}
+
+  - id: service_identity
+    invariant: service_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}
+
+  - id: deployment_identity
+    invariant: service_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}

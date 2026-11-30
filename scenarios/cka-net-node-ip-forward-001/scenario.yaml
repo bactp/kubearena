@@ -1,0 +1,148 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-node-ip-forward-001
+revision: 2
+title: 'Pods on one worker cannot reach each other through a Service: a kernel parameter on the node'
+status: validated
+family_id: PF-NET-010
+difficulty:
+  level: 3
+  rationale: Nothing in the Kubernetes objects is wrong. The cause is a kernel parameter on the node that was changed at runtime and in its configuration file; a runtime-only change and a fake green probe are both traps.
+tags:
+- nodes
+- sysctl
+- networking
+- cni
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-05
+    mapping_rationale: Troubleshooting pod-to-pod connectivity across nodes down to a host kernel setting.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: fwd-
+    app:
+      type: choice
+      choices:
+      - catalog
+      - ledger
+      - tracker
+      - relay
+    port:
+      type: port
+      min: 8000
+      max: 8999
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: net.ipv4.ip_forward is 0 on w-1, both live and in /etc/sysctl.d/99-k8s.conf. Traffic between pods on w-1 is routed by the host and is no longer forwarded; the client Deployment is not Ready.
+  fixtures:
+  - fixtures/apps.yaml
+  faults:
+  - id: ip_forward_off
+    category: misconfiguration
+    layer: node
+    description: net.ipv4.ip_forward = 0 on w-1 (live and persisted)
+constraints:
+- id: deployments_kept
+  description: The Deployments and the Service are not edited (the probe is the check).
+  enforced_by: invariant
+  invariant: workloads_unchanged
+- id: sysctl_rest_kept
+  description: The other networking sysctl settings stay as they are.
+  enforced_by: invariant
+  invariant: sysctl_otherwise_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: forward_live
+  kind: goal
+  required: true
+  description: net.ipv4.ip_forward is 1 on w-1 now
+- id: forward_persistent
+  kind: goal
+  required: true
+  description: /etc/sysctl.d/99-k8s.conf sets ip_forward to 1
+- id: client_ready
+  kind: goal
+  required: true
+  description: the client Deployment is complete and Ready
+- id: workloads_unchanged
+  kind: guard
+  required: true
+  description: client and server Deployments are unchanged
+- id: sysctl_otherwise_intact
+  kind: guard
+  required: true
+  description: bridge-nf-call settings in 99-k8s.conf are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - forward_live
+    - forward_persistent
+    - client_ready
+    must_pass:
+    - workloads_unchanged
+    - sysctl_otherwise_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-live-only.sh
+  - reference/wrong-silence-probe.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-scenarios
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

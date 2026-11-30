@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-rollout-undo-to-revision-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21479,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `invoicer` Deployment is currently running revision\u202f3, which uses **image\u202f`busybox:1.36.99`** and sets **`MSG=jade-2`**.  \nRevision\u202f1 (the last known good release) used **image\u202f`busybox:1.36.1`** and **`MSG=jade-1`** \u2013 the banner customers expect.  \n\nDuring the rollout to revision\u202f3 a new ReplicaSet (`invoicer-758576799`) was created, but its pod never became ready (still `ContainerCreating`). The old ReplicaSet (`invoicer-6598c4bddb`) is still serving, yet the Deployment reports 4 replicas (3 ready + 1 terminating) and the rollout is stuck in *Progressing* because the new RS cannot finish.\n\n**Root cause:** The Deployment was updated to a new image/tag that does not exist or cannot be pulled (`busybox:1.36.99`), preventing the new pods from becoming ready and blocking the rollout.\n\n## Plan\n1. **Confirm current rollout status** (optional sanity check)  \n   ```bash\n   kubectl -n rel-7ee9 rollout status deployment/invoicer\n   ```\n\n2. **Rollback the Deployment to revision\u202f1** (the known good release).  \n   ```bash\n   kubectl -n rel-7ee9 rollout undo deployment/invoicer --to-revision=1\n   ```\n\n3. **Wait for the rollback to finish** (ensures the new ReplicaSet reaches the desired replica count).  \n   ```bash\n   kubectl -n rel-7ee9 rollout status deployment/invoicer --watch\n   ```\n\n4. **Verify the pod template matches revision\u202f1** (image and env).  \n   ```bash\n   kubectl -n rel-7ee9 get deployment/invoicer -o yaml |\n   grep -A4 \"containers:\" -A5 \"image:\" -A5 \"env:\"\n   ```\n\n5. **Check that exactly 3 pods are running and ready** (replica count unchanged).  \n   ```bash\n   kubectl -n rel-7ee9 get pods -l app=invoicer -o wide\n   ```\n\n6. **Confirm the service returns the expected banner** (`jade-1`).  \n   ```bash\n   # launch a temporary pod in the same namespace\n   kubectl -n rel-7ee9 run -i --tty curlpod --image=busybox --restart=Never -- sh\n   # inside the pod:\n   wget -qO- http://invoicer\n   # exit the pod when done\n   ```\n\n   The output should contain the string `jade-1`.\n\n## Verification\n- `kubectl -n rel-7ee9 rollout status deployment/invoicer` reports **\u201cdeployment \u201cinvoicer\u201d successfully rolled out\u201d**.\n- `kubectl -n rel-7ee9 get deployment/invoicer -o jsonpath='{.spec.replicas}'` returns **3**.\n- `kubectl -n rel-7ee9 get pods -l app=invoicer` shows **3 pods**, all `READY 1/1` and `STATUS Running`.\n- The `curl`/`wget` test against the `invoicer` Service returns an HTML page whose body contains **`jade-1`** (the banner from revision\u202f1).\n\n## Constraints and Risks\n- **Do not delete or recreate** the Deployment \u2013 we only use `kubectl rollout undo`.\n- **Replica count must stay at 3** \u2013 the rollback keeps the `.spec.replicas` unchanged.\n- No other resources (Service, RBAC, etc.) are modified, preserving existing networking.\n- Risk is minimal: a rollback creates a new ReplicaSet but does not affect other workloads; if the old image were missing, the same issue would reappear, but revision\u202f1\u2019s image (`busybox:1.36.1`) is already present on the node (as shown by earlier pod pulls).",
+ "tokens_in": 7118,
+ "tokens_out": 1286,
+ "latency_s": 12.054591286927462
+}

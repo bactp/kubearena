@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-default-class-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11976,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `standard` StorageClass is currently marked as the default, as indicated by the `(default)` suffix in the `kubectl get storageclass` output. The platform team requires the `retained-local` StorageClass to be the default instead. In Kubernetes, only one StorageClass can be the default; to change it, the default annotation must be removed from the current default and added to the target StorageClass.\n\n## Plan\n1. Remove the default StorageClass annotation from the `standard` StorageClass.\n2. Add the default StorageClass annotation to the `retained-local` StorageClass.\n\n```bash\nkubectl patch storageclass standard -p '{\"metadata\": {\"annotations\":{\"storageclass.kubernetes.io/is-default-class\":\"false\"}}}'\nkubectl patch storageclass retained-local -p '{\"metadata\": {\"annotations\":{\"storageclass.kubernetes.io/is-default-class\":\"true\"}}}'\n```\n\n## Verification\nRun the following command:\n```bash\nkubectl get storageclass\n```\nThe output should show `retained-local` with the `(default)` marker and `standard` without it:\n```text\nNAME                   PROVISIONER             RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE\nretained-local (default) rancher.io/local-path   Retain          WaitForFirstConsumer   false                  ...\nstandard               rancher.io/local-path   Delete          WaitForFirstConsumer   false                  ...\n```\n\n## Constraints and risks\n- **Constraint**: Do not delete any StorageClass. The plan uses `patch` to modify annotations, ensuring no resources are deleted.\n- **Constraint**: Ensure only one default exists. By explicitly setting `standard` to `false` and `retained-local` to `true`, we maintain a single default.\n- **Risk**: Existing PersistentVolumeClaims (PVCs) already bound to the `standard` class will continue to use it; this change only affects new PVCs that do not specify a `storageClassName`.",
+ "tokens_in": 4450,
+ "tokens_out": 436,
+ "latency_s": 24.421282562427223
+}

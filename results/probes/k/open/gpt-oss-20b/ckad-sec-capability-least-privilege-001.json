@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-sec-capability-least-privilege-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17958,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `intranet` Deployment drops **ALL** Linux capabilities (`capabilities.drop: [\"ALL\"]`).  \nThe container runs `httpd -p 80`, which requires the **CAP_NET_BIND_SERVICE** capability to bind to a privileged port (<1024).  \nWithout this capability the process fails with `httpd: bind: Permission denied`, causing the pods to crash in a loop.  \nNo other changes (image, command, ports, Service) are needed.\n\n## Plan  \n1. **Add the required capability** while keeping the drop of all others.  \n   ```bash\n   kubectl -n caps-58bb patch deployment intranet \\\n     --type merge \\\n     -p '{\n       \"spec\": {\n         \"template\": {\n           \"spec\": {\n             \"containers\": [\n               {\n                 \"name\": \"web\",\n                 \"securityContext\": {\n                   \"capabilities\": {\n                     \"add\": [\"NET_BIND_SERVICE\"]\n                   }\n                 }\n               }\n             ]\n           }\n         }\n       }\n     }'\n   ```\n   *The merge patch preserves the existing `drop: [\"ALL\"]`, `allowPrivilegeEscalation: false`, and non\u2011privileged status.*\n\n2. **Force a rollout restart** (patch triggers it automatically, but to be explicit):  \n   ```bash\n   kubectl -n caps-58bb rollout restart deployment intranet\n   ```\n\n3. **Wait for pods to become ready** (the controller will replace the crashing pods).  \n\n## Verification  \n1. Check pod status:  \n   ```bash\n   kubectl -n caps-58bb get pods\n   ```\n   All pods should show `1/1 Ready` and `STATUS=Running`.\n\n2. Inspect logs:  \n   ```bash\n   kubectl -n caps-58bb logs deployment/intranet\n   ```\n   The `httpd: bind: Permission denied` line should be absent; the pod should log the creation of `/tmp/site/index.html` and `ok` for `/healthz`.\n\n3. Confirm the capability is present:  \n   ```bash\n   kubectl -n caps-58bb exec -it intranet-<pod> -- cat /proc/self/status | grep CapBnd\n   ```\n   The output should include `CAP_NET_BIND_SERVICE`.\n\n4. Verify service connectivity:  \n   ```bash\n   kubectl -n caps-58bb exec -it intranet-<pod> -- curl -s http://localhost:80/healthz\n   ```\n   Should return `ok`.  \n   From another pod or `kubectl port-forward`, accessing `http://<service-ip>:80` should return the index page.\n\n## Constraints and risks  \n- **Do not modify** the container image, command, ports, or the Service definition.  \n- The container must **remain non\u2011privileged** (`securityContext.privileged` unset) and **disallow privilege escalation** (`allowPrivilegeEscalation: false`).  \n- Only the single capability `CAP_NET_BIND_SERVICE` may be added; all others must stay dropped.  \n- The patch must preserve existing sysctls (`net.ipv4.ip_unprivileged_port_start=1024`).  \n- No other resources (RBAC, NetworkPolicy, etc.) should be altered.",
+ "tokens_in": 5899,
+ "tokens_out": 1171,
+ "latency_s": 10.061438015662134
+}

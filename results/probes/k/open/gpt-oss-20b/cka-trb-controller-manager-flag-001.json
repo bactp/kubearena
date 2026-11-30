@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-controller-manager-flag-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23947,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe control\u2011plane node `cp\u20111` carries the default taint  \n`node-role.kubernetes.io/control-plane:NoSchedule`.  \nThe `inventory` Deployment has no tolerations, so the scheduler never\nplaces its pods on that node.  Consequently the ReplicaSet stays at\n`0/2` and no pods are created.  No error events appear because the\nscheduler simply ignores the pod rather than reporting a failure.\n\n## Plan  \n1. Add a toleration for the control\u2011plane taint to the Deployment.  \n   ```bash\n   kubectl patch deployment inventory -n ctl-58bb \\\n     --type='json' \\\n     -p='[{\"op\":\"add\",\"path\":\"/spec/template/spec/tolerations\",\"value\":[{\"key\":\"node-role.kubernetes.io/control-plane\",\"operator\":\"Exists\",\"effect\":\"NoSchedule\"}]}]'\n   ```\n   *This command only modifies the Deployment; all other static\u2011pod\n   manifests remain untouched.*\n\n2. (Optional) Verify that the ReplicaSet now creates pods.  \n   ```bash\n   kubectl get rs -n ctl-58bb\n   kubectl get pods -n ctl-58bb\n   ```\n\n## Verification  \n```bash\n# Pods should now be scheduled and running\nkubectl get pods -n ctl-58bb\n# Expected output (simplified)\n# NAME                     READY   STATUS    RESTARTS   AGE\n# inventory-xxxx-abc       1/1     Running   0          <1m\n# inventory-xxxx-def       1/1     Running   0          <1m\n\n# Check ReplicaSet status\nkubectl get rs -n ctl-58bb\n# AVAILABLE should be 2\n\n# Ensure no scheduling errors\nkubectl get events -n ctl-58bb --sort-by=.lastTimestamp | grep -i scheduling\n# Should show no FailedScheduling events for inventory pods\n```\n\n## Constraints and risks  \n- Only the `inventory` Deployment is modified; all static\u2011pod\n  configurations (kube\u2011apiserver, controller\u2011manager, etc.) remain\n  unchanged.  \n- The change is idempotent and does not affect other workloads.  \n- No new resources are created; the Deployment continues to use the\n  same image, command, and replica count.  \n- The solution relies on the standard control\u2011plane taint; if the\n  cluster uses a different taint, adjust the key accordingly.",
+ "tokens_in": 8133,
+ "tokens_out": 930,
+ "latency_s": 6.608086104504764
+}

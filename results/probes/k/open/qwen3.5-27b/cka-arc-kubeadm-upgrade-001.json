@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-kubeadm-upgrade-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 24031,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is running Kubernetes v1.35.9 and requires an upgrade to v1.36.5. The primary constraint is the lack of internet access, preventing standard `apt-get update` from reaching `pkgs.k8s.io`. The required packages (`kubeadm`, `kubelet`, `kubectl`) for v1.36.5-1.1 are available locally in `/opt/k8s-mirror/v1.36`. The packages are currently on hold, which must be preserved. The node `cp-1` is the sole control plane and worker, so it must be drained before upgrading the kubelet to ensure workload continuity, then unscheduled.\n\n## Plan\n1.  **Configure Local APT Source**: Create `/etc/apt/sources.list.d/k8s-mirror.list` with `deb [trusted=yes] file:/opt/k8s-mirror/v1.36 ./`.\n2.  **Update Package Lists**: Run `apt-get update` scoped only to the local mirror to avoid timeouts:\n    `apt-get update -o Dir::Etc::sourcelist=sources.list.d/k8s-mirror.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0`\n3.  **Unhold and Upgrade Packages**:\n    `apt-mark unhold kubeadm kubelet kubectl`\n    `apt-get install -y kubeadm=1.36.5-1.1 kubelet=1.36.5-1.1 kubectl=1.36.5-1.1`\n4.  **Upgrade Control Plane**:\n    `kubeadm upgrade apply v1.36.5`\n5.  **Drain Node**:\n    `kubectl drain cp-1 --ignore-daemonsets --delete-emptydir-data`\n6.  **Restart Kubelet**:\n    `systemctl daemon-reload`\n    `systemctl restart kubelet`\n7.  **Uncordon Node**:\n    `kubectl uncordon cp-1`\n8.  **Re-apply Hold**:\n    `apt-mark hold kubeadm kubelet kubectl`\n\n## Verification\n1.  **Version Check**: `kubectl get nodes` should show `v1.36.5` for `cp-1`.\n2.  **Package Status**: `apt-mark showhold` must list `kubeadm`, `kubelet`, and `kubectl`.\n3.  **Workload Integrity**:\n    `kubectl get deploy switchboard -n upg-7ee9` must show `2/2` available replicas.\n    `kubectl get cm tenant-map -n upg-7ee9` must exist.\n4.  **Systemd Status**: `systemctl is-active kubelet` must return `active`.\n\n## Constraints and risks\n-   **No Internet**: Must strictly use the local mirror; standard `apt-get update` will fail or hang.\n-   **Single Node**: Draining `cp-1` will evict all pods. Since it's the only node, the cluster will be temporarily unavailable for scheduling, but `--ignore-daemonsets` ensures control plane components (kube-proxy, calico) remain running to facilitate the upgrade.\n-   **Package Hold**: Failing to re-apply `apt-mark hold` violates the task requirements.\n-   **Data Persistence**: `--delete-emptydir-data` is used during drain to ensure ephemeral data is cleared if necessary, but persistent volumes (local-path) are preserved. The `switchboard` deployment and `tenant-map` configmap must survive the node restart.",
+ "tokens_in": 9836,
+ "tokens_out": 784,
+ "latency_s": 26.177708849310875
+}

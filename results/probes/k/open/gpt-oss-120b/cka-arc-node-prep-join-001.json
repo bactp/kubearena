@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-node-prep-join-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18139,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`w-1` is a fresh VM that has the binaries installed but is not yet ready for `kubeadm join`.  \n\n* Kernel modules required by Kubernetes (`overlay`, `br_netfilter`) are not loaded or persisted.  \n* The required sysctl knobs (`net.ipv4.ip_forward`, `net.bridge.bridge-nf-call-iptables`) are not set permanently.  \n* Swap is still enabled \u2013 the kubelet will refuse to start with swap on.  \n* `containerd` is running, but its default config uses the `cgroupfs` driver. The kubelet (installed by kubeadm) is configured to use the **systemd** cgroup driver, so the runtimes would be mismatched and the join would fail the pre\u2011flight check *\u201cthe container runtime cgroup driver is not systemd\u201d*.\n\n**## Plan**  \n\nAll commands are executed **as root** on `w-1` (`ssh w-1` \u2192 `sudo -i`).\n\n1. **Load kernel modules now and persistently**  \n   ```bash\n   # load immediately\n   modprobe overlay\n   modprobe br_netfilter\n\n   # persist across reboots\n   cat <<EOF >/etc/modules-load.d/k8s.conf\n   overlay\n   br_netfilter\n   EOF\n   ```\n\n2. **Set required sysctl parameters now and persistently**  \n   ```bash\n   # apply immediately\n   sysctl -w net.ipv4.ip_forward=1\n   sysctl -w net.bridge.bridge-nf-call-iptables=1\n\n   # persist\n   cat <<EOF >/etc/sysctl.d/k8s.conf\n   net.ipv4.ip_forward = 1\n   net.bridge.bridge-nf-call-iptables = 1\n   EOF\n\n   # reload to verify\n   sysctl --system\n   ```\n\n3. **Disable swap now and permanently**  \n   ```bash\n   swapoff -a                         # immediate\n   sed -i.bak '/\\bswap\\b/ s/^/#/' /etc/fstab   # comment out any swap line\n   ```\n\n4. **Configure containerd to use the systemd cgroup driver**  \n\n   *If a config file does not exist, generate a default one first.*  \n   ```bash\n   # generate default config if missing\n   if [ ! -f /etc/containerd/config.toml ]; then\n       containerd config default > /etc/containerd/config.toml\n   fi\n   ```\n\n   *Edit the file (in\u2011place) to enable systemd cgroup.*  \n   ```bash\n   sed -i '/^\\[plugins.\"io.containerd.grpc.v1.cri\".containerd.runtimes.runc.options\\]/a\\    SystemdCgroup = true' \\\n       /etc/containerd/config.toml\n   ```\n\n   *Restart containerd so the new config takes effect.*  \n   ```bash\n   systemctl restart containerd\n   systemctl enable containerd\n   ```\n\n5. **(Optional sanity check) Verify that containerd is now using systemd cgroup**  \n   ```bash\n   crictl info | grep -i cgroup\n   ```\n\nNo other services are touched; the control\u2011plane on `cp-1` remains untouched.\n\n**## Verification**  \n\nRun the following on `w-1` after the steps:\n\n```bash\n# 1. kernel modules\nlsmod | grep -E 'overlay|br_netfilter'\ncat /etc/modules-load.d/k8s.conf\n\n# 2. sysctl\nsysctl net.ipv4.ip_forward\nsysctl net.bridge.bridge-nf-call-iptables\ncat /etc/sysctl.d/k8s.conf\n\n# 3. swap\nfree -h | grep Swap\ngrep -v '^#' /etc/fstab | grep swap || echo \"no active swap entry\"\n\n# 4. containerd cgroup driver\ngrep -A2 'SystemdCgroup' /etc/containerd/config.toml\nsystemctl status containerd | grep -i running\ncrictl info | grep -i cgroup\n```\n\nExpected results:\n\n* `overlay` and `br_netfilter` appear in `lsmod`.  \n* Both sysctl values return `1`.  \n* `free -h` shows `Swap: 0B` and `/etc/fstab` contains no active swap line.  \n* `config.toml` contains `SystemdCgroup = true` under the `runc.options` section, and `crictl info` reports `\"cgroupDriver\":\"systemd\"`.\n\nWhen these conditions are met, `kubeadm join \u2026` will pass the pre\u2011flight checks.\n\n**## Constraints and Risks**  \n\n* **Do not restart any control\u2011plane components** (`kube-apiserver`, `etcd`, etc.) on `cp-1`. All actions are confined to `w-1`.  \n* Restarting `containerd` will briefly stop any containers that might already be running on `w-1`. At this moment the node has no workloads, so the impact is nil.  \n* Editing `/etc/fstab` must only comment out swap lines; other entries must stay untouched.  \n* All files created under `/etc/modules-load.d/` and `/etc/sysctl.d/` follow the standard naming convention to be picked up automatically on boot.  \n* The plan respects the requirement that the node be *prepared* but **not yet joined** to the cluster. No `kubeadm join` command is issued.",
+ "tokens_in": 5761,
+ "tokens_out": 1514,
+ "latency_s": 17.869408003985882
+}

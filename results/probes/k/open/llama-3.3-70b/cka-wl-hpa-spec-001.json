@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-hpa-spec-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15648,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster is missing a HorizontalPodAutoscaler (HPA) for the `gateway` Deployment in the `scale-4768` namespace. Additionally, the Deployment's pods do not declare CPU requests, which is a requirement for CPU utilization-based autoscaling. The root cause is the lack of configuration for autoscaling and CPU resource requests.\n\n## Plan\n1. Update the `gateway` Deployment to include CPU requests in its pod template.\n2. Create a HorizontalPodAutoscaler (HPA) named `gateway` in the `scale-4768` namespace, targeting the `gateway` Deployment.\n3. Configure the HPA to scale between 3 and 8 replicas based on average CPU utilization of 65%.\n\nThe updated Deployment manifest:\n```yml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: gateway\n  namespace: scale-4768\nspec:\n  selector:\n    matchLabels:\n      app: gateway\n  template:\n    metadata:\n      labels:\n        app: gateway\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        resources:\n          requests:\n            cpu: 100m\n```\nThe HPA manifest:\n```yml\napiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: gateway\n  namespace: scale-4768\nspec:\n  selector:\n    matchLabels:\n      app: gateway\n  minReplicas: 3\n  maxReplicas: 8\n  metrics:\n  - type: Resource\n    resource:\n      name: cpu\n      target:\n        type: Utilization\n        averageUtilization: 65\n```\nApply the updated Deployment and HPA manifests:\n```bash\nkubectl apply -f updated-deployment.yaml\nkubectl apply -f hpa.yaml\n```\n\n## Verification\nTo verify the task is complete:\n```bash\nkubectl get hpa -n scale-4768\nkubectl get deployment gateway -n scale-4768 -o yaml | grep cpu\n```\nThe output should show the `gateway` HPA with the specified configuration, and the `gateway` Deployment with CPU requests in its pod template.\n\n## Constraints and risks\nThe task requires updating the `gateway` Deployment and creating a new HPA in the `scale-4768` namespace. The constraints are:\n* The HPA must be named `gateway` and target the `gateway` Deployment.\n* The HPA must scale between 3 and 8 replicas based on average CPU utilization of 65%.\n* The Deployment's pods must declare CPU requests.\nThe risks are:\n* Updating the Deployment may cause temporary downtime or changes to the application's behavior.\n* Creating a new HPA may cause unexpected scaling behavior if not properly configured.",
+ "tokens_in": 5173,
+ "tokens_out": 586,
+ "latency_s": 38.370154584757984
+}

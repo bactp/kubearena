@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-gateway-path-header-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18706,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster has the necessary `GatewayClass` (`traefik`) and backend `Services` (`music-api` on port 8080 and `music-web` on port 80) in namespace `shop-4768`. However, the `Gateway` and `HTTPRoute` resources required to expose these services via the Gateway API are missing.\n\n## Plan\n1. Create a `Gateway` named `edge` in namespace `shop-4768` using `GatewayClass: traefik`, listening on port 8000 for hostname `store.corp.test`.\n2. Create an `HTTPRoute` named `music-routes` in namespace `shop-4768` attached to the `edge` gateway.\n3. Configure the `HTTPRoute` rules in the following order of priority:\n    - Match header `X-Client: kiosk` $\\rightarrow$ `music-api:8080`.\n    - Match path prefix `/api` $\\rightarrow$ `music-api:8080`.\n    - Default (catch-all) $\\rightarrow$ `music-web:80`.\n\n**Manifests:**\n\n```yaml\napiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata:\n  name: edge\n  namespace: shop-4768\nspec:\n  gatewayClassName: traefik\n  listeners:\n  - name: web\n    port: 8000\n    protocol: HTTP\n    hostname: store.corp.test\n---\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: music-routes\n  namespace: shop-4768\nspec:\n  parentRefs:\n  - name: edge\n  hostnames:\n  - store.corp.test\n  rules:\n  - matches:\n    - headers:\n      - name: X-Client\n        value: kiosk\n    backendRefs:\n    - name: music-api\n      port: 8080\n  - matches:\n    - path:\n        type: PathPrefix\n        value: /api\n    backendRefs:\n    - name: music-api\n      port: 8080\n  - matches:\n    - path:\n        type: PathPrefix\n        value: /\n    backendRefs:\n    - name: music-web\n      port: 80\n```\n\n## Verification\nRun the following `curl` commands from the workstation:\n1. **API Path:** `curl -H 'Host: store.corp.test' http://cp-1:30080/api/orders/7` $\\rightarrow$ Should return response from `music-api`.\n2. **Kiosk Header:** `curl -H 'Host: store.corp.test' -H 'X-Client: kiosk' http://cp-1:30080/home` $\\rightarrow$ Should return response from `music-api`.\n3. **Default Path:** `curl -H 'Host: store.corp.test' http://cp-1:30080/` $\\rightarrow$ Should return response from `music-web`.\n\n## Constraints and risks\n- **No modifications:** Must not change existing `Services` or `Deployments`.\n- **Port Mapping:** The Gateway must use port 8000 to align with the Traefik installation and NodePort 30080.\n- **Priority:** The header match and path match for the API must be defined before the general web match to ensure correct routing.",
+ "tokens_in": 6734,
+ "tokens_out": 793,
+ "latency_s": 47.484342764131725
+}

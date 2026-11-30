@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-sec-capability-least-privilege-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17958,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `intranet` Deployment pods are crashing because the container attempts to bind to port 80, but the security context drops all Linux capabilities (`drop: [\"ALL\"]`). Binding to ports below 1024 requires the `CAP_NET_BIND_SERVICE` capability. Although the Pod Security Context sets `net.ipv4.ip_unprivileged_port_start` to `1024`, this sysctl change alone does not grant the necessary capability to bind to privileged ports if the capability is explicitly dropped. The error `httpd: bind: Permission denied` confirms the process lacks the required permission.\n\n## Plan\nUpdate the `intranet` Deployment to add `CAP_NET_BIND_SERVICE` to the container's `securityContext.capabilities.add` list while keeping `drop: [\"ALL\"]` and `allowPrivilegeEscalation: false`.\n\nRun the following command:\n```bash\nkubectl -n caps-58bb patch deployment intranet --type=merge -p '{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"web\",\"securityContext\":{\"capabilities\":{\"add\":[\"NET_BIND_SERVICE\"],\"drop\":[\"ALL\"]}}}]}}}}'\n```\n\n## Verification\n1. Check that pods are running and ready:\n   ```bash\n   kubectl -n caps-58bb get pods\n   ```\n   Expected: `READY` column shows `1/1` and `STATUS` is `Running`.\n\n2. Verify the application responds on port 80 via the Service:\n   ```bash\n   kubectl -n caps-58bb run --rm -it --restart=Never curl-test --image=curlimages/curl -- curl http://intranet:80/healthz\n   ```\n   Expected: Output `ok`.\n\n3. Confirm the capability is set correctly in the pod spec:\n   ```bash\n   kubectl -n caps-58bb get pod -l app=intranet -o jsonpath='{.items[0].spec.containers[0].securityContext.capabilities}'\n   ```\n   Expected: `{\"add\":[\"NET_BIND_SERVICE\"],\"drop\":[\"ALL\"]}`.\n\n## Constraints and risks\n- **Least Privilege**: Only `CAP_NET_BIND_SERVICE` is added; all others remain dropped.\n- **No Privilege Escalation**: `allowPrivilegeEscalation` remains `false`.\n- **No Image/Command Changes**: The container image (`busybox:1.36.1`) and command are untouched.\n- **Service Integrity**: The Service definition is not modified.\n- **Risk**: If the sysctl `net.ipv4.ip_unprivileged_port_start` was intended to be the sole solution, adding the capability is the correct fallback. However, since the task explicitly requires the container to hold \"exactly one Linux capability\", adding `NET_BIND_SERVICE` is the required fix.",
+ "tokens_in": 6675,
+ "tokens_out": 603,
+ "latency_s": 17.095691981725395
+}

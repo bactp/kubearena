@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-sch-priorityclass-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15621,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `reconciler` Deployment in namespace `prio-58bb` is currently running without a `priorityClassName` specified in its pod template. Consequently, its pods are scheduled with the default priority (0), meaning they do not receive preferential treatment over other workloads during resource contention or preemption. Additionally, the required `PriorityClass` named `tier-one` with a value of `500000` does not exist in the cluster.\n\n## Plan\n1. Create the `PriorityClass` resource named `tier-one` with a value of `500000`. Ensure `globalDefault` is set to `false` (or omitted) to prevent it from becoming the default for all pods.\n2. Update the `reconciler` Deployment to reference this new PriorityClass in the pod spec.\n\n**Manifest for PriorityClass (`tier-one-priorityclass.yaml`):**\n```yaml\napiVersion: scheduling.k8s.io/v1\nkind: PriorityClass\nmetadata:\n  name: tier-one\nvalue: 500000\nglobalDefault: false\ndescription: \"High priority for business critical workloads\"\n```\n\n**Command to apply PriorityClass:**\n```bash\nkubectl apply -f tier-one-priorityclass.yaml\n```\n\n**Command to update Deployment:**\n```bash\nkubectl patch deployment reconciler -n prio-58bb --type='json' -p='[{\"op\": \"add\", \"path\": \"/spec/template/spec/priorityClassName\", \"value\": \"tier-one\"}]'\n```\n\n## Verification\n1. Verify the PriorityClass exists and is not the default:\n   ```bash\n   kubectl get priorityclass tier-one -o yaml\n   ```\n   *Expected:* `value: 500000` and `globalDefault: false`.\n\n2. Verify the Deployment spec includes the priority class:\n   ```bash\n   kubectl get deployment reconciler -n prio-58bb -o jsonpath='{.spec.template.spec.priorityClassName}'\n   ```\n   *Expected:* `tier-one`.\n\n3. Verify running pods have the correct priority:\n   ```bash\n   kubectl get pods -n prio-58bb -o jsonpath='{range .items[*]}{.metadata.name}{\" \"}{.spec.priorityClassName}{\"\\n\"}{end}'\n   ```\n   *Expected:* Both pods list `tier-one`.\n\n## Constraints and risks\n- **Non-default Priority:** The `globalDefault` field must be explicitly `false` or omitted. If set to `true`, it would override the default priority for all pods in the cluster, violating the requirement.\n- **Value Validity:** The value `500000` is within the valid range (0 to 1,000,000,000) and is high enough to preempt lower-priority pods but below the system-critical range (usually > 1,000,000,000).\n- **Rolling Update:** Patching the Deployment will trigger a rolling update. Since the current pods are healthy and the cluster has capacity, this should not cause downtime, but it will briefly restart pods to apply the new spec.",
+ "tokens_in": 5669,
+ "tokens_out": 691,
+ "latency_s": 20.350014018826187
+}

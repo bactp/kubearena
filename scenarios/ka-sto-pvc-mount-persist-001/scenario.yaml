@@ -1,0 +1,140 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-sto-pvc-mount-persist-001
+revision: 2
+title: Move a Deployment's state from a throw-away volume to an existing claim
+status: validated
+family_id: PF-STO-004
+difficulty:
+  level: 2
+  rationale: Replacing a volume source and adding a subPath in an existing pod template with JSON patches; the claim and volume are given and must not be touched, and hostPath-style shortcuts must be rejected.
+tags:
+- pvc
+- volumes
+- emptydir
+- subpath
+- persistence
+profiles:
+  cka:
+    enabled: true
+    domain: storage
+    primary_competency: CKA-STO-03
+    secondary_competencies:
+    - CKA-STO-02
+    mapping_rationale: Using an existing, bound PersistentVolumeClaim in a workload is day-to-day PV/PVC management.
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-04
+    mapping_rationale: 'Literal match to using persistent and ephemeral volumes: swapping an ephemeral volume for a persistent one.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: state-
+    app:
+      type: choice
+      choices:
+      - collector
+      - recorder
+      - tracker
+      - scribe
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: PV {{app}}-pv and its Bound claim {{app}}-store exist (1Gi, RWO). Deployment {{app}} appends a line to /var/lib/{{app}}/boots.log at every start, but the volume 'state' behind that path is an emptyDir, so the history is lost whenever the pod is replaced.
+  fixtures:
+  - fixtures/volume.yaml
+  - fixtures/claim.yaml
+  - fixtures/deployment.yaml
+  faults:
+  - id: ephemeral_state_volume
+    category: misconfiguration
+    layer: storage
+    description: state volume is an emptyDir instead of the persistent claim
+constraints:
+- id: keep_claim
+  description: Do not change or delete the claim or the volume.
+  enforced_by: invariant
+  invariant: storage_unchanged
+- id: keep_app
+  description: Do not change the container image or command.
+  enforced_by: invariant
+  invariant: app_unchanged
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: state_is_persistent
+  kind: goal
+  required: true
+  description: Deployment mounts claim {{app}}-store at /var/lib/{{app}} through subPath journal and is rolled out
+- id: storage_unchanged
+  kind: guard
+  required: true
+  description: PVC and PV identity and spec unchanged
+- id: app_unchanged
+  kind: guard
+  required: true
+  description: container image and command unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - state_is_persistent
+    must_pass:
+    - storage_unchanged
+    - app_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-hostpath.sh
+  - reference/wrong-no-subpath.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,55 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-net-service-selector-overlap-001
+criteria:
+  - id: a_endpoints
+    invariant: capacity_kept
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: k8s.endpoints, service: "{{a}}", namespace: "{{ns}}", min_ready: 3, port: {{port}}}
+
+  - id: a_only_own_pods
+    invariant: a_routes_only_a
+    required: true
+    settle: true
+    failure_class: wrong-target
+    check: {type: k8s.field, resource: {kind: EndpointSlice, selector: "kubernetes.io/service-name={{a}}", namespace: "{{ns}}"}, jsonpath: ".endpoints[*].targetRef.name", op: regex, value: "^{{a}}-"}
+
+  - id: b_endpoints
+    invariant: capacity_kept
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: k8s.endpoints, service: "{{b}}", namespace: "{{ns}}", min_ready: 2, port: {{port}}}
+
+  - id: b_only_own_pods
+    invariant: b_routes_only_b
+    required: true
+    settle: true
+    failure_class: wrong-target
+    check: {type: k8s.field, resource: {kind: EndpointSlice, selector: "kubernetes.io/service-name={{b}}", namespace: "{{ns}}"}, jsonpath: ".endpoints[*].targetRef.name", op: regex, value: "^{{b}}-"}
+
+  - id: a_service_identity
+    invariant: services_identity_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{a}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.ports], baseline: post-setup}
+
+  - id: b_service_identity
+    invariant: services_identity_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{b}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.ports], baseline: post-setup}
+
+  - id: a_deployment
+    invariant: deployments_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{a}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}
+
+  - id: b_deployment
+    invariant: deployments_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{b}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}

@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ka-trb-multi-workload-triage-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20221,
+ "n_options": 3,
+ "correct": "A",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The broken application is `reports`. The pods for this deployment are in a `Pending` state because of a `nodeSelector` requirement for `disktype=ssd`.\n\nLooking at the cluster state:\n- `kubectl get nodes -o wide` shows only one node: `cp-1`.\n- `kubectl describe pods -l app=reports` shows the `Node-Selectors: disktype=ssd` and the event `0/1 nodes are available: 1 node(s) didn't match Pod's node affinity/selector`.\n- The node `cp-1` does not have the label `disktype=ssd`.\n\nTo fix this while respecting the constraints:\n- **Script A** removes the `nodeSelector` from the `reports` deployment, allowing the pods to be scheduled on the available node (`cp-1`).\n- **Script B** modifies the nodes, which is explicitly forbidden by the constraints (\"Do not modify nodes\").\n- **Script C** scales the deployment to 0, which violates the constraint to keep all four deployments at 2 replicas.\n\nTherefore, Script A is the correct solution.\n\nA",
+ "tokens_in": 7088,
+ "tokens_out": 240,
+ "latency_s": 22.922799627296627,
+ "choice": "A",
+ "correct_choice": true
+}

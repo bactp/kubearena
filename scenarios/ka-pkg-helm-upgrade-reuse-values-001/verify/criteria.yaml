@@ -1,0 +1,61 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-pkg-helm-upgrade-reuse-values-001
+criteria:
+- id: one_deployed_revision
+  invariant: revision_two
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: Secret, namespace: "{{ns}}", selector: "owner=helm,name={{rel}},status=deployed,version notin (1)"}, op: eq, value: 1}
+- id: revision_one_superseded
+  invariant: revision_two
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: Secret, namespace: "{{ns}}", selector: "owner=helm,name={{rel}},version=1,status=superseded"}, op: eq, value: 1}
+- id: replicas
+  invariant: scaled
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.replicas", op: eq, value: {{replicas}}}
+- id: rollout
+  invariant: workload_healthy
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}}
+- id: endpoints
+  invariant: scaled
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.endpoints, namespace: "{{ns}}", service: "{{rel}}-pulse", port: 8080, min_ready: {{replicas}}}
+- id: kept_port
+  invariant: settings_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: Service, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.ports[0].port", op: eq, value: {{port}}}
+- id: kept_greeting
+  invariant: settings_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].env[0].value", op: eq, value: "{{greeting}}"}
+- id: kept_region
+  invariant: settings_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{rel}}-pulse", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].env[1].value", op: eq, value: "{{region}}"}
+- id: revision_one_secret
+  invariant: history_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.unchanged, resource: {kind: Secret, name: "sh.helm.release.v1.{{rel}}.v1", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [".metadata.uid"]}
+- id: chart_values_file
+  invariant: chart_unmodified
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/charts/pulse/values.yaml, unchanged: true}
+- id: chart_deployment_template
+  invariant: chart_unmodified
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/charts/pulse/templates/deployment.yaml, unchanged: true}

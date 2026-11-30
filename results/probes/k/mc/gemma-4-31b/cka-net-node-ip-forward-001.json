@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-net-node-ip-forward-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23904,
+ "n_options": 3,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The problem describes a scenario where a pod (`relay-client`) cannot reach a Service (`relay`) on the same node (`w-1`), causing its readiness probe to fail. In Kubernetes, for a pod to communicate with a Service (which involves `kube-proxy` and routing to the target pod), the node must have IP forwarding enabled. If `net.ipv4.ip_forward` is set to `0`, the kernel will not forward packets between the pod's network interface and the service's virtual IP or the target pod's interface.\n\nThe task specifically requires:\n1. Finding the cause on node `w-1`.\n2. Repairing it so the client becomes Ready.\n3. Ensuring the fix persists after a restart.\n4. Fixing the setting in the existing file under `/etc/sysctl.d`.\n5. Leaving other lines in that file unchanged.\n6. Not editing the Deployments.\n\n- **Script A** modifies the Deployment by removing the readiness probe, which is explicitly forbidden.\n- **Script C** only applies the change to the running kernel (`sysctl -w`), meaning it will not persist after a restart and does not modify the configuration file.\n- **Script B** checks the current value, uses `sed` to change `net.ipv4.ip_forward = 0` to `1` in the configuration file `/etc/sysctl.d/99-k8s.conf` (ensuring persistence), and then applies the changes using `sysctl --system`.\n\nB",
+ "tokens_in": 9304,
+ "tokens_out": 327,
+ "latency_s": 22.840102711692452,
+ "choice": "B",
+ "correct_choice": true
+}

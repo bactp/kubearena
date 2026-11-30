@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-ext-cr-validation-fix-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12161,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `booking.yaml` manifest is rejected because the `Reservation` spec is missing required fields.  \nFrom `kubectl explain reservation.spec` the required fields are:\n\n| Field | Type | Required |\n|-------|------|----------|\n| `contact` | object (must contain `email`) | \u2714 |\n| `partySize` | integer | \u2714 |\n| `slot` | string (`lunch` or `dinner`) | \u2714 |\n\nThe current manifest omits `contact.email`, `partySize`, and `slot`, or provides them with incorrect types/values. The `notes` field is optional and can remain unchanged.\n\n## Plan  \n1. **Create a corrected manifest** (`booking-corrected.yaml`) with the same name, namespace, and notes, but add the missing required fields:\n\n```yaml\napiVersion: booking.kubearena.example/v1\nkind: Reservation\nmetadata:\n  name: booking-corner\n  namespace: cr-58bb\nspec:\n  contact:\n    email: hello@example.test\n  partySize: 6\n  slot: dinner\n  # keep existing notes field if present\n```\n\n2. **Apply the corrected manifest**:\n\n```bash\nkubectl apply -f booking-corrected.yaml\n```\n\n3. **Verify** that the resource is created and the spec matches the schema.\n\n## Verification  \nRun:\n\n```bash\nkubectl get reservation booking-corner -n cr-58bb -o yaml\n```\n\nExpected output snippet:\n\n```yaml\napiVersion: booking.kubearena.example/v1\nkind: Reservation\nmetadata:\n  name: booking-corner\n  namespace: cr-58bb\nspec:\n  contact:\n    email: hello@example.test\n  partySize: 6\n  slot: dinner\n  notes: <existing value if any>\n```\n\nAlso check the status:\n\n```bash\nkubectl describe reservation booking-corner -n cr-58bb\n```\n\nNo validation errors should appear, and the resource should be in `Active` state.\n\n## Constraints and risks  \n- **Do not modify the CustomResourceDefinition**; only adjust the instance manifest.  \n- Preserve the original `name`, `namespace`, and any existing `notes` value.  \n- Ensure the `apiVersion` and `kind` match the CRD (`booking.kubearena.example/v1`, `Reservation`).  \n- Avoid adding any extraneous fields that could violate the schema.  \n- The fix must be idempotent: re\u2011applying the corrected manifest should not produce errors.",
+ "tokens_in": 4147,
+ "tokens_out": 814,
+ "latency_s": 6.990787117742002
+}

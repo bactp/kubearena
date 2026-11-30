@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-pod-dns-policy-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17904,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `client` pod is configured with:\n\n```yaml\ndnsPolicy: None\ndnsConfig:\n  nameservers:\n  - 192.0.2.53\n  searches:\n  - legacy.corp.invalid\n```\n\n`192.0.2.53` is not the cluster\u2019s DNS service (CoreDNS runs at the cluster IP\u202f`10.96.0.10`).  \nTherefore the pod cannot resolve the Service name `search`; every `wget http://search/healthz` fails and the pod logs \u201cFAIL \u2026\u201d.\n\n**Root cause:** the pod is using a custom DNS configuration that points to a non\u2011existent DNS server, breaking intra\u2011cluster name resolution.\n\n---\n\n**## Plan**  \n\n1. **Patch the `client` Deployment** to use the default cluster DNS (`ClusterFirst`) and remove the custom `dnsConfig`.  \n   ```bash\n   kubectl -n dns-7de9 patch deployment client \\\n     --type=json -p='[\n       {\"op\":\"replace\",\"path\":\"/spec/template/spec/dnsPolicy\",\"value\":\"ClusterFirst\"},\n       {\"op\":\"remove\",\"path\":\"/spec/template/spec/dnsConfig\"}\n     ]'\n   ```\n\n   * This triggers a rolling update, creating a new pod that inherits the cluster DNS settings.\n\n2. **(Optional) Verify the rollout finished**:  \n   ```bash\n   kubectl -n dns-7de9 rollout status deployment/client\n   ```\n\nNo other resources (the `search` Deployment/Service) are touched, satisfying the constraints.\n\n---\n\n**## Verification**  \n\n1. **Check the new pod\u2019s `/etc/resolv.conf`** \u2013 it should list the cluster DNS IP and appropriate search domains:  \n   ```bash\n   POD=$(kubectl -n dns-7de9 get pod -l app=client -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n dns-7de9 exec \"$POD\" -- cat /etc/resolv.conf\n   ```\n   Expected snippet:  \n   ```\n   nameserver 10.96.0.10\n   search dns-7de9.svc.cluster.local svc.cluster.local cluster.local\n   ```\n\n2. **Test DNS resolution and HTTP request** from the client pod:  \n   ```bash\n   kubectl -n dns-7de9 exec \"$POD\" -- sh -c 'wget -q -O - http://search/healthz && echo OK || echo FAIL'\n   ```\n   Expected output: the health\u2011check page (e.g., `ok`) followed by `OK`.\n\n3. **Observe the client logs** \u2013 they should now show \u201cOK \u2026\u201d lines:  \n   ```bash\n   kubectl -n dns-7de9 logs deployment/client --tail=5\n   ```\n   Sample output:  \n   ```\n   OK 1738456721\n   OK 1738456723\n   ```\n\nIf all three checks succeed, the client can reach the `search` Service using its short name.\n\n---\n\n**## Constraints and risks**  \n\n- **Do not modify the client image or command** \u2013 the patch only changes pod spec fields (`dnsPolicy`, `dnsConfig`).  \n- **Do not touch the `search` Deployment or Service** \u2013 they remain unchanged.  \n- **Risk**: removing the custom DNS config could affect other pods that might rely on it, but the only pod with that config is the `client` (as shown by the deployment spec). The change is isolated to this deployment.  \n- The rollout will briefly terminate the existing client pod; the termination grace period is already set to 1\u202fs, so disruption is minimal.",
+ "tokens_in": 5335,
+ "tokens_out": 1118,
+ "latency_s": 14.877756159752607
+}

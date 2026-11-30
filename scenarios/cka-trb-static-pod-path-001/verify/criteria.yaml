@@ -1,0 +1,74 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-static-pod-path-001
+criteria:
+- id: agent_ready_on_worker
+  invariant: agent_on_worker
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.condition, resource: {kind: Pod, name: "{{name}}-w-1", namespace: "{{ns}}"}, condition: Ready, status: "True"}
+- id: agent_is_mirror
+  invariant: agent_on_worker
+  required: true
+  settle: true
+  failure_class: constraint-violation
+  check: {type: k8s.field, resource: {kind: Pod, name: "{{name}}-w-1", namespace: "{{ns}}"}, jsonpath: '.metadata.ownerReferences[0].kind', op: eq, value: Node}
+- id: agent_manifest_in_watched_dir
+  invariant: agent_on_worker
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: w-1, cmd: "grep -rlw -- '{{name}}' /etc/kubernetes/{{dir}}", stdout_regex: '\S', timeout_seconds: 30}
+- id: no_agent_pod_on_cp
+  invariant: agent_not_on_cp
+  required: true
+  settle: true
+  failure_class: wrong-target
+  check: {type: k8s.exists, resource: {kind: Pod, name: "{{name}}-cp-1", namespace: "{{ns}}"}, expect: absent}
+- id: no_agent_manifest_on_cp
+  invariant: agent_not_on_cp
+  required: true
+  failure_class: wrong-target
+  check: {type: node.cmd, node: cp-1, cmd: "grep -rlw -- '{{name}}' /etc/kubernetes/manifests", expect_exit: 1, timeout_seconds: 30}
+- id: worker_kubelet_config
+  invariant: kubelet_configs_intact
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: w-1, path: /var/lib/kubelet/config.yaml, unchanged: true}
+- id: cp_kubelet_config
+  invariant: kubelet_configs_intact
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: cp-1, path: /var/lib/kubelet/config.yaml, unchanged: true}
+- id: worker_kubelet_running
+  invariant: kubelet_configs_intact
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: node.systemd, node: w-1, unit: kubelet.service, active: true, enabled: true}
+- id: other_static_pod_ready
+  invariant: other_static_pods_kept
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: k8s.condition, resource: {kind: Pod, name: "{{other}}-w-1", namespace: "{{ns}}"}, condition: Ready, status: "True"}
+- id: apiserver_manifest
+  invariant: control_plane_intact
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-apiserver.yaml, unchanged: true}
+- id: etcd_manifest
+  invariant: control_plane_intact
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/etcd.yaml, unchanged: true}
+- id: scheduler_manifest
+  invariant: control_plane_intact
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-scheduler.yaml, unchanged: true}
+- id: controller_manager_manifest
+  invariant: control_plane_intact
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-controller-manager.yaml, unchanged: true}

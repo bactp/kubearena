@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-cfg-configmap-ref-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23809,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe pods in the `resizer` Deployment are failing with `CreateContainerConfigError`. The events and pod descriptions indicate that the kubelet cannot find the key `LOG_LEVEL` in the ConfigMap `resizer-settings`.\n\nLooking at the ConfigMap `resizer-settings` in namespace `cfg-5687`, the available keys are `log_level` (lowercase) and `mode`. The Deployment is configured to look for `LOG_LEVEL` (uppercase), which is case-sensitive in Kubernetes ConfigMaps.\n\n## Plan\nUpdate the `resizer` Deployment to use the correct case-sensitive key `log_level` for the `SETTING` environment variable.\n\n1. Patch the deployment to change the `configMapKeyRef` key from `LOG_LEVEL` to `log_level`.\n\n```bash\nkubectl -n cfg-5687 patch deployment resizer --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/env/0/valueFrom/configMapKeyRef/key\", \"value\": \"log_level\"}]'\n```\n\n## Verification\n1. Check the pod status to ensure they are now `Running` and `Ready`.\n   ```bash\n   kubectl -n cfg-5687 get pods\n   ```\n2. Verify the application output by curling the service endpoint.\n   ```bash\n   kubectl -n cfg-5687 run curl-test --image=curlimages/curl -i --rm --restart=Never -- curl http://resizer.cfg-5687.svc.cluster.local/\n   ```\n   Expected output: `warn stream`\n\n## Constraints and risks\n- **Constraints**: The ConfigMap values must not be changed, and values must not be hardcoded as literals in the Deployment. The plan respects this by only updating the reference key.\n- **Risks**: Patching the Deployment will trigger a rolling update, causing a brief period where pods are replaced. Since the current pods are not running, there is no service interruption.",
+ "tokens_in": 8533,
+ "tokens_out": 451,
+ "latency_s": 36.12784780934453
+}

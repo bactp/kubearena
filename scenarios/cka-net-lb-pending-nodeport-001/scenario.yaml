@@ -1,0 +1,142 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-lb-pending-nodeport-001
+revision: 1
+title: Reach a pending LoadBalancer Service through its node port
+status: validated
+family_id: PF-NET-002
+difficulty:
+  level: 2
+  rationale: The Service looks normal apart from the pending external IP; the candidate must notice that it has no node port at all (allocateLoadBalancerNodePorts false) and restore one on a given port without changing the type.
+tags:
+- service
+- loadbalancer
+- nodeport
+- allocateloadbalancernodeports
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-03
+    mapping_rationale: LoadBalancer and NodePort Service types; how a LoadBalancer Service builds on node ports.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: edge-
+    app:
+      type: choice
+      choices:
+      - storefront
+      - booking
+      - status-page
+      - docs
+    port:
+      type: port
+      min: 8000
+      max: 8999
+    np:
+      type: port
+      min: 30100
+      max: 32700
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - curl
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Deployment {{app}} (2 replicas, port {{port}}) behind Service {{app}}-lb of type LoadBalancer with allocateLoadBalancerNodePorts=false, so it has no node port; its external IP is pending because the cluster has no load-balancer implementation.
+  fixtures:
+  - fixtures/app.yaml
+  faults:
+  - id: no_node_ports
+    category: misconfiguration
+    layer: object
+    description: allocateLoadBalancerNodePorts is false on a LoadBalancer Service in a cluster without a load balancer
+constraints:
+- id: keep_service
+  description: The Service stays type LoadBalancer with its name and ClusterIP; no other Services.
+  enforced_by: invariant
+  invariant: service_kept
+- id: keep_deployment
+  description: The Deployment is not changed.
+  enforced_by: invariant
+  invariant: deployment_kept
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: reachable_on_node_port
+  kind: goal
+  required: true
+  description: curl from base to cp-1:{{np}} returns the application page
+- id: service_kept
+  kind: guard
+  required: true
+  description: Service is type LoadBalancer with unchanged UID, ClusterIP and selector, and is the only Service in {{ns}}
+- id: deployment_kept
+  kind: guard
+  required: true
+  description: Deployment {{app}} unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - reachable_on_node_port
+    must_pass:
+    - service_kept
+    - deployment_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 60
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-type-nodeport.sh
+  - reference/wrong-allocate-only.sh
+  - reference/wrong-extra-service.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

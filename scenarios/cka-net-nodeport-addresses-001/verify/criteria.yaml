@@ -1,0 +1,80 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-nodeport-addresses-001
+criteria:
+- id: nodeport_from_workstation
+  invariant: node_port_reachable
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: base
+    root: false
+    cmd: for i in 1 2 3; do curl -s -m 3 http://cp-1:{{np}}/ || echo FAILED; done
+    stdout_regex: \A({{app}}-ok\n){3}\Z
+    timeout_seconds: 30
+- id: config_admits_node_address
+  invariant: config_persistent
+  required: true
+  failure_class: not-persistent
+  check: {type: k8s.field, resource: {kind: ConfigMap, name: kube-proxy, namespace: kube-system}, jsonpath: ".data['config.conf']", op: regex, value: '\A(?![\s\S]*{{mgmt}})'}
+- id: cluster_ip_still_works
+  invariant: in_cluster_works
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: net.http
+    from: {namespace: '{{ns}}', labels: {app: tester}}
+    url: http://{{app}}.{{ns}}.svc.cluster.local/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 2
+    timeout_seconds: 3
+- id: kube_proxy_rolled_out
+  invariant: in_cluster_works
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: k8s.rollout_complete, resource: {kind: DaemonSet, name: kube-proxy, namespace: kube-system}}
+- id: kube_proxy_ds_unchanged
+  invariant: component_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: DaemonSet, name: kube-proxy, namespace: kube-system}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template.spec]
+    baseline: post-setup
+- id: kube_proxy_cm_kept
+  invariant: component_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: ConfigMap, name: kube-proxy, namespace: kube-system}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid]
+    baseline: post-setup
+- id: app_unchanged
+  invariant: workloads_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template, .spec.replicas]
+    baseline: post-setup
+- id: service_unchanged
+  invariant: workloads_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Service, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec]
+    baseline: post-setup

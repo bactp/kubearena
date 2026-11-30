@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-limitrange-max-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21247,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `cruncher` Deployment sets a memory **limit of 1\u202fGi** and a request of 800\u202fMi for its single container.  \nNamespace `lim\u20117ee9` has a `LimitRange` (`cruncher\u2011limits`) that enforces:\n\n```\nmax memory per container: 384Mi\nmin memory per container: 64Mi\ndefault & defaultRequest: 384Mi\n```\n\nBecause the pod\u2019s limit exceeds the namespace\u2019s maximum, the admission controller rejects every pod creation, causing the ReplicaSet to report `ReplicaFailure`. The Deployment itself is fine; only the resource requests/limits violate the policy.\n\n## Plan  \n1. **Patch the Deployment** to set memory limits and requests within the allowed range.  \n   ```bash\n   kubectl patch deployment cruncher -n lim-7ee9 \\\n     --type=merge \\\n     -p '{\n       \"spec\": {\n         \"template\": {\n           \"spec\": {\n             \"containers\": [\n               {\n                 \"name\": \"web\",\n                 \"resources\": {\n                   \"limits\": {\"memory\": \"384Mi\"},\n                   \"requests\": {\"memory\": \"256Mi\"}\n                 }\n               }\n             ]\n           }\n         }\n       }\n     }'\n   ```\n   *`384Mi`* is the maximum allowed; *`256Mi`* is a safe request that satisfies the minimum (64\u202fMi) and keeps the pod within limits.\n\n2. **Verify the rollout** is successful and the pods come up.  \n   ```bash\n   kubectl rollout status deployment/cruncher -n lim-7ee9\n   ```\n\n3. **Check pod status** to confirm two running replicas.  \n   ```bash\n   kubectl get pods -n lim-7ee9 -l app=cruncher\n   ```\n\n4. **Inspect events** to ensure no admission\u2011policy failures.  \n   ```bash\n   kubectl get events -n lim-7ee9 --sort-by=.lastTimestamp | tail -n 20\n   ```\n\n## Verification  \n- `kubectl get pods -n lim-7ee9 -l app=cruncher` should show two pods with `STATUS: Running`.  \n- `kubectl describe deployment cruncher -n lim-7ee9` should display the updated resource limits/requests.  \n- `kubectl get events -n lim-7ee9 | grep -i FailedCreate` should return **no** entries for the `cruncher` pods.  \n- `kubectl rollout status deployment/cruncher -n lim-7ee9` should report `deployment \"cruncher\" successfully rolled out`.\n\n## Constraints and risks  \n- **Do not modify or delete** the `cruncher-limits` LimitRange; it belongs to the platform team.  \n- Keep the Deployment\u2019s replica count at **2**.  \n- Ensure the new limits/requests stay within the namespace\u2019s `max` (384Mi) and `min` (64Mi).  \n- The patch only changes the `resources` field; no other Deployment attributes are altered, preserving existing labels, selectors, and probes.",
+ "tokens_in": 6830,
+ "tokens_out": 889,
+ "latency_s": 7.561526858247817
+}

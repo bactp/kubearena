@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-deploy-canary-share-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19352,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `notifier` Service currently selects only pods with the label `track=stable` (`app=notifier,track=stable`). The `notifier-stable` Deployment has 4 replicas, while `notifier-canary` has 0 replicas and uses the label `track=canary`. Consequently, 100% of traffic goes to stable, and the canary deployment is not serving any traffic. To achieve a 1:3 split (1 canary, 3 stable), the Service selector must be updated to include both tracks, and the canary Deployment must be scaled to 1 replica.\n\n## Plan\n1. Update the Service selector to match both `stable` and `canary` tracks by removing the `track` label from the selector (keeping only `app=notifier`).\n2. Scale the `notifier-canary` Deployment to 1 replica.\n\nCommands:\n```bash\n# Update Service selector to include both stable and canary\nkubectl -n can-58bb patch service notifier -p '{\"spec\":{\"selector\":{\"app\":\"notifier\"}}}'\n\n# Scale canary deployment to 1 replica\nkubectl -n can-58bb scale deployment notifier-canary --replicas=1\n```\n\n## Verification\nRun the following commands to confirm the state:\n\n```bash\n# Check Service selector\nkubectl -n can-58bb get service notifier -o jsonpath='{.spec.selector}'\n# Expected output: {\"app\":\"notifier\"}\n\n# Check Deployment replicas\nkubectl -n can-58bb get deployments notifier-stable notifier-canary -o jsonpath='{range .items[*]}{.metadata.name}: {spec.replicas} replicas, {status.readyReplicas} ready{\"\\n\"}{end}'\n# Expected output:\n# notifier-canary: 1 replicas, 1 ready\n# notifier-stable: 4 replicas, 4 ready\n\n# Verify total pods serving the service\nkubectl -n can-58bb get pods -l app=notifier\n# Expected: 5 pods total (4 stable, 1 canary)\n```\n\n## Constraints and risks\n- **Constraint**: Do not delete either Deployment or the Service. The plan uses `patch` and `scale`, which modify existing resources without deletion.\n- **Risk**: If the canary pods fail readiness probes, they will not receive traffic, but the stable pods will continue serving 100% of traffic, ensuring no downtime.\n- **Risk**: The Service selector change is immediate; if the canary deployment is not ready, traffic distribution might be uneven until the canary pod becomes ready. However, since we scale to 1 and the stable deployment remains at 4, the total pool will be 5 once ready, achieving the ~20% (1/5) canary traffic target.",
+ "tokens_in": 6558,
+ "tokens_out": 601,
+ "latency_s": 16.494179390370846
+}

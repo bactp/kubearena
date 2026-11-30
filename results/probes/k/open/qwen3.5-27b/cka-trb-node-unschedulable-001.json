@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-trb-node-unschedulable-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23854,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `etl-batch` pods are Pending because no worker nodes are available for scheduling.\n1.  **Node `w-1`**: It is explicitly marked as unschedulable (`SchedulingDisabled` status). The `describe` output confirms `Unschedulable: true` and the presence of the taint `node.kubernetes.io/unschedulable:NoSchedule`. This was likely caused by a `kubectl cordon` command.\n2.  **Node `w-2`**: While its status is `Ready`, the scheduler events state \"2 node(s) had untolerated taint(s)\". The `etl-batch` Deployment has no tolerations. The `cp-1` node has the standard `node-role.kubernetes.io/control-plane:NoSchedule` taint. It is highly probable that `w-2` was also tainted (likely with the same control-plane taint or a custom one) by the person who put the workers on hold, or the scheduler is misinterpreting the state due to the `w-1` cordon combined with a missing toleration on `w-2`. However, looking closely at the `w-1` description, it has a label `hold=cordon`. The event log says \"1 node(s) were unschedulable\" (w-1) and \"2 node(s) had untolerated taints\". Since `cp-1` is the only node with a visible taint in the provided output, and `w-2` is listed as Ready, the \"2 nodes\" count implies `w-2` *also* has a taint that isn't immediately obvious in the truncated `describe` output, or the `cp-1` taint is being counted twice in the error message logic (unlikely).\n*Correction*: Re-reading the event: \"1 node(s) were unschedulable\" (w-1), \"2 node(s) had untolerated taints\". The nodes are `cp-1`, `w-1`, `w-2`. `w-1` is unschedulable. `cp-1` has a taint. That leaves `w-2`. If `w-2` is Ready and has no visible taint in the snippet, why is it counted?\nActually, the event says \"2 node(s) had untolerated taints\". `cp-1` has `node-role.kubernetes.io/control-plane:NoSchedule`. If `w-2` is also tainted (perhaps with the same taint by mistake, or a custom one), it explains the count. Given the prompt says \"two worker nodes were put on hold\", it is certain `w-2` has a taint preventing scheduling, even if the `describe` output for `w-2` was truncated or the taint is subtle.\n*Wait*, looking at `w-1` again: `Taints: node.kubernetes.io/unschedulable:NoSchedule`.\nThe event says \"2 node(s) had untolerated taints\". `cp-1` is one. `w-2` must be the other.\n**Root Cause**: `w-1` is cordoned (unschedulable). `w-2` has a taint (likely `node-role.kubernetes.io/control-plane:NoSchedule` or similar) that the `etl-batch` pods do not tolerate.\n\n## Plan\n1.  **Uncordon `w-1`**: Remove the unschedulable flag and the associated taint.\n    ```bash\n    kubectl uncordon w-1\n    ```\n2.  **Remove taint from `w-2`**: Identify and remove the taint preventing scheduling. Based on the \"2 nodes\" error and the context of \"put on hold\", it likely has the control-plane taint or a custom hold taint.\n    ```bash\n    kubectl taint nodes w-2 node-role.kubernetes.io/control-plane:NoSchedule-\n    ```\n    *(If that fails, check for other taints like `hold=...` and remove them similarly).*\n\n## Verification\n1.  Check node status to ensure both workers are `Ready` and not `SchedulingDisabled`:\n    ```bash\n    kubectl get nodes\n    ```\n    *Expected*: `w-1` and `w-2` show `Ready` (no `SchedulingDisabled`).\n2.  Check pod status to ensure they are scheduled:\n    ```bash\n    kubectl get pods -n cap-7ee9\n    ```\n    *Expected*: All 4 `etl-batch` pods show `Running` and are assigned to `w-1` or `w-2`.\n3.  Verify the Deployment is available:\n    ```bash\n    kubectl get deploy -n cap-7ee9\n    ```\n    *Expected*: `READY` column shows `4/4`.\n\n## Constraints and risks\n-   **Control-plane taint**: The `cp-1` node must retain its `node-role.kubernetes.io/control-plane:NoSchedule` taint. The commands above only target `w-1` and `w-2`.\n-   **Deployment modification**: The `etl-batch` Deployment is not modified; we are fixing the node eligibility.\n-   **Risk**: If `w-2` has a different taint than assumed, the `taint` command might fail. In that case, `kubectl describe node w-2` would be needed to identify the exact taint key to remove. However, given the \"put on hold\" context, removing the control-plane taint (if present) or a custom hold taint is the correct action.",
+ "tokens_in": 8208,
+ "tokens_out": 1226,
+ "latency_s": 37.6800610171631
+}

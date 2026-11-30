@@ -1,0 +1,142 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-node-prep-join-001
+revision: 2
+title: Prepare a fresh worker for kubeadm (modules, sysctls, swap, runtime cgroup driver)
+status: validated
+family_id: PF-CLU-005
+difficulty:
+  level: 2
+  rationale: Four independent prerequisites (kernel modules, sysctls, swap, containerd cgroup driver) have to be found and fixed both live and persistently; the container runtime's cgroup driver is not reported by the preflight at all. The join itself is practised in cka-arc-kubeadm-join-worker-001.
+tags:
+- kubeadm
+- preflight
+- sysctl
+- kernel-modules
+- swap
+- containerd
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-02
+    mapping_rationale: 'Prepare underlying infrastructure for installing a Kubernetes cluster: modules, sysctls, swap and runtime cgroup driver of a node.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters: {}
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: 'Worker w-1 is out of the cluster (Node deleted) and unprepared: modules not loaded or listed, ip_forward and bridge-nf-call-iptables 0 and not configured, a swap file active and in fstab, containerd on the cgroupfs driver.'
+  faults:
+  - id: node_unprepared
+    category: misconfiguration
+    layer: node
+    description: w-1 fails the kubeadm preflight checks and the runtime cgroup driver is wrong
+constraints:
+- id: runtime_kept
+  description: containerd on w-1 keeps running.
+  enforced_by: invariant
+  invariant: runtime_kept
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1800
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: modules_now
+  kind: goal
+  required: true
+  description: overlay and br_netfilter are loaded on w-1
+- id: modules_boot
+  kind: goal
+  required: true
+  description: overlay and br_netfilter are listed for boot-time loading on w-1
+- id: sysctl_now
+  kind: goal
+  required: true
+  description: net.ipv4.ip_forward and net.bridge.bridge-nf-call-iptables are 1 on w-1
+- id: sysctl_boot
+  kind: goal
+  required: true
+  description: both sysctl settings are configured persistently on w-1
+- id: swap_now
+  kind: goal
+  required: true
+  description: no swap is active on w-1
+- id: swap_boot
+  kind: goal
+  required: true
+  description: w-1 has no swap entry in fstab
+- id: runtime_cgroup_driver
+  kind: goal
+  required: true
+  description: containerd on w-1 runs with SystemdCgroup, in the running process and in its config file
+- id: runtime_kept
+  kind: guard
+  required: true
+  description: containerd on w-1 keeps running
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - modules_boot
+    - sysctl_boot
+    - swap_boot
+    must_pass:
+    - runtime_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-live-only.sh
+  - reference/wrong-fstab-swap.sh
+  - reference/wrong-no-cgroup-driver.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

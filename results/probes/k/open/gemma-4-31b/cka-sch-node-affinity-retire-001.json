@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-affinity-retire-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12028,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `aff-58bb` exists, but the `crawler` Deployment is missing. I need to create it with specific node affinity rules based on the provided node labels:\n- `pool=render` (Required)\n- `hwgen!=gen1` (Required)\n- `disktype=ssd` (Preferred, weight 75)\n\nBased on the cluster state:\n- `w-1`: `pool=render`, `hwgen=gen2`, `disktype=hdd` (Allowed)\n- `w-2`: `pool=render`, `hwgen=gen1`, `disktype=ssd` (Forbidden due to `gen1`)\n- `cp-1`: `pool=system` (Forbidden)\n\nOnly `w-1` is a valid candidate. Since 3 replicas are requested and only one node is eligible, the pods will all be scheduled on `w-1`.\n\n## Plan\nCreate the Deployment using the following manifest:\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: crawler\n  namespace: aff-58bb\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: crawler\n  template:\n    metadata:\n      labels:\n        app: crawler\n    spec:\n      affinity:\n        nodeAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n            nodeSelectorTerms:\n            - matchExpressions:\n              - key: pool\n                operator: In\n                values: [\"render\"]\n              - key: hwgen\n                operator: NotIn\n                values: [\"gen1\"]\n          preferredDuringSchedulingIgnoredDuringExecution:\n          - weight: 75\n            preference:\n              matchExpressions:\n              - key: disktype\n                operator: In\n                values: [\"ssd\"]\n      containers:\n      - name: worker\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"exec sleep 3600\"]\n```\n\nCommand: `kubectl apply -f crawler-deployment.yaml`\n\n## Verification\n1. Check the deployment status: `kubectl get deploy crawler -n aff-58bb` (Should show 3/3 ready).\n2. Check pod placement: `kubectl get pods -n aff-58bb -o wide` (All 3 pods should be on `w-1`).\n3. Verify affinity logic: Ensure no pods are on `w-2` (gen1) or `cp-1` (system).\n\n## Constraints and risks\n- **Node Affinity**: Must use `nodeAffinity`, not `nodeSelector`.\n- **Hard Constraints**: `pool=render` and `hwgen!=gen1` must be in `requiredDuringSchedulingIgnoredDuringExecution`.\n- **Soft Constraint**: `disktype=ssd` must be in `preferredDuringSchedulingIgnoredDuringExecution` with weight 75.\n- **Availability**: Since only one node (`w-1`) satisfies the hard constraints, all replicas will land on one node, creating a single point of failure, but this is mandated by the rules.",
+ "tokens_in": 4443,
+ "tokens_out": 686,
+ "latency_s": 40.851386536844075
+}

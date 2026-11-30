@@ -1,0 +1,73 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-node-ip-forward-001
+criteria:
+- id: forward_now
+  invariant: forward_live
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: w-1
+    cmd: sysctl -n net.ipv4.ip_forward
+    stdout_regex: ^1$
+- id: forward_file
+  invariant: forward_persistent
+  required: true
+  failure_class: not-persistent
+  check:
+    type: node.file
+    node: w-1
+    path: /etc/sysctl.d/99-k8s.conf
+    regex: ^net\.ipv4\.ip_forward\s*=\s*1\s*$
+    not_regex: ^net\.ipv4\.ip_forward\s*=\s*0\s*$
+- id: client_rollout
+  invariant: client_ready
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: k8s.rollout_complete
+    resource:
+      kind: Deployment
+      name: '{{app}}-client'
+      namespace: '{{ns}}'
+- id: workloads_spec
+  invariant: workloads_unchanged
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource:
+      kind: Deployment
+      name: '{{app}}-client'
+      namespace: '{{ns}}'
+    scope: jsonpaths
+    jsonpaths:
+    - .metadata.uid
+    - .spec
+    baseline: post-setup
+- id: server_spec
+  invariant: workloads_unchanged
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource:
+      kind: Deployment
+      name: '{{app}}-server'
+      namespace: '{{ns}}'
+    scope: jsonpaths
+    jsonpaths:
+    - .metadata.uid
+    - .spec
+    baseline: post-setup
+- id: bridge_calls
+  invariant: sysctl_otherwise_intact
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: w-1
+    path: /etc/sysctl.d/99-k8s.conf
+    regex: (?s)\A(?=.*^net\.bridge\.bridge-nf-call-iptables = 1$)(?=.*^net\.bridge\.bridge-nf-call-ip6tables = 1$)

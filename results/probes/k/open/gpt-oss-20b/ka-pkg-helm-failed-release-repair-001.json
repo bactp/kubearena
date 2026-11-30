@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-failed-release-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16286,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe release `watchtower` is in a **failed** state because its Deployment was created with the default values (1 replica, `GREETING=hello`). The single pod is stuck in `ContainerCreating` \u2013 the image `agnhost:3.0.1` is pulled but the container never starts, likely due to the pod being created before the cluster\u2019s networking (Calico) is fully functional. The release record and its secrets (e.g., `kube-root-ca.crt`) must be preserved, so we cannot uninstall the release. We need to upgrade the release to use the chart\u2019s default image, set `replicaCount=3`, and change the `greeting` value to `service-restored`. After the upgrade, the old pod must be removed so that new pods can be created and become ready.\n\n## Plan  \n1. **Upgrade the release with the required values**  \n   ```bash\n   helm upgrade watchtower ~/charts/pulse \\\n     -n pkg-7ee9 \\\n     --set replicaCount=3,greeting=service-restored \\\n     --force \\\n     --reset-values \\\n     --wait\n   ```\n   *`--force`* replaces existing resources, *`--reset-values`* clears any stale values, and *`--wait`* blocks until the Deployment is ready.\n\n2. **Delete the stuck pod** (the old replica that never started)  \n   ```bash\n   kubectl delete pod watchtower-pulse-5f6c947f46-wvwqm -n pkg-7ee9\n   ```\n\n3. **Verify the new pods are created and ready**  \n   ```bash\n   kubectl get pods -n pkg-7ee9 -l app.kubernetes.io/instance=watchtower -w\n   ```\n\n4. **Confirm the Deployment has 3 replicas**  \n   ```bash\n   kubectl get deployment watchtower-pulse -n pkg-7ee9 -o jsonpath='{.spec.replicas}'\n   ```\n\n5. **Check the environment variable and image** (pick any ready pod)  \n   ```bash\n   POD=$(kubectl get pod -n pkg-7ee9 -l app.kubernetes.io/instance=watchtower -o jsonpath='{.items[0].metadata.name}')\n   kubectl exec $POD -n pkg-7ee9 -- printenv GREETING\n   kubectl get pod $POD -n pkg-7ee9 -o jsonpath='{.spec.containers[0].image}'\n   ```\n\n6. **Ensure the release status is `deployed`**  \n   ```bash\n   helm status watchtower -n pkg-7ee9\n   ```\n\n## Verification  \n- `helm list -n pkg-7ee9 --all` shows `watchtower` with status **deployed**.  \n- `kubectl get deployment watchtower-pulse -n pkg-7ee9 -o jsonpath='{.spec.replicas}'` outputs `3`.  \n- `kubectl get pods -n pkg-7ee9 -l app.kubernetes.io/instance=watchtower` shows 3 pods with `READY` column `3/3`.  \n- `kubectl exec <pod> -n pkg-7ee9 -- printenv GREETING` outputs `service-restored`.  \n- `kubectl get pod <pod> -n pkg-7ee9 -o jsonpath='{.spec.containers[0].image}'` outputs `registry.k8s.io/e2e-test-images/agnhost:3.0.1`.  \n- `kubectl get configmap kube-root-ca.crt -n pkg-7ee9` still exists (secret not deleted).  \n\n## Constraints and risks  \n- **Do not uninstall** the release or delete any of its Secrets/ConfigMaps.  \n- Preserve the release record; use `helm upgrade` rather than `helm uninstall`/`install`.  \n- The upgrade must use the chart\u2019s default image; do not override the image field.  \n- Ensure the new pods are ready before concluding; otherwise the release may still be considered failed.  \n- Avoid changing unrelated resources (e.g., Service, ServiceAccount).  \n- The `--force` flag may delete and recreate resources; this is acceptable as long as the release record remains.",
+ "tokens_in": 5308,
+ "tokens_out": 2031,
+ "latency_s": 16.651341507211328
+}

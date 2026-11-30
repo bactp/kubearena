@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcd-restore-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22143,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is in a broken state due to the accidental deletion of the ConfigMap `audit` and the overwriting of the ConfigMap `ledger` in the namespace `rst-7ee9`. The etcd snapshot taken before the change is available at `/var/backups/etcd/nightly-b.db` on the control-plane node `cp-1`. The current etcd data directory is `/var/lib/etcd`, and the static pod configuration for etcd is located in `/etc/kubernetes/manifests/etcd.yaml`.\n\n## Plan\n1. **Restore the etcd snapshot**:\n   - Create a new data directory for etcd: `sudo mkdir -p /var/lib/etcd-restored`.\n   - Restore the snapshot to the new directory using the etcdctl tool: `sudo ETCDCTL_API=3 etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot restore /var/backups/etcd/nightly-b.db --data-dir=/var/lib/etcd-restored`.\n\n2. **Update the etcd static pod configuration**:\n   - Edit the etcd static pod manifest to point to the new data directory: `sudo sed -i 's|/var/lib/etcd|/var/lib/etcd-restored|g' /etc/kubernetes/manifests/etcd.yaml`.\n\n3. **Restart the etcd pod**:\n   - Remove the existing etcd pod to trigger a restart with the new configuration: `sudo rm /etc/kubernetes/manifests/etcd.yaml && sudo mv /etc/kubernetes/manifests/etcd.yaml.bak /etc/kubernetes/manifests/etcd.yaml`.\n\n4. **Verify the cluster state**:\n   - Check the status of the etcd pod: `kubectl get pods -n kube-system`.\n   - Verify that the ConfigMaps `ledger` and `audit` are restored: `kubectl get configmap -n rst-7ee9`.\n\n## Verification\n1. **Check etcd pod status**:\n   - Run `kubectl get pods -n kube-system` and ensure the etcd pod is running.\n   - Run `kubectl get events -n kube-system --sort-by=.lastTimestamp | tail -n 40` and ensure there are no errors related to etcd.\n\n2. **Verify ConfigMaps**:\n   - Run `kubectl get configmap -n rst-7ee9` and ensure both `ledger` and `audit` ConfigMaps are present with the correct data.\n\n3. **Check cluster health**:\n   - Run `kubectl get nodes` and ensure all nodes are in a `Ready` state.\n   - Run `kubectl get all,networkpolicy,configmap,pvc,ingress,role,rolebinding,serviceaccount -n rst-7ee9 -o wide` and ensure all resources are as expected.\n\n## Constraints and risks\n1. **Constraints**:\n   - The etcd snapshot must be restored to a new data directory to preserve the original data.\n   - The etcd static pod configuration must be updated to point to the new data directory.\n   - The original etcd data directory and snapshot file must remain unchanged.\n\n2. **Risks**:\n   - Restoring the etcd snapshot will result in the loss of any data created after the snapshot was taken.\n   - Incorrectly updating the etcd static pod configuration could lead to etcd not starting properly.\n   - Removing the etcd pod could cause temporary unavailability of the cluster's control plane components.",
+ "tokens_in": 9413,
+ "tokens_out": 806,
+ "latency_s": 37.13659746013582
+}

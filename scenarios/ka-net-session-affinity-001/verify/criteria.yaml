@@ -1,0 +1,73 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-net-session-affinity-001
+criteria:
+- id: affinity_client_ip
+  invariant: sticky_in_cluster
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Service, name: '{{app}}', namespace: '{{ns}}'}, jsonpath: .spec.sessionAffinity, op: eq, value: ClientIP}
+- id: affinity_timeout
+  invariant: sticky_in_cluster
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Service, name: '{{app}}', namespace: '{{ns}}'}, jsonpath: .spec.sessionAffinityConfig.clientIP.timeoutSeconds, op: eq, value: {{timeout}}}
+- id: shopper_sticks
+  invariant: sticky_in_cluster
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf -n {{ns}} exec deploy/shopper -- sh -c 'for i in $(seq 1 20); do wget -q -T 2 -O - http://{{app}}/ || echo FAILED; done' | sort | uniq -c
+    stdout_regex: \A\s*20 {{app}}-\S+\s*\Z
+    timeout_seconds: 90
+- id: service_node_port_type
+  invariant: node_port_sticky
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Service, name: '{{app}}', namespace: '{{ns}}'}, jsonpath: .spec.type, op: eq, value: NodePort}
+- id: service_node_port_number
+  invariant: node_port_sticky
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Service, name: '{{app}}', namespace: '{{ns}}'}, jsonpath: '.spec.ports[0].nodePort', op: eq, value: {{np}}}
+- id: workstation_sticks
+  invariant: node_port_sticky
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: base
+    root: false
+    cmd: for i in $(seq 1 20); do curl -s -m 3 http://cp-1:{{np}}/ || echo FAILED; done | sort | uniq -c
+    stdout_regex: \A\s*20 {{app}}-\S+\s*\Z
+    timeout_seconds: 90
+- id: three_endpoints
+  invariant: replicas_kept
+  required: true
+  settle: true
+  failure_class: constraint-violation
+  check: {type: k8s.endpoints, service: '{{app}}', namespace: '{{ns}}', min_ready: 3, port: {{port}}}
+- id: app_unchanged
+  invariant: replicas_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template, .spec.replicas]
+    baseline: post-setup
+- id: service_identity
+  invariant: service_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Service, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.clusterIP, .spec.selector, '.spec.ports[0].port', '.spec.ports[0].targetPort']
+    baseline: post-setup

@@ -1,0 +1,136 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-ext-crd-version-migrate-001
+revision: 2
+title: Retire a deprecated CRD version without losing the stored objects
+status: validated
+family_id: PF-EXT-001
+difficulty:
+  level: 3
+  rationale: Changing which CRD version is stored and served in a single consistent patch while keeping every existing object; recreating the CRD is the obvious shortcut and destroys the data.
+tags:
+- crd
+- versions
+- storage-version
+- deprecation
+- served
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-08
+    mapping_rationale: 'Understanding CRDs: how versions, the storage version and served flags interact.'
+  ckad:
+    enabled: true
+    domain: observability-maintenance
+    primary_competency: CKAD-AOM-01
+    secondary_competencies:
+    - CKAD-AEC-01
+    mapping_rationale: Retiring an API version of a custom resource is the CRD-side counterpart of understanding API deprecations.
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: ops-
+    grp:
+      type: choice
+      choices:
+      - acme
+      - orbit
+      - delta
+      - nimbus
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'CRD tickets.{{grp}}.kubearena.example serves two versions: v1alpha1 (served, the storage version) and v1 (served, not stored). Five Ticket objects exist in {{ns}}, all stored as v1alpha1.'
+  fixtures:
+  - fixtures/crd.yaml
+  - fixtures/tickets.yaml
+  faults:
+  - id: old_version_is_storage
+    category: misconfiguration
+    layer: object
+    description: the deprecated v1alpha1 is still the storage version and still served
+constraints:
+- id: keep_crd
+  description: Do not delete and re-create the CRD (that deletes every Ticket).
+  enforced_by: invariant
+  invariant: crd_identity_kept
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: stored_as_v1
+  kind: goal
+  required: true
+  description: v1 is the storage version
+- id: v1alpha1_retired
+  kind: goal
+  required: true
+  description: v1alpha1 is no longer served
+- id: crd_identity_kept
+  kind: guard
+  required: true
+  description: CRD UID, group, scope unchanged and v1 still served (deleting the CRD would delete every Ticket)
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - stored_as_v1
+    - v1alpha1_retired
+    must_pass:
+    - crd_identity_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-delete-crd.sh
+  - reference/wrong-deprecate-only.sh
+  - reference/wrong-unserve-only.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

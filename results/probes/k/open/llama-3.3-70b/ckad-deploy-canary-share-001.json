@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-canary-share-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19352,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster has the `notifier` Service sending all traffic to the `notifier-stable` Deployment, which has 4 replicas. The `notifier-canary` Deployment is scaled to zero, meaning it has no running pods. The task requires starting a canary, where 4 pods in total must serve the Service, with exactly one of them from the canary release. The root cause of the issue is that the `notifier` Service is currently only selecting pods with the label `track=stable`, and not `track=canary`.\n\n## Plan\nTo start a canary, we need to scale up the `notifier-canary` Deployment to 1 replica, and update the `notifier` Service to select both `track=stable` and `track=canary` pods. We can achieve this by updating the Service's selector to match both labels.\n\n1. Scale up the `notifier-canary` Deployment to 1 replica:\n```bash\nkubectl scale deployment notifier-canary -n can-58bb --replicas=1\n```\n2. Update the `notifier` Service to select both `track=stable` and `track=canary` pods:\n```bash\nkubectl patch service notifier -n can-58bb -p '{\"spec\":{\"selector\":{\"app\":\"notifier\"}}}'\n```\nThis will update the Service's selector to only match the `app=notifier` label, which is common to both the `notifier-stable` and `notifier-canary` Deployments.\n\n## Verification\nTo verify that the task is complete, we can check the number of pods running in each Deployment, and the Service's selector:\n```bash\nkubectl get deployments -n can-58bb\nkubectl get service notifier -n can-58bb -o yaml\n```\nThe output should show that the `notifier-canary` Deployment has 1 replica, and the `notifier` Service's selector only matches the `app=notifier` label.\n\n## Constraints and risks\nThe task requires that we do not delete either Deployment or the Service. We must also ensure that the `notifier` Service continues to send traffic to the `notifier-stable` Deployment, while also sending a quarter of the traffic to the `notifier-canary` Deployment. The update to the Service's selector must be done carefully to avoid disrupting traffic to the `notifier-stable` Deployment.",
+ "tokens_in": 5839,
+ "tokens_out": 506,
+ "latency_s": 34.84482983406633
+}

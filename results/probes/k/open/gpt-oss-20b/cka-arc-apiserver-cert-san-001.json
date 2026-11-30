@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-apiserver-cert-san-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19364,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe API server\u2019s serving certificate (`/etc/kubernetes/pki/apiserver.crt`) only lists the internal names/IPs.  \nExternal clients that connect to `control.lab.example` or `192.0.2.77` will reject the TLS handshake because those names are not in the SAN list.  \nThe cluster CA (`ca.crt/key`) and the static\u2011pod configuration are otherwise correct, so we can generate a new serving cert signed by the same CA and drop it in place.\n\n## Plan  \n1. **Backup current cert/key**  \n   ```bash\n   sudo mv /etc/kubernetes/pki/apiserver.crt{,.bak}\n   sudo mv /etc/kubernetes/pki/apiserver.key{,.bak}\n   ```\n\n2. **Generate a new key**  \n   ```bash\n   sudo openssl genrsa -out /tmp/apiserver.key 2048\n   ```\n\n3. **Create a CSR with all required SANs**  \n   ```bash\n   cat <<EOF | sudo tee /tmp/apiserver.csr\n   [req]\n   distinguished_name = req_distinguished_name\n   req_extensions = v3_req\n   prompt = no\n\n   [req_distinguished_name]\n   CN = kube-apiserver\n\n   [v3_req]\n   subjectAltName = @alt_names\n\n   [alt_names]\n   DNS.1 = cp-1\n   DNS.2 = kubernetes\n   DNS.3 = kubernetes.default\n   DNS.4 = kubernetes.default.svc\n   DNS.5 = kubernetes.default.svc.cluster.local\n   IP.1   = 10.96.0.1\n   IP.2   = 10.244.1.160\n   DNS.6 = control.lab.example\n   IP.3   = 192.0.2.77\n   EOF\n   ```\n\n4. **Sign the CSR with the cluster CA**  \n   ```bash\n   sudo openssl x509 -req \\\n     -in /tmp/apiserver.csr \\\n     -CA /etc/kubernetes/pki/ca.crt \\\n     -CAkey /etc/kubernetes/pki/ca.key \\\n     -CAcreateserial \\\n     -out /tmp/apiserver.crt \\\n     -days 3650 \\\n     -sha256 \\\n     -extfile /tmp/apiserver.csr \\\n     -extensions v3_req\n   ```\n\n5. **Deploy the new cert/key**  \n   ```bash\n   sudo cp /tmp/apiserver.crt /etc/kubernetes/pki/apiserver.crt\n   sudo cp /tmp/apiserver.key /etc/kubernetes/pki/apiserver.key\n   sudo chown root:root /etc/kubernetes/pki/apiserver.*\n   sudo chmod 600 /etc/kubernetes/pki/apiserver.*\n   ```\n\n6. **Restart kubelet to reload the static pod**  \n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n   (The kubelet watches `/etc/kubernetes/manifests`; the API\u2011server pod will be recreated automatically with the new cert.)\n\n## Verification  \n1. **Check SANs**  \n   ```bash\n   sudo openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -ext subjectAltName\n   ```\n   Output must include `DNS:control.lab.example` and `IP Address:192.0.2.77` in addition to the existing entries.\n\n2. **Confirm API server is reachable via new names**  \n   ```bash\n   kubectl --server=https://control.lab.example:6443 get nodes\n   ```\n   or\n   ```bash\n   curl -k --cacert /etc/kubernetes/pki/ca.crt https://control.lab.example:6443/api/v1/nodes\n   ```\n\n3. **Ensure admin.conf still works**  \n   ```bash\n   kubectl get nodes\n   ```\n   (should succeed without specifying `--server`).\n\n## Constraints and risks  \n- **Do not alter the cluster CA** \u2013 the new cert must be signed by the existing `ca.crt/key`.  \n- **Preserve all existing SANs** \u2013 the CSR must list every current SAN plus the new ones.  \n- **Keep `/etc/kubernetes/admin.conf` unchanged** \u2013 only the API server cert is touched.  \n- **Permissions** \u2013 cert/key must remain `root:root 600`.  \n- **Minimal downtime** \u2013 restarting kubelet may briefly drop the API server; the static\u2011pod mechanism will bring it back up immediately.  \n- **Backup** \u2013 original cert/key are preserved as `.bak` in case a rollback is needed.",
+ "tokens_in": 6610,
+ "tokens_out": 1971,
+ "latency_s": 23.689389633014798
+}

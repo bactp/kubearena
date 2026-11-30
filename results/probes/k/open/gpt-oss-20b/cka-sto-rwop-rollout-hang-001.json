@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-rwop-rollout-hang-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21394,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Deployment is using a **RollingUpdate** strategy with  \n`maxSurge: 25%` and `maxUnavailable: 25%`.  \nWith a single replica this resolves to **0** for both values, so Kubernetes will **never create a new pod** until the old one is gone.  \nBecause the PVC `wiki-data` is `ReadWriteOncePod`, the running pod holds the claim, preventing the pending pod from scheduling.  \nThus the update is stuck: the new pod cannot start while the old pod is still running.\n\n## Plan  \n1. **Patch the Deployment** to allow the old pod to be terminated before a new one is created.  \n   ```bash\n   kubectl patch deployment wiki -n rwop-58bb \\\n     -p '{\"spec\":{\"strategy\":{\"rollingUpdate\":{\"maxSurge\":\"0\",\"maxUnavailable\":\"1\"}}}}'\n   ```\n2. **Wait for the rollout to finish**.  \n   ```bash\n   kubectl rollout status deployment/wiki -n rwop-58bb\n   ```\n3. **Verify** that the single running pod now has `RELEASE=7.2` and that `/data/release.txt` contains `7.2`.  \n   ```bash\n   POD=$(kubectl get pod -n rwop-58bb -l app=wiki -o jsonpath='{.items[0].metadata.name}')\n   kubectl exec -n rwop-58bb $POD -- cat /data/release.txt\n   ```\n\n## Verification  \n- `kubectl get deployment wiki -n rwop-58bb -o jsonpath='{.spec.strategy.rollingUpdate.maxSurge}'` \u2192 `0`  \n- `kubectl get deployment wiki -n rwop-58bb -o jsonpath='{.spec.strategy.rollingUpdate.maxUnavailable}'` \u2192 `1`  \n- `kubectl get pod -n rwop-58bb -l app=wiki -o wide` shows **1** running pod.  \n- `kubectl exec -n rwop-58bb $(kubectl get pod -l app=wiki -o jsonpath='{.items[0].metadata.name}') -- cat /data/release.txt` outputs `7.2`.  \n- `kubectl rollout status deployment/wiki -n rwop-58bb` reports *successfully rolled out*.\n\n## Constraints and risks  \n- **PVC must not be deleted or recreated** \u2013 the patch only changes the Deployment strategy.  \n- **Only one replica** is maintained; the new strategy guarantees that the pod count never exceeds 1.  \n- **No rollback** is performed; the new revision (7.2) is kept.  \n- The change prevents future hangs by ensuring the old pod is terminated before a new pod is scheduled, respecting the `ReadWriteOncePod` access mode.",
+ "tokens_in": 6660,
+ "tokens_out": 1546,
+ "latency_s": 12.840554811060429
+}

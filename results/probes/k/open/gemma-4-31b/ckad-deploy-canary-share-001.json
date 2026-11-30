@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-canary-share-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19352,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `notifier` Service currently uses a selector `app=notifier,track=stable`, which restricts traffic exclusively to the `notifier-stable` Deployment. The `notifier-canary` Deployment is scaled to 0 replicas. To achieve a 1:3 canary split (1 canary pod, 3 stable pods), the Service selector must be broadened to include both deployments, and the replica counts must be adjusted.\n\n## Plan\n1. **Update the Service selector**: Remove the `track=stable` label from the `notifier` Service so it targets all pods with `app=notifier`.\n   ```bash\n   kubectl patch svc notifier -n can-58bb -p '{\"spec\":{\"selector\":{\"app\":\"notifier\"}}}'\n   ```\n2. **Scale the canary Deployment**: Increase `notifier-canary` to 1 replica.\n   ```bash\n   kubectl scale deploy notifier-canary -n can-58bb --replicas=1\n   ```\n3. **Scale the stable Deployment**: Decrease `notifier-stable` to 3 replicas to maintain a total of 4 pods.\n   ```bash\n   kubectl scale deploy notifier-stable -n can-58bb --replicas=3\n   ```\n\n## Verification\n1. **Check Pod counts**: Verify there are exactly 4 pods running (1 canary, 3 stable).\n   ```bash\n   kubectl get pods -n can-58bb -l app=notifier\n   ```\n2. **Check Service Endpoints**: Verify the Service `notifier` has 4 endpoints.\n   ```bash\n   kubectl get endpoints notifier -n can-58bb\n   ```\n3. **Verify Distribution**: (Optional/Conceptual) Curl the service multiple times to see a mix of \"stable\" and \"canary\" responses.\n\n## Constraints and risks\n- **Constraint**: No Deployments or Services were deleted.\n- **Risk**: During the transition (between patching the service and scaling), there might be a brief moment where 4 stable pods are serving traffic, or if scaled first, 5 pods total. The order provided minimizes the impact on the requested ratio.\n- **Risk**: Broadening the selector will immediately send traffic to any pod with `app=notifier`; scaling the canary to 1 first ensures the pod is ready before it receives traffic.",
+ "tokens_in": 6544,
+ "tokens_out": 495,
+ "latency_s": 30.072692445479333
+}

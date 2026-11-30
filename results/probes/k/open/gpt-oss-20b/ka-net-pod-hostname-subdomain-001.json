@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-pod-hostname-subdomain-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21055,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe headless Service `nodes` exposes the single `db` pod, but its DNS name is  \n`db-764964b9c9-lz2tk.nodes.mesh-58bb.svc.cluster.local`.  \nThe required stable name `anchor.nodes.mesh-58bb.svc.cluster.local` does not exist, so any lookup for it fails.  \nThe pod\u2019s hostname is set to `db-0` by the Deployment; we cannot change the Deployment, but the DNS name itself can be made to point to the pod.  \n\n## Plan  \nCreate a second headless Service named **anchor** that selects the same pod.  \nA headless Service with `clusterIP: None` automatically creates a DNS A record for the Service name, giving the desired stable hostname.\n\n```bash\n# Create the headless Service that will provide the stable DNS name\nkubectl -n mesh-58bb create service anchor \\\n  --cluster-ip None \\\n  --selector app=db \\\n  --port 80 \\\n  --target-port 80\n```\n\n*No changes are made to the existing `nodes` Service or to the Deployments.*\n\n## Verification  \n1. **DNS resolution** \u2013 from the `client` pod:\n\n```bash\nkubectl -n mesh-58bb exec client-6cbb9d9ffb-k8vs4 -- nslookup anchor.nodes.mesh-58bb.svc.cluster.local\n```\n\n   The output should show the IP of the `db` pod (e.g. `192.168.193.142`).\n\n2. **Connectivity** \u2013 still from the `client` pod:\n\n```bash\nkubectl -n mesh-58bb exec client-6cbb9d9ffb-k8vs4 -- curl -s http://anchor.nodes.mesh-58bb.svc.cluster.local\n```\n\n   The response should be the health page of the `db` pod (`/healthz`).\n\n3. **Hostname check** \u2013 the pod\u2019s hostname is still `db-0`, but the DNS name `anchor` is now the stable hostname that other applications can use.  \n   (No change to the pod\u2019s hostname is required by the task.)\n\nIf both DNS resolution and HTTP connectivity succeed, the task is complete.  \n\n## Constraints and risks  \n- **Do not modify** the existing `nodes` Service or the `db`/`client` Deployments.  \n- The solution only adds a new Service; it does not affect traffic routing or pod scheduling.  \n- No changes to CoreDNS or cluster configuration are required.  \n- The new Service is headless (`clusterIP: None`), so it does not allocate an IP and does not alter load\u2011balancing behavior.",
+ "tokens_in": 6385,
+ "tokens_out": 3310,
+ "latency_s": 27.77445014938712
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-released-pv-reuse-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18470,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- The PVC `records-claim` requests the (non\u2011existent) StorageClass **archive** \u2192 the controller tries dynamic provisioning and fails (`storageclass.storage.k8s.io \"archive\" not found`).  \n- A static PV `records\u2011vol` already exists with the same `storageClassName: archive` and a `claimRef` that still points to the PVC, but the PV is in **Released** state, so it is not considered available for binding.  \n- Because the StorageClass is missing and the PV still thinks it is bound to the PVC, the PVC stays **Pending** and the Deployment cannot start.\n\n**## Plan**  \n\n1. **Create the missing StorageClass (static, no provisioner).**  \n   ```bash\n   cat <<EOF | kubectl apply -f -\n   apiVersion: storage.k8s.io/v1\n   kind: StorageClass\n   metadata:\n     name: archive\n   provisioner: kubernetes.io/no-provisioner\n   volumeBindingMode: Immediate\n   reclaimPolicy: Retain\n   EOF\n   ```\n\n2. **Make the existing PV available for a new bind.**  \n   Remove the stale `claimRef` (the PV is still marked as bound).  \n   ```bash\n   kubectl patch pv records-vol -p '{\"spec\":{\"claimRef\":null}}' --type=merge\n   ```\n\n   *The PV still retains its `storageClassName: archive`, capacity, access mode, and hostPath \u2013 all unchanged, satisfying the PVC.*\n\n3. **Let the controller bind the PVC.**  \n   No further action is required; after the SC exists and the PV is `Available`, the PVC will automatically bind.\n\n**## Verification**  \n\n```bash\n# 1. PVC should be bound to the PV\nkubectl -n data-58bb get pvc records-claim -o wide\n# Expected: STATUS = Bound, VOLUME = records-vol\n\n# 2. PV should be in Bound state\nkubectl get pv records-vol -o jsonpath='{.status.phase}'\n# Expected: Bound\n\n# 3. Deployment pod should start\nkubectl -n data-58bb get pod -l app=records -o wide\n# Expected: STATUS = Running (or at least Ready=1/1)\n\n# 4. Verify data persists (optional)\nkubectl -n data-58bb exec pod/$(kubectl -n data-58bb get pod -l app=records -o jsonpath='{.items[0].metadata.name}') -- cat /data/ledger.log\n# Should show timestamps written by the container.\n```\n\n**## Constraints and risks**  \n\n- **Do not delete or recreate** the PV `records-vol` \u2013 we only edit its `spec.claimRef`.  \n- **Do not delete or recreate** the PVC `records-claim` \u2013 we keep the same object, only let it bind.  \n- **Do not change** the PV\u2019s `persistentVolumeReclaimPolicy` or its `hostPath` \u2013 the patch touches only `claimRef`.  \n- Adding a new StorageClass is allowed; it does not affect existing resources.  \n- The only risk is a temporary period where the PV is unbound; however, no other workloads reference it, so data remains untouched.",
+ "tokens_in": 5797,
+ "tokens_out": 1298,
+ "latency_s": 17.477271401323378
+}

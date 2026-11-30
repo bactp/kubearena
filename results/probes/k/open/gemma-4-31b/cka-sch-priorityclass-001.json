@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-priorityclass-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15621,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `reconciler` Deployment in namespace `prio-58bb` currently has no `priorityClassName` defined in its pod template. Consequently, its pods are assigned the default priority. To ensure these business-critical pods are favored by the scheduler, a custom `PriorityClass` must be created and associated with the Deployment.\n\n## Plan\n1. **Create the PriorityClass**: Define a `PriorityClass` named `tier-one` with a value of `500000`. Set `globalDefault: false` to ensure it does not become the default for other pods.\n   ```yaml\n   apiVersion: scheduling.k8s.io/v1\n   kind: PriorityClass\n   metadata:\n     name: tier-one\n   value: 500000\n   globalDefault: false\n   description: \"Business critical workloads\"\n   ```\n   Command: `kubectl apply -f priorityclass.yaml`\n\n2. **Update the Deployment**: Patch the `reconciler` Deployment in namespace `prio-58bb` to include `priorityClassName: tier-one` in the pod spec.\n   Command: \n   ```bash\n   kubectl patch deployment reconciler -n prio-58bb -p '{\"spec\":{\"template\":{\"spec\":{\"priorityClassName\":\"tier-one\"}}}}'\n   ```\n\n## Verification\n1. **Verify PriorityClass**: Check that the `PriorityClass` exists with the correct value and is not the default.\n   Command: `kubectl get priorityclass tier-one -o yaml`\n   Expected: `value: 500000` and `globalDefault: false`.\n\n2. **Verify Pods**: Check that the new pods created by the Deployment have the correct priority.\n   Command: `kubectl get pods -n prio-58bb -o jsonpath='{.items[*].spec.priorityClassName}'`\n   Expected: `tier-one` for all reconciler pods.\n\n3. **Verify Scheduling Priority**: Check the actual priority value assigned to the pods.\n   Command: `kubectl get pods -n prio-58bb -o jsonpath='{.items[*].spec.priority}'`\n   Expected: `500000`.\n\n## Constraints and risks\n- **Global Default**: The `globalDefault` field must be `false` to avoid affecting other workloads in the cluster.\n- **Pod Restart**: Updating the Deployment template will trigger a rolling update, causing pods to be recreated. This is expected behavior for applying priority changes.\n- **Namespace**: Ensure all Deployment modifications are targeted specifically at the `prio-58bb` namespace.",
+ "tokens_in": 5699,
+ "tokens_out": 573,
+ "latency_s": 32.64958604890853
+}

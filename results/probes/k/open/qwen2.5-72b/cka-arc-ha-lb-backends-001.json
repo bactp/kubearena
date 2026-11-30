@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-ha-lb-backends-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 9991,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the HAProxy configuration on `base`. The load balancer is configured with an incorrect backend address for one of the control plane nodes, which is causing traffic to be routed incorrectly. This is evident because `kubectl` on `base` is only reaching one API server, even though both `cp-1` and `cp-3` are healthy. The `cp-2` node is in maintenance, and its API server manifest has been moved, but it is still listed as a backend in the load balancer configuration. The correct addresses for the control plane nodes are:\n- `cp-1`: 10.244.1.7\n- `cp-2`: 10.244.1.239\n- `cp-3`: 10.244.2.140\n\nHowever, the load balancer is likely using an incorrect address for one of these nodes, causing the misrouting.\n\n## Plan\n1. **Identify the incorrect backend address**:\n   - Check the current HAProxy configuration on `base` to identify the incorrect backend address.\n   - The configuration file is located at `/etc/haproxy/haproxy.cfg`.\n\n2. **Update the HAProxy configuration**:\n   - Correct the backend addresses to match the actual internal IPs of the control plane nodes.\n   - Ensure that `cp-2` is still listed but marked as disabled or in maintenance mode.\n\n3. **Restart HAProxy**:\n   - Restart the HAProxy service to apply the changes.\n   - Ensure HAProxy is running and enabled.\n\n4. **Write the reachable backends to a file**:\n   - Use `kubectl` to test the connection to the API server and determine which backends are reachable.\n   - Write the names of the reachable backends to `/home/ubuntu/lb-backends.txt`.\n\n### Commands\n```sh\n# Step 1: Identify the incorrect backend address\ncat /etc/haproxy/haproxy.cfg\n\n# Step 2: Update the HAProxy configuration\nsudo sed -i 's/10\\.244\\.1\\.239/10.244.1.239 # cp-2 disabled/g' /etc/haproxy/haproxy.cfg\nsudo sed -i 's/10\\.244\\.2\\.140/10.244.2.140/g' /etc/haproxy/haproxy.cfg\nsudo sed -i 's/10\\.244\\.1\\.7/10.244.1.7/g' /etc/haproxy/haproxy.cfg\n\n# Step 3: Restart HAProxy\nsudo systemctl restart haproxy\nsudo systemctl enable haproxy\n\n# Step 4: Write the reachable backends to a file\nkubectl get endpoints -n kube-system | grep kubernetes | awk '{print $2}' > /home/ubuntu/lb-backends.txt\n```\n\n### Example Configuration Update\n```cfg\nbackend k8s-api\n    balance roundrobin\n    option tcp-check\n    tcp-check connect\n    server cp-1 10.244.1.7:6443 check\n    server cp-2 10.244.1.239:6443 check disabled\n    server cp-3 10.244.2.140:6443 check\n```\n\n## Verification\n1. **Check the updated HAProxy configuration**:\n   ```sh\n   cat /etc/haproxy/haproxy.cfg\n   ```\n   - The configuration should show the correct backend addresses for `cp-1` and `cp-3`, and `cp-2` should be marked as disabled.\n\n2. **Verify HAProxy service status**:\n   ```sh\n   sudo systemctl status haproxy\n   ```\n   - The service should be active and running.\n\n3. **Check the reachable backends**:\n   ```sh\n   kubectl get endpoints -n kube-system | grep kubernetes\n   ```\n   - The output should show `cp-1` and `cp-3` as reachable backends.\n\n4. **Check the content of `/home/ubuntu/lb-backends.txt`**:\n   ```sh\n   cat /home/ubuntu/lb-backends.txt\n   ```\n   - The file should contain:\n     ```\n     cp-1\n     cp-3\n     ```\n\n## Constraints and risks\n- **Constraints**:\n  - `cp-2` must remain in maintenance mode, and its API server manifest must stay in `/root/maintenance/`.\n  - The kubeconfig on `base` must continue to point at `k8s-api:6443`.\n  - HAProxy must be running and enabled after the changes.\n\n- **Risks**:\n  - Incorrectly updating the HAProxy configuration could cause the load balancer to fail, leading to downtime for the API server.\n  - Restarting HAProxy could temporarily disrupt traffic to the API server, but this is minimal if done correctly.\n  - Ensuring that `cp-2` remains disabled during maintenance is crucial to avoid unintended traffic routing.",
+ "tokens_in": 3354,
+ "tokens_out": 1096,
+ "latency_s": 75.28694011400512
+}

@@ -1,0 +1,76 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-sto-rwop-rollout-hang-001
+criteria:
+  - id: release_new
+    invariant: update_finished
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: net.http
+      from: {namespace: ka-probe}
+      url: "http://{{app}}.{{ns}}.svc.cluster.local/release.txt"
+      expect: reachable
+      status: 200
+      body_regex: '^{{v2}}\s*$'
+      attempts: 4
+      timeout_seconds: 3
+
+  - id: rollout_done
+    invariant: update_finished
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+
+  - id: template_new_release
+    invariant: not_rolled_back
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].env", op: regex, value: "'RELEASE', 'value': '{{v2}}'"}
+
+  - id: no_surge_pod
+    invariant: updates_cannot_hang
+    required: true
+    failure_class: partial-configuration
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: .spec.strategy, op: regex, value: "'type': 'Recreate'|'maxSurge': (0|'0%')[,}]"}
+
+  - id: journal_kept
+    invariant: data_preserved
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check:
+      type: net.http
+      from: {namespace: ka-probe}
+      url: "http://{{app}}.{{ns}}.svc.cluster.local/index.html"
+      expect: reachable
+      status: 200
+      body_regex: '^{{app}} journal {{token}}\s*$'
+      attempts: 2
+      timeout_seconds: 3
+
+  - id: claim_same
+    invariant: data_preserved
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: PersistentVolumeClaim, name: "{{app}}-data", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.accessModes, .spec.volumeName], baseline: post-setup}
+
+  - id: claim_rwop
+    invariant: data_preserved
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-data", namespace: "{{ns}}"}, jsonpath: .spec.accessModes, op: eq, value: [ReadWriteOncePod]}
+
+  - id: workload_same
+    invariant: workload_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.replicas, .spec.template.spec.volumes, ".spec.template.spec.containers[0].image", ".spec.template.spec.containers[0].command", ".spec.template.spec.containers[0].volumeMounts"], baseline: post-setup}
+
+  - id: svc_same
+    invariant: workload_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.selector, .spec.ports], baseline: post-setup}

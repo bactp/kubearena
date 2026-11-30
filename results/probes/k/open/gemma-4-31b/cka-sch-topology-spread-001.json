@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-topology-spread-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18509,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `sessions` Deployment in namespace `spr-58bb` is currently pinned to rack `r1` via a `nodeSelector` (`rack: r1`). This forces all 4 replicas onto node `w-1`, violating the requirement for an even spread across racks. To ensure the number of pods per rack differs by no more than one and that pods remain unscheduled if this rule is broken, a **Topology Spread Constraint** with `whenUnsatisfiable: DoNotSchedule` is required.\n\n## Plan\n1.  **Edit the Deployment**: Remove the `nodeSelector` and add a `topologySpreadConstraints` configuration.\n2.  **Apply the change**: Use `kubectl patch` to update the Deployment.\n\n```bash\nkubectl patch deployment sessions -n spr-58bb --type='json' -p='[\n  {\"op\": \"remove\", \"path\": \"/spec/template/spec/nodeSelector\"},\n  {\"op\": \"add\", \"path\": \"/spec/template/spec/topologySpreadConstraints\", \"value\": [\n    {\n      \"maxSkew\": 1,\n      \"topologyKey\": \"rack\",\n      \"whenUnsatisfiable\": \"DoNotSchedule\",\n      \"labelSelector\": {\n        \"matchLabels\": {\n          \"app\": \"sessions\"\n        }\n      }\n    }\n  ]}\n]'\n```\n\n## Verification\n1.  **Check Pod Distribution**: Run `kubectl get pods -n spr-58bb -o wide`.\n    *   **Expected Result**: 2 pods should be on `w-1` (rack r1) and 2 pods should be on `w-2` (rack r2).\n2.  **Verify Deployment Spec**: Run `kubectl get deploy sessions -n spr-58bb -o yaml`.\n    *   **Expected Result**: `nodeSelector` is gone, and `topologySpreadConstraints` is present with `maxSkew: 1` and `whenUnsatisfiable: DoNotSchedule`.\n\n## Constraints and risks\n*   **Constraint**: The `whenUnsatisfiable` field must be `DoNotSchedule` to ensure the rule is a guarantee (hard constraint) rather than a preference.\n*   **Constraint**: The `topologyKey` must be `rack` to match the node labels.\n*   **Risk**: Since the Deployment uses `strategy: Recreate`, there will be a brief period of downtime as all pods are terminated before new ones are scheduled.\n*   **Risk**: If one node becomes unavailable, the scheduler will not be able to place more than 3 pods total (2 on the healthy node, 1 on the failed node's \"slot\" to maintain skew $\\le 1$), potentially leaving pods unscheduled.",
+ "tokens_in": 6544,
+ "tokens_out": 592,
+ "latency_s": 33.4417630052194
+}

@@ -1,0 +1,153 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ckad-ext-cr-validation-fix-001
+revision: 1
+title: 'A custom resource manifest is rejected by its CRD: read the schema and fix the manifest, not the CRD'
+status: validated
+difficulty:
+  level: 2
+  rationale: Three independent defects (version, field type, enum case, a misspelt required field) are reported one at a time by the API server; the schema must be read with kubectl explain, and loosening
+    the CRD is the tempting shortcut.
+tags:
+- crd
+- custom-resource
+- validation
+- kubectl-explain
+- node-file
+profiles:
+  cka:
+    enabled: false
+  ckad:
+    enabled: true
+    domain: environment-config-security
+    primary_competency: CKAD-AEC-01
+    mapping_rationale: Creating a custom resource that conforms to a CustomResourceDefinition's schema.
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: cr-
+    tbl:
+      type: choice
+      choices:
+      - window
+      - patio
+      - corner
+      - bar
+    size:
+      type: choice
+      choices:
+      - 4
+      - 6
+      - 8
+    email:
+      type: choice
+      choices:
+      - desk@example.test
+      - hello@example.test
+      - host@example.test
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: The CRD reservations.booking.kubearena.example (v1) is installed. ~/reservation-lab/booking.yaml on the workstation names a non-existent version, has a string where an integer is required,
+    a slot in the wrong case, and a misspelt required field.
+  faults:
+  - id: bad_version
+    category: wrong-reference
+    layer: object
+    description: apiVersion names v1beta1, which the CRD does not define
+  - id: bad_type
+    category: misconfiguration
+    layer: object
+    description: partySize is a string
+  - id: bad_enum
+    category: misconfiguration
+    layer: object
+    description: 'slot: Dinner instead of dinner'
+  - id: bad_field
+    category: misconfiguration
+    layer: object
+    description: contact.mail instead of the required contact.email
+constraints:
+- id: keep_crd
+  description: Do not change the CustomResourceDefinition.
+  enforced_by: invariant
+  invariant: crd_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: reservation_created
+  kind: goal
+  required: true
+  description: Reservation booking-{{tbl}} exists in namespace {{ns}}
+- id: values_correct
+  kind: goal
+  required: true
+  description: It has party size {{size}} (integer), slot dinner, contact email {{email}} and the original notes
+- id: crd_untouched
+  kind: guard
+  required: true
+  description: The CRD's spec is unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - reservation_created
+    - values_correct
+    must_pass:
+    - crd_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 30
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-relax-crd.sh
+  - reference/wrong-values.sh
+  - reference/wrong-name.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

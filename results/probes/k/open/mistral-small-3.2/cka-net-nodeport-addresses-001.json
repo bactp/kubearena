@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-nodeport-addresses-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20511,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the `kube-proxy` configuration has the `nodePortAddresses` field set to `203.0.113.0/24`, which restricts NodePort services to only be accessible on IP addresses within that subnet. The node `cp-1` has an internal IP of `10.244.2.51`, which is not within the `203.0.113.0/24` range. This is why the `docs` service is not reachable on `http://cp-1:32130/` from your workstation.\n\n## Plan\nTo fix this issue, you need to update the `kube-proxy` ConfigMap to remove the `nodePortAddresses` restriction. Here are the steps:\n\n1. Edit the `kube-proxy` ConfigMap in the `kube-system` namespace:\n   ```sh\n   kubectl -n kube-system edit configmap kube-proxy\n   ```\n2. Remove the `nodePortAddresses` field from the configuration:\n   ```yaml\n   data:\n     config.conf: |-\n       apiVersion: kubeproxy.config.k8s.io/v1alpha1\n       bindAddress: 0.0.0.0\n       bindAddressHardFail: false\n       clientConnection:\n         acceptContentTypes: \"\"\n         burst: 0\n         contentType: \"\"\n         kubeconfig: /var/lib/kube-proxy/kubeconfig.conf\n         qps: 0\n       clusterCIDR: 192.168.0.0/16\n       configSyncPeriod: 0s\n       conntrack:\n         maxPerCore: null\n         min: null\n         tcpBeLiberal: false\n         tcpCloseWaitTimeout: null\n         tcpEstablishedTimeout: null\n         udpStreamTimeout: 0s\n         udpTimeout: 0s\n       detectLocal:\n         bridgeInterface: \"\"\n         interfaceNamePrefix: \"\"\n       detectLocalMode: \"\"\n       enableProfiling: false\n       healthzBindAddress: \"\"\n       hostnameOverride: \"\"\n       iptables:\n         localhostNodePorts: null\n         masqueradeAll: false\n         masqueradeBit: null\n         minSyncPeriod: 0s\n         syncPeriod: 0s\n       ipvs:\n         excludeCIDRs: null\n         minSyncPeriod: 0s\n         scheduler: \"\"\n         strictARP: false\n         syncPeriod: 0s\n         tcpFinTimeout: 0s\n         tcpTimeout: 0s\n         udpTimeout: 0s\n       kind: KubeProxyConfiguration\n       logging:\n         flushFrequency: 0\n         options:\n           json:\n             infoBufferSize: \"0\"\n           text:\n             infoBufferSize: \"0\"\n         verbosity: 0\n       metricsBindAddress: \"\"\n       mode: \"\"\n       nftables:\n         masqueradeAll: false\n         masqueradeBit: null\n         minSyncPeriod: 0s\n         syncPeriod: 0s\n       oomScoreAdj: null\n       portRange: \"\"\n       showHiddenMetricsForVersion: \"\"\n       winkernel:\n         enableDSR: false\n         forwardHealthCheckVip: false\n         networkName: \"\"\n         rootHnsEndpointName: \"\"\n         sourceVip: \"\"\n   ```\n3. Save the changes and exit the editor. This will trigger a rolling restart of the `kube-proxy` pods.\n\n## Verification\nTo verify that the `docs` service is now reachable on `http://cp-1:32130/`, you can run the following command from your workstation:\n```sh\ncurl http://cp-1:32130/\n```\nYou should see the response `docs-ok` from the service.\n\nAdditionally, you can check the status of the `kube-proxy` pods to ensure they are running:\n```sh\nkubectl -n kube-system get pods -l k8s-app=kube-proxy\n```\nAll `kube-proxy` pods should be in the `Running` state.\n\n## Constraints and risks\n- **Constraints**:\n  - Do not change the Service or the Deployments.\n  - Do not delete or edit the DaemonSet of the component at fault (restarting its pods is fine).\n  - Do not delete its configuration objects.\n\n- **Risks**:\n  - Editing the `kube-proxy` ConfigMap will cause a rolling restart of the `kube-proxy` pods, which might temporarily disrupt network connectivity for services in the cluster.\n  - Ensure that the changes are applied correctly to avoid any misconfigurations that could affect the cluster's network functionality.",
+ "tokens_in": 7055,
+ "tokens_out": 1017,
+ "latency_s": 40.7032501809299
+}

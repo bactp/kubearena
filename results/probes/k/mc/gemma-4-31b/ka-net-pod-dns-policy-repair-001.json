@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ka-net-pod-dns-policy-repair-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17904,
+ "n_options": 4,
+ "correct": "C",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The `client` Deployment in the `dns-7de9` namespace is currently configured with `dnsPolicy: None` and a custom `dnsConfig`. This configuration overrides the default Kubernetes DNS behavior, pointing the nameserver to `192.0.2.53` (a non-existent or incorrect IP for the cluster's DNS) and setting the search domain to `legacy.corp.invalid`. Because of this, the client cannot resolve the short name `search` to the `search` Service's ClusterIP.\n\nTo fix this, the `dnsPolicy` must be changed back to `ClusterFirst` (the default for pods) and the overriding `dnsConfig` must be removed. This allows the pod to use the cluster's CoreDNS service and the standard search paths (e.g., `dns-7de9.svc.cluster.local`), enabling the resolution of the short name `search`.\n\n- **Script A** just scales the deployment to 0.\n- **Script B** sets `dnsPolicy` to `Default`, which inherits the DNS configuration from the node (usually not the cluster DNS).\n- **Script C** sets `dnsPolicy` to `ClusterFirst` and removes the `dnsConfig`, which is the correct way to restore standard Kubernetes DNS resolution.\n- **Script D** removes `dnsConfig` but leaves `dnsPolicy: None`, which means the pod will have no DNS configuration at all.\n\nCorrect Script: C\n\nC",
+ "tokens_in": 6177,
+ "tokens_out": 311,
+ "latency_s": 28.570694382302463,
+ "choice": "C",
+ "correct_choice": true
+}

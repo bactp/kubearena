@@ -1,0 +1,126 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-sto-pv-pvc-static-create-001
+revision: 1
+title: Provision a PersistentVolume by hand, claim it and mount it in a Pod
+status: validated
+family_id: PF-STO-002
+difficulty:
+  level: 2
+  rationale: 'PersistentVolume and PersistentVolumeClaim have no imperative create; static binding needs matching class, size and access mode, and a claim without the class would be satisfied dynamically by another volume.'
+tags:
+- pv
+- pvc
+- static-provisioning
+- storageclass
+- reclaim-policy
+- manifest
+profiles:
+  cka:
+    enabled: true
+    domain: storage
+    primary_competency: CKA-STO-03
+    mapping_rationale: 'Creating and binding PersistentVolumes and claims, with an explicit reclaim policy.'
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-04
+    mapping_rationale: 'Using persistent volumes from a Pod.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: sv-}
+    app: {type: choice, choices: [warehouse, archive, ledger, mediahub]}
+    sc: {type: choice, choices: [cold-tier, manual-disk, slow-local]}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Namespace {{ns}} is empty. The default StorageClass standard provisions dynamically; there is no StorageClass named {{sc}}.'
+  faults:
+  - id: missing_storage
+    category: missing-resource
+    layer: storage
+    description: 'no volume, no claim, no pod'
+constraints:
+- id: static_binding
+  description: 'The claim must bind to the volume you create, not to a dynamically provisioned one.'
+  enforced_by: invariant
+  invariant: claim_binds_prepared_volume
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: volume_defined
+  kind: goal
+  required: true
+  description: 'PV {{app}}-vol: 3Gi, ReadWriteOnce, class {{sc}}, reclaim Retain, hostPath /mnt/kubearena/{{app}}'
+- id: claim_binds_prepared_volume
+  kind: goal
+  required: true
+  description: 'PVC {{app}}-claim (2Gi, RWO, class {{sc}}) is Bound to {{app}}-vol'
+- id: pod_uses_claim
+  kind: goal
+  required: true
+  description: 'Pod {{app}} is Ready and mounts the claim at /srv/data'
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - volume_defined
+    - claim_binds_prepared_volume
+    - pod_uses_claim
+    must_pass:
+      []
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-claim-without-class.sh
+  - reference/wrong-class-mismatch.sh
+  - reference/wrong-reclaim-delete.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,78 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-node-swap-enabled-001
+criteria:
+- id: kubelet_active
+  invariant: kubelet_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.systemd
+    node: w-1
+    unit: kubelet.service
+    active: true
+- id: no_swap_now
+  invariant: swap_off_now
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: w-1
+    cmd: test "$(swapon --show --noheadings | wc -l)" -eq 0 && echo noswap
+    stdout_regex: ^noswap$
+- id: no_swap_fstab
+  invariant: swap_off_persistent
+  required: true
+  failure_class: not-persistent
+  check:
+    type: node.file
+    node: w-1
+    path: /etc/fstab
+    not_regex: ^[^#\n]*\sswap\s
+- id: node_is_ready
+  invariant: node_ready
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: k8s.condition
+    resource:
+      kind: Node
+      name: w-1
+    condition: Ready
+    status: 'True'
+- id: node_uid
+  invariant: node_object_kept
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: k8s.unchanged
+    resource:
+      kind: Node
+      name: w-1
+    scope: jsonpaths
+    jsonpaths:
+    - .metadata.uid
+- id: node_schedulable
+  invariant: node_object_kept
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: k8s.field
+    resource:
+      kind: Node
+      name: w-1
+    jsonpath: .spec.unschedulable
+    op: ne
+    value: true
+- id: kubelet_cfg
+  invariant: kubelet_config_intact
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: node.file
+    node: w-1
+    path: /var/lib/kubelet/config.yaml
+    regex: '(?s)\A(?=.*^cgroupDriver: systemd$)(?=.*^staticPodPath: /etc/kubernetes/manifests$)(?=.*^authorization:\s*\n\s+mode: Webhook$)(?=.*^clusterDomain: cluster\.local$)(?=.*^authentication:)'
+    not_regex: '^\s*failSwapOn:'

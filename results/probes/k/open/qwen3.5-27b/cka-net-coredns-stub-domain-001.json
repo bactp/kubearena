@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-coredns-stub-domain-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17365,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe CoreDNS configuration in `kube-system` forwards queries for `factory.lan` to a hardcoded pod IP (`192.168.193.138`) on a non-standard port (`1053`). This IP belonged to a previous instance of the `resolver` pod. After the team redeployed the DNS server, the new pod received a different IP (`192.168.193.141`), causing lookups to fail. Additionally, the configuration uses port `1053` instead of the standard DNS port `53` exposed by the `resolver` Service. Hardcoding pod IPs is fragile; the configuration must use the stable ClusterIP of the `resolver` Service (`10.96.186.53`) on port `53` to survive pod rescheduling.\n\n## Plan\n1. Update the `coredns` ConfigMap in `kube-system` to forward `factory.lan` queries to the `resolver` Service's ClusterIP (`10.96.186.53`) on port `53`.\n2. Apply the updated ConfigMap.\n3. Restart the CoreDNS pods to load the new configuration.\n\n**Commands:**\n```bash\nkubectl -n kube-system edit configmap coredns\n# In the editor, change the block:\n# factory.lan:53 {\n#     errors\n#     cache 30\n#     forward . 192.168.193.138:1053\n# }\n# To:\n# factory.lan:53 {\n#     errors\n#     cache 30\n#     forward . 10.96.186.53:53\n# }\n# Save and exit.\n\nkubectl -n kube-system rollout restart deployment/coredns\n```\n\n## Verification\n1. Confirm CoreDNS pods are running and ready:\n   ```bash\n   kubectl -n kube-system get pods -l k8s-app=kube-dns\n   ```\n   *Expected:* All pods show `1/1` Ready.\n\n2. Test resolution from a client pod:\n   ```bash\n   kubectl -n apps-7ee9 exec -it deploy/client -- nslookup gateway.factory.lan\n   ```\n   *Expected:* Returns the IP address of the `gateway` (or the resolver's response) without error.\n\n3. Verify general DNS still works:\n   ```bash\n   kubectl -n apps-7ee9 exec -it deploy/client -- nslookup kubernetes.default\n   ```\n   *Expected:* Returns the Kubernetes API server IP.\n\n## Constraints and risks\n- **No changes to `apps-7ee9-dns`**: The plan only modifies `kube-system`, respecting the constraint that the team's DNS data and deployment remain untouched.\n- **Stability**: Using the Service ClusterIP (`10.96.186.53`) ensures DNS resolution persists even if the `resolver` pods are rescheduled or replaced, as the Service IP remains constant.\n- **Forwarding**: The `forward . /etc/resolv.conf` block for the root zone `.` is preserved, ensuring all other queries continue to use the node's resolver.\n- **Risk**: If the `resolver` Service is deleted or its ClusterIP changes (unlikely without manual intervention), DNS for `factory.lan` will break again. However, this is the standard Kubernetes pattern for internal service discovery.",
+ "tokens_in": 6481,
+ "tokens_out": 759,
+ "latency_s": 21.60010511148721
+}

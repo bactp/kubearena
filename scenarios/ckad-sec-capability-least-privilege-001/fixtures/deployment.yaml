@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: {{app}}}
+  template:
+    metadata:
+      labels: {app: {{app}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        sysctls:
+          - {name: net.ipv4.ip_unprivileged_port_start, value: "1024"}
+      containers:
+        - name: web
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              mkdir -p /tmp/site
+              echo "port=80 unpriv_start=$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start) nnp=$(grep NoNewPrivs /proc/self/status | cut -f2) capbnd=$(grep CapBnd /proc/self/status | cut -f2)" > /tmp/site/index.html
+              echo ok > /tmp/site/healthz
+              exec httpd -f -p 80 -h /tmp/site
+          ports:
+            - {containerPort: 80}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 80}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]

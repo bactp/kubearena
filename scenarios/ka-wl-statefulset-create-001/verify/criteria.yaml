@@ -1,0 +1,62 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-wl-statefulset-create-001
+criteria:
+- id: replicas
+  invariant: statefulset_spec
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: StatefulSet, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.replicas', op: eq, value: 3}
+- id: governing_service
+  invariant: statefulset_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: StatefulSet, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.serviceName', op: eq, value: "{{app}}"}
+- id: ordered
+  invariant: statefulset_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: StatefulSet, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.podManagementPolicy', op: eq, value: OrderedReady}
+- id: claim_template_name
+  invariant: statefulset_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: StatefulSet, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.volumeClaimTemplates[0].metadata.name', op: eq, value: data}
+- id: claim_template_size
+  invariant: statefulset_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: StatefulSet, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.volumeClaimTemplates[0].spec.resources.requests.storage', op: qty_eq, value: 1Gi}
+- id: claim_template_mode
+  invariant: statefulset_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: StatefulSet, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.volumeClaimTemplates[0].spec.accessModes[0]', op: eq, value: ReadWriteOnce}
+- id: mount_path
+  invariant: statefulset_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: StatefulSet, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].volumeMounts[0].mountPath', op: eq, value: /data}
+- id: ready_pods
+  invariant: pods_with_own_volumes
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: StatefulSet, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.status.readyReplicas', op: eq, value: 3}
+- id: bound_claims
+  invariant: pods_with_own_volumes
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: PersistentVolumeClaim, namespace: "{{ns}}", selector: "app={{app}}"}, field_filter: ".status.phase == Bound", op: eq, value: 3}
+- id: pod_dns
+  invariant: pods_with_own_volumes
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: net.dns, from: {namespace: ka-probe}, name: "{{app}}-2.{{app}}.{{ns}}.svc.cluster.local", expect: resolves}
+- id: service_spec
+  invariant: service_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}

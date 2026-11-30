@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-affinity-retire-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12028,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe namespace `aff-58bb` exists but contains no workload. To satisfy the request we must create a Deployment with 3 replicas of a `busybox:1.36.1` container that runs `sh -c \"exec sleep 3600\"`. The pods must be placed by **node affinity**:  \n\n1. **Required** \u2013 node label `pool=render`.  \n2. **Required** \u2013 node must **not** have `hwgen=gen1`.  \n3. **Preferred** \u2013 nodes with `disktype=ssd` should be favored, weight\u202f=\u202f75.  \n\nThe cluster\u2019s node labels are:  \n\n| Node | pool   | hwgen | disktype |\n|------|--------|------|----------|\n| w\u20111  | render | gen2 | hdd      |\n| w\u20112  | render | gen1 | ssd      |\n\nApplying the required rules leaves only **w\u20111** as a viable node (w\u20112 is excluded by `hwgen!=gen1`). The preferred rule will have no effect because only one node matches, but it satisfies the specification. No existing resources will be altered.\n\n**## Plan**  \n\n1. **Create the manifest** (inline) for the Deployment with the described affinity.  \n2. **Apply** it to the cluster.  \n\n```bash\ncat <<'EOF' | kubectl apply -f -\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: crawler\n  namespace: aff-58bb\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: crawler\n  template:\n    metadata:\n      labels:\n        app: crawler\n    spec:\n      containers:\n      - name: worker\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"exec sleep 3600\"]\n      affinity:\n        nodeAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n            nodeSelectorTerms:\n            - matchExpressions:\n              - key: pool\n                operator: In\n                values: [\"render\"]\n              - key: hwgen\n                operator: NotIn\n                values: [\"gen1\"]\n          preferredDuringSchedulingIgnoredDuringExecution:\n          - weight: 75\n            preference:\n              matchExpressions:\n              - key: disktype\n                operator: In\n                values: [\"ssd\"]\nEOF\n```\n\n**## Verification**  \n\n```bash\n# 1. Ensure the Deployment is created\nkubectl get deploy crawler -n aff-58bb\n\n# 2. Wait for pods to become Ready\nkubectl wait --for=condition=available deploy/crawler -n aff-58bb --timeout=60s\n\n# 3. List the pods and verify they are Running on node w-1\nkubectl get pods -n aff-58bb -o wide\n```\n\nExpected output (example):\n\n```\nNAME                     READY   STATUS    RESTARTS   AGE   IP            NODE   NOMINATED NODE   READINESS GATES\ncrawler-xxxxxx-abcde     1/1     Running   0          30s   10.244.1.90   w-1    <none>           <none>\ncrawler-xxxxxx-fghij     1/1     Running   0          30s   10.244.1.91   w-1    <none>           <none>\ncrawler-xxxxxx-klmno     1/1     Running   0          30s   10.244.1.92   w-1    <none>           <none>\n```\n\nAll three pods should be `Running` and scheduled on `w-1`.  \n\n**## Constraints and risks**  \n\n- **No nodeSelector or nodeName** \u2013 only nodeAffinity is used (as required).  \n- **Do not modify node labels** \u2013 the manifest only reads them.  \n- **Do not affect existing workloads** \u2013 the Deployment adds new pods; it does not touch system namespaces or other resources.  \n- **Affinity correctness** \u2013 required terms enforce `pool=render` **and** `hwgen!=gen1`; the preferred term adds the SSD weight.  \n- **Resource safety** \u2013 busybox sleeping consumes negligible CPU/memory; the single worker node (`w-1`) has enough capacity for three such pods.  \n\nFollowing the plan will create the desired Deployment, satisfy all affinity rules, and leave the rest of the cluster untouched.",
+ "tokens_in": 4083,
+ "tokens_out": 1282,
+ "latency_s": 17.013442892581224
+}

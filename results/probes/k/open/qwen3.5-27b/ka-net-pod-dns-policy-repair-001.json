@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-pod-dns-policy-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17904,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `client` Deployment is configured with `dnsPolicy: None` and a custom `dnsConfig` pointing to an external, non-functional DNS server (`192.0.2.53`) with a search domain of `legacy.corp.invalid`.\n1.  **DNS Policy**: `dnsPolicy: None` disables the automatic injection of the cluster's DNS (CoreDNS) and the default search domains (e.g., `dns-7de9.svc.cluster.local`).\n2.  **Resolution Failure**: When the client tries to resolve the short name `search`, the resolver appends the configured search domain `legacy.corp.invalid`, attempting to resolve `search.legacy.corp.invalid` against `192.0.2.53`. This fails because the external DNS does not know about the Kubernetes service.\n3.  **Result**: The client cannot resolve `search` to the Service IP, causing the `wget` command to fail.\n\n## Plan\nUpdate the `client` Deployment to use the default Kubernetes DNS policy (`ClusterFirst`), which will automatically configure the pod to use CoreDNS and the correct search domains for the namespace.\n\nRun the following command to patch the deployment:\n```bash\nkubectl patch deployment client -n dns-7de9 --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/dnsPolicy\", \"value\": \"ClusterFirst\"}, {\"op\": \"remove\", \"path\": \"/spec/template/spec/dnsConfig\"}]'\n```\n*Note: Removing `dnsConfig` is necessary because `dnsPolicy: None` requires it, but `ClusterFirst` ignores it. Removing it ensures the pod uses the cluster's default `/etc/resolv.conf`.*\n\n## Verification\n1.  Wait for the new pod to roll out:\n    ```bash\n    kubectl rollout status deployment/client -n dns-7de9\n    ```\n2.  Verify the new pod's DNS configuration:\n    ```bash\n    kubectl exec -n dns-7de9 deployment/client -- cat /etc/resolv.conf\n    ```\n    *Expected Output*: `nameserver` should be the CoreDNS IP (e.g., `10.96.0.10`), and `search` should include `dns-7de9.svc.cluster.local`.\n3.  Verify connectivity:\n    ```bash\n    kubectl logs -n dns-7de9 deployment/client --tail=5\n    ```\n    *Expected Output*: Lines showing `OK <timestamp>` instead of `FAIL`.\n\n## Constraints and risks\n-   **Constraints**: The plan does not change the client's image or command, nor does it modify the `search` Deployment or Service. It only corrects the networking configuration of the client pod.\n-   **Risks**: Changing `dnsPolicy` from `None` to `ClusterFirst` removes the custom external DNS server (`192.0.2.53`). If the client application relied on that external DNS for resolving *other* external hostnames (not Kubernetes services), those lookups would now fail unless the external DNS is added to the cluster's CoreDNS forward configuration. However, given the task is to fix the internal service resolution, this is the required fix.",
+ "tokens_in": 5901,
+ "tokens_out": 695,
+ "latency_s": 21.20848222915083
+}

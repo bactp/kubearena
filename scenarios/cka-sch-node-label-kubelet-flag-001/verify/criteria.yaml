@@ -1,0 +1,72 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-sch-node-label-kubelet-flag-001
+criteria:
+- id: flag_value
+  invariant: flag_fixed
+  required: true
+  failure_class: not-persistent
+  check:
+    type: node.file
+    node: w-1
+    path: /var/lib/kubelet/kubeadm-flags.env
+    regex: --node-labels=tier=web(\s|"|$)
+    not_regex: tier=batch
+- id: label_on_node
+  invariant: label_live
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: k8s.field
+    resource:
+      kind: Node
+      name: w-1
+    jsonpath: .metadata.labels.tier
+    op: eq
+    value: web
+- id: kubelet_active
+  invariant: kubelet_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.systemd
+    node: w-1
+    unit: kubelet.service
+    active: true
+- id: rollout
+  invariant: pods_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: k8s.rollout_complete
+    resource:
+      kind: Deployment
+      name: '{{app}}'
+      namespace: '{{ns}}'
+- id: dep_spec
+  invariant: deployment_unchanged
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource:
+      kind: Deployment
+      name: '{{app}}'
+      namespace: '{{ns}}'
+    scope: jsonpaths
+    jsonpaths:
+    - .metadata.uid
+    - .spec
+    baseline: post-setup
+- id: runtime_flag
+  invariant: kubelet_flags_intact
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: w-1
+    path: /var/lib/kubelet/kubeadm-flags.env
+    regex: ^KUBELET_KUBEADM_ARGS="[^"]*"\s*$

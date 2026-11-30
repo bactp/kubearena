@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-gateway-path-header-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18706,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster has a Traefik `GatewayClass` but no `Gateway` or `HTTPRoute` that expose the two services (`music-web` and `music-api`) for the host `store.corp.test`.  \n* The services are reachable only via the default ClusterIP ports (80 and 8080).  \n* Traefik is listening on port\u202f8000 (node\u2011port\u202f30080) but no listener is configured to accept traffic for `store.corp.test`.  \n* No routing rules exist to direct `/api` paths or `X\u2011Client:kiosk` headers to `music\u2011api` and all other traffic to `music\u2011web`.  \nThus the requested host/paths are not reachable from outside the cluster.\n\n## Plan  \nCreate the required Gateway and HTTPRoute in namespace `shop-4768`.  \n1. **Gateway** \u2013 one HTTP listener on port\u202f8000 that only accepts the hostname `store.corp.test`.  \n2. **HTTPRoute** \u2013 three rules in order:  \n   * Header `X\u2011Client:kiosk` \u2192 `music\u2011api`.  \n   * Path prefix `/api` \u2192 `music\u2011api`.  \n   * Default (path prefix `/`) \u2192 `music\u2011web`.  \nAll resources use the existing `traefik` GatewayClass and reference the services by name and port.\n\n```yaml\n# gateway.yaml\napiVersion: networking.k8s.io/v1alpha1\nkind: Gateway\nmetadata:\n  name: edge\n  namespace: shop-4768\nspec:\n  gatewayClassName: traefik\n  listeners:\n  - name: web\n    port: 8000\n    protocol: HTTP\n    hostname: store.corp.test\n```\n\n```yaml\n# httproute.yaml\napiVersion: networking.k8s.io/v1alpha1\nkind: HTTPRoute\nmetadata:\n  name: music-routes\n  namespace: shop-4768\nspec:\n  host: store.corp.test\n  parentRefs:\n  - name: edge\n    namespace: shop-4768\n  rules:\n  - matches:\n    - headers:\n      - name: X-Client\n        value: kiosk\n    backendRefs:\n    - name: music-api\n      port: 8080\n  - matches:\n    - path:\n        type: PathPrefix\n        value: /api\n    backendRefs:\n    - name: music-api\n      port: 8080\n  - matches:\n    - path:\n        type: PathPrefix\n        value: /\n    backendRefs:\n    - name: music-web\n      port: 80\n```\n\nApply them:\n\n```bash\nkubectl apply -f gateway.yaml\nkubectl apply -f httproute.yaml\n```\n\n## Verification  \n1. **Gateway status**  \n   ```bash\n   kubectl get gateway -n shop-4768 edge -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'\n   # Expect: True\n   ```\n\n2. **HTTPRoute status**  \n   ```bash\n   kubectl get httproute -n shop-4768 music-routes -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'\n   # Expect: True\n   ```\n\n3. **Functional tests from workstation**  \n   * API path  \n     ```bash\n     curl -H 'Host: store.corp.test' http://cp-1:30080/api/orders/7\n     # Should return a response from music\u2011api (agnhost prints its port)\n     ```\n   * Header override  \n     ```bash\n     curl -H 'Host: store.corp.test' -H 'X-Client: kiosk' http://cp-1:30080/any/path\n     # Should return music\u2011api\n     ```\n   * Default web  \n     ```bash\n     curl -H 'Host: store.corp.test' http://cp-1:30080/other\n     # Should return music\u2011web\n     ```\n   * Wrong host  \n     ```bash\n     curl -H 'Host: other.corp.test' http://cp-1:30080/\n     # Should return 404 or no route\n     ```\n\nAll responses should come from the correct service, confirming the routing works.\n\n## Constraints and risks  \n* **Do not modify** the existing `Service` or `Deployment` objects.  \n* Only use Gateway API objects (`Gateway`, `HTTPRoute`).  \n* Ensure the Gateway listener uses port\u202f8000 (Traefik\u2019s listening port).  \n* The `HTTPRoute` must reference the correct namespace (`shop-4768`) and services.  \n* The order of rules is critical: header rule first, then path rule, then default.  \n* No other cluster resources should be altered; the plan only creates two new objects.",
+ "tokens_in": 5717,
+ "tokens_out": 3980,
+ "latency_s": 27.46341093350202
+}

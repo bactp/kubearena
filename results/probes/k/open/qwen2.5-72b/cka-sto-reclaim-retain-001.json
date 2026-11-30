@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-reclaim-retain-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15217,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that both PersistentVolumes (`orders-pv-delta` and `orders-pv-sigma`) have a reclaim policy set to `Delete`. This means that if either PersistentVolumeClaim (PVC) is deleted, the corresponding PersistentVolume (PV) will also be deleted, along with its data. The task requires ensuring that the volume behind `orders-data` is retained if the PVC is deleted, while keeping the current policy for `orders-cache`.\n\n## Plan\nTo achieve this, we need to change the reclaim policy of the PV `orders-pv-delta` to `Retain` without affecting the PVCs or the PV `orders-pv-sigma`.\n\n1. **Edit the PersistentVolume `orders-pv-delta` to change the reclaim policy:**\n   ```yaml\n   apiVersion: v1\n   kind: PersistentVolume\n   metadata:\n     name: orders-pv-delta\n   spec:\n     capacity:\n       storage: 1Gi\n     accessModes:\n     - ReadWriteOnce\n     persistentVolumeReclaimPolicy: Retain\n     storageClassName: manual\n     claimRef:\n       namespace: keep-5687\n       name: orders-data\n   ```\n\n2. **Apply the changes:**\n   ```sh\n   kubectl patch pv orders-pv-delta -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'\n   ```\n\n## Verification\nAfter applying the changes, we can verify the new state of the PV `orders-pv-delta`:\n\n1. **Check the PersistentVolume `orders-pv-delta`:**\n   ```sh\n   kubectl get pv orders-pv-delta -o yaml\n   ```\n   The output should show:\n   ```yaml\n   spec:\n     persistentVolumeReclaimPolicy: Retain\n   ```\n\n2. **Check the PersistentVolumeClaims:**\n   ```sh\n   kubectl -n keep-5687 get pvc\n   ```\n   The output should show both PVCs still bound:\n   ```sh\n   NAME           STATUS   VOLUME            CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE\n   orders-cache   Bound    orders-pv-sigma   1Gi        RWO            manual         <unset>                 4s\n   orders-data    Bound    orders-pv-delta   1Gi        RWO            manual         <unset>                 4s\n   ```\n\n## Constraints and risks\n- **Requirements:**\n  - The volume behind `orders-data` must be retained if the PVC is deleted.\n  - The volume behind `orders-cache` must keep its current `Delete` reclaim policy.\n  - Both PVCs must remain bound to their respective volumes.\n\n- **Risks:**\n  - Changing the reclaim policy of a PV could affect the behavior of the cluster if not done carefully.\n  - Ensure that the `kubectl patch` command is applied only to `orders-pv-delta` to avoid unintended changes to `orders-pv-sigma`.\n  - Verify that the PVCs remain bound after the change to ensure no disruption to the applications using them.",
+ "tokens_in": 5259,
+ "tokens_out": 655,
+ "latency_s": 49.02108739799587
+}

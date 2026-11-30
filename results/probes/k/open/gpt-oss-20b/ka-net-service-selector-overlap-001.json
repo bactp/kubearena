@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-service-selector-overlap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20998,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nBoth `billing` and `catalog` services use the selector `app=storefront`.  \nAll pods in the namespace that carry this label (both billing **and** catalog pods) are therefore\nexposed by each service.  \nThe endpoints for each service list every pod, so a request to `billing` can be routed to a catalog pod and vice\u2011versa.  \nThe root cause is the overly\u2011broad selector; the services should also match the `component` label.\n\n## Plan  \n1. **Patch the `billing` service** to add the `component=billing` selector while preserving the existing port definition.  \n   ```bash\n   kubectl patch svc billing -n shop-7ee9 \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"billing\"}}}'\n   ```\n2. **Patch the `catalog` service** similarly.  \n   ```bash\n   kubectl patch svc catalog -n shop-7ee9 \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"catalog\"}}}'\n   ```\n3. (Optional) Verify that the `ClusterIP` and port mapping remain unchanged by inspecting the services after the patch.\n\n## Verification  \n1. Check that each service now selects only its own pods:  \n   ```bash\n   kubectl get svc -n shop-7ee9 -o yaml | grep -A5 'name: billing'\n   kubectl get svc -n shop-7ee9 -o yaml | grep -A5 'name: catalog'\n   ```\n   The `selector` blocks should show `app: storefront` **and** `component: billing` / `component: catalog`.\n\n2. Inspect the endpoints:  \n   ```bash\n   kubectl get endpoints -n shop-7ee9\n   ```\n   * `billing` should list only the two billing pod IPs.  \n   * `catalog` should list only the three catalog pod IPs.\n\n3. (Optional) Perform a quick connectivity test:  \n   ```bash\n   kubectl exec -n shop-7ee9 -it $(kubectl get pod -n shop-7ee9 -l component=billing -o jsonpath='{.items[0].metadata.name}') -- \\\n     curl -s http://billing:80/healthz\n   ```\n   The response should come from a billing pod. Repeat for catalog.\n\nIf the endpoints and selectors match the expected pods, the task is complete.\n\n## Constraints and risks  \n- **Do not delete or recreate** the services; only patch them.  \n- **Do not modify** the deployments, pod labels, or replica counts.  \n- The patch commands preserve the existing `ClusterIP` and port configuration.  \n- A brief moment of endpoint re\u2011calculation may occur, but no pod restarts or downtime are expected.",
+ "tokens_in": 6326,
+ "tokens_out": 891,
+ "latency_s": 7.814208849333227
+}

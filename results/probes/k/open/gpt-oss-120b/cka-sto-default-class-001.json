@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-default-class-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11976,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nKubernetes marks the default\u202fStorageClass with the annotation  \n`storageclass.kubernetes.io/is\u2011default\u2011class: \"true\"`.  \nThe current cluster shows `standard (default)`, meaning that annotation is present on the **standard** class, while **retained\u2011local** lacks it. Consequently PVCs without an explicit `storageClassName` are bound to `standard` instead of the desired `retained\u2011local`.\n\n**## Plan**  \n\n1. **Remove the default annotation from `standard`**  \n   ```bash\n   kubectl annotate storageclass standard storageclass.kubernetes.io/is-default-class-\n   ```\n   The trailing `-` tells `kubectl` to delete the annotation.\n\n2. **Add the default annotation to `retained-local`**  \n   ```bash\n   kubectl annotate storageclass retained-local storageclass.kubernetes.io/is-default-class=true\n   ```\n\n   (Both commands are idempotent; if the annotation is already absent/present they succeed without error.)\n\n**## Verification**  \n\n1. List StorageClasses and check the default marker:  \n   ```bash\n   kubectl get storageclass\n   ```\n   Expected output (order may vary):\n   ```\n   NAME               PROVISIONER          RECLAIMPOLICY   VOLUMEBINDINGMODE   ALLOWVOLUMEEXPANSION   AGE\n   retained-local    rancher.io/local-path   Retain        WaitForFirstConsumer   false                ...   (default)\n   standard          rancher.io/local-path   Delete        WaitForFirstConsumer   false                ...   \n   ```\n\n2. Verify the annotations directly:  \n   ```bash\n   kubectl get storageclass retained-local -o jsonpath='{.metadata.annotations}'\n   kubectl get storageclass standard -o jsonpath='{.metadata.annotations}'\n   ```\n   Expected results:  \n   - `retained-local` contains `storageclass.kubernetes.io/is-default-class:\"true\"`  \n   - `standard` **does not** contain that annotation (or it is set to `\"false\"` if you chose to set it explicitly).\n\n3. Create a test PVC without specifying a class and ensure it binds to `retained-local` (optional sanity check).  \n\n**## Constraints and Risks**  \n\n- **Do not delete** any StorageClass \u2013 we only modify annotations.  \n- Changing the default class does **not** affect existing PVCs; only new PVCs without an explicit `storageClassName` will be bound to `retained-local`.  \n- The operations are lightweight, require no pod restarts, and pose no risk to running workloads.  \n- Ensure you have RBAC permission to `annotate` StorageClass resources.",
+ "tokens_in": 4015,
+ "tokens_out": 798,
+ "latency_s": 10.96982183586806
+}

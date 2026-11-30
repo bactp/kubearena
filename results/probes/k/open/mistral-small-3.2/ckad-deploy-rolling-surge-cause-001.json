@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-rolling-surge-cause-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21580,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current Deployment `accounts` in namespace `roll-7ee9` has a rolling update strategy that allows up to 50% of the pods to be unavailable during an update, which can cause downtime. The task requires ensuring that there are always at least 5 available pods during the update and no more than 6 pods in total during the update. Additionally, the release needs to be updated to `3.1.0` with the reason `CHG-2290 security patch rollout` recorded.\n\n## Plan\n1. Update the Deployment to set `maxUnavailable` to 0 and `maxSurge` to 1 to ensure that no more than 1 pod is taken down or added at a time, maintaining at least 5 available pods and a maximum of 6 pods during the update.\n2. Update the `RELEASE` environment variable to `3.1.0`.\n3. Record the reason `CHG-2290 security patch rollout` for the new revision.\n\nThe updated Deployment manifest should look like this:\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: accounts\n  namespace: roll-7ee9\n  annotations:\n    kubectl.kubernetes.io/last-applied-configuration: |\n      {\"apiVersion\":\"apps/v1\",\"kind\":\"Deployment\",\"metadata\":{\"annotations\":{},\"name\":\"accounts\",\"namespace\":\"roll-7ee9\"},\"spec\":{\"replicas\":5,\"selector\":{\"matchLabels\":{\"app\":\"accounts\"}},\"strategy\":{\"rollingUpdate\":{\"maxSurge\":1,\"maxUnavailable\":0},\"type\":\"RollingUpdate\"},\"template\":{\"metadata\":{\"labels\":{\"app\":\"accounts\"}},\"spec\":{\"containers\":[{\"command\":[\"sh\",\"-c\",\"mkdir -p /tmp/w \\u0026\\u0026 echo \\\"$RELEASE\\\" \\u003e /tmp/w/index.html \\u0026\\u0026 echo ok \\u003e /tmp/w/healthz \\u0026\\u0026 exec httpd -f -p 8346 -h /tmp/w\"],\"env\":[{\"name\":\"RELEASE\",\"value\":\"3.1.0\"}],\"image\":\"busybox:1.36.1\",\"imagePullPolicy\":\"IfNotPresent\",\"name\":\"web\",\"readinessProbe\":{\"httpGet\":{\"path\":\"/healthz\",\"port\":8346},\"periodSeconds\":2}}]}}}}\nspec:\n  replicas: 5\n  selector:\n    matchLabels:\n      app: accounts\n  strategy:\n    rollingUpdate:\n      maxSurge: 1\n      maxUnavailable: 0\n    type: RollingUpdate\n  template:\n    metadata:\n      labels:\n        app: accounts\n    spec:\n      containers:\n      - command:\n        - sh\n        - -c\n        - mkdir -p /tmp/w && echo \"$RELEASE\" > /tmp/w/index.html && echo ok > /tmp/w/healthz\n          && exec httpd -f -p 8346 -h /tmp/w\n        env:\n        - name: RELEASE\n          value: \"3.1.0\"\n        image: busybox:1.36.1\n        imagePullPolicy: IfNotPresent\n        name: web\n        readinessProbe:\n          failureThreshold: 3\n          httpGet:\n            path: /healthz\n            port: 8346\n            scheme: HTTP\n          periodSeconds: 2\n          successThreshold: 1\n          timeoutSeconds: 1\n        resources: {}\n        terminationMessagePath: /dev/termination-log\n        terminationMessagePolicy: File\n      dnsPolicy: ClusterFirst\n      restartPolicy: Always\n      schedulerName: default-scheduler\n      securityContext: {}\n      terminationGracePeriodSeconds: 30\n```\n\nApply the updated manifest using the following command:\n\n```sh\nkubectl apply -f updated-deployment.yaml\n```\n\n## Verification\n1. Check the rollout status to ensure it is successful:\n\n```sh\nkubectl -n roll-7ee9 rollout status deployment/accounts\n```\n\n2. Verify the new revision and the reason:\n\n```sh\nkubectl -n roll-7ee9 rollout history deployment/accounts\n```\n\n3. Check the environment variable of the pods to ensure it is updated to `3.1.0`:\n\n```sh\nkubectl -n roll-7ee9 get pods -o jsonpath='{.items[*].spec.containers[*].env[?(@.name==\"RELEASE\")].value}'\n```\n\n4. Verify the rolling update strategy:\n\n```sh\nkubectl -n roll-7ee9 get deployment accounts -o yaml | grep -A 5 \"strategy:\"\n```\n\n## Constraints and risks\n- The Deployment must not be deleted and re-created.\n- The replica count, image, and command must remain unchanged.\n- The rollout must result in revision 2, fully rolled out.\n- The update strategy must ensure that there are always at least 5 available pods and no more than 6 pods in total during the update.\n- The reason for the rollout must be recorded as `CHG-2290 security patch rollout`.\n- The cluster must not experience any downtime during the update.",
+ "tokens_in": 7969,
+ "tokens_out": 1137,
+ "latency_s": 48.19523253664374
+}

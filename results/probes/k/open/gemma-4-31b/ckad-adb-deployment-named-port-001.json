@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-deployment-named-port-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15011,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `api-5687` contains a legacy ReplicaSet `ledger-v1` and a Service `ledger`. The Service is configured to target pods with labels `app: ledger` and `track: stable` on a port named `http-api`. Currently, no pods match these labels (the existing pods have `track: legacy`). A Deployment named `ledger` is missing.\n\n## Plan\nCreate a Deployment manifest `ledger-deploy.yaml` with the following specifications:\n- **Metadata**: Name `ledger`, Namespace `api-5687`.\n- **Replicas**: 3.\n- **Selector**: `app: ledger`, `track: stable` (to match the Service).\n- **Template Labels**: `app: ledger`, `track: stable`.\n- **Container**:\n    - Name: `api`.\n    - Image: `registry.k8s.io/e2e-test-images/agnhost:2.53`.\n    - Args: `netexec --http-port=8285`.\n    - Port: Name `http-api`, ContainerPort `8285`.\n- **Strategy**:\n    - `type: RollingUpdate`.\n    - `rollingUpdate.maxUnavailable: 0` (never drops below 3).\n    - `rollingUpdate.maxSurge: 1` (at most one extra pod).\n- **MinReadySeconds**: 7.\n- **RevisionHistoryLimit**: 3.\n\nApply the manifest:\n```bash\nkubectl apply -f ledger-deploy.yaml\n```\n\n## Verification\n1. Check Deployment status: `kubectl get deploy ledger -n api-5687` (should show 3/3 ready).\n2. Verify the legacy ReplicaSet is untouched: `kubectl get rs -n api-5687` (should show `ledger-v1` and the new Deployment's RS).\n3. Test connectivity:\n   ```bash\n   kubectl run curl-test --image=curlimages/curl -n api-5687 --rm -it -- restart=Never -- curl http://ledger.api-5687.svc.cluster.local/hostname\n   ```\n   The output should be the name of one of the new pods (e.g., `ledger-xxxx-xxxx`).\n\n## Constraints and risks\n- **No modification of Service**: The Service `ledger` must remain exactly as is.\n- **No interference with `ledger-v1`**: The Deployment must use a different label (`track: stable` vs `track: legacy`) to ensure it does not adopt the existing pods or scale the old ReplicaSet.\n- **Availability**: `maxUnavailable: 0` ensures zero downtime during updates.\n- **Rollback history**: `revisionHistoryLimit: 3` must be explicitly set.",
+ "tokens_in": 5736,
+ "tokens_out": 620,
+ "latency_s": 36.040646203793585
+}

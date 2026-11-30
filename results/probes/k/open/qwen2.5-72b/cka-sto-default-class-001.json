@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-default-class-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11976,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that the `standard` StorageClass is marked as the default. This means that any PersistentVolumeClaim (PVC) that does not specify a StorageClass will use the `standard` StorageClass. The platform team wants the `retained-local` StorageClass to take over this role. To achieve this, we need to remove the default designation from the `standard` StorageClass and set the `retained-local` StorageClass as the default.\n\n## Plan\n1. **Remove the default designation from the `standard` StorageClass:**\n   ```yaml\n   apiVersion: storage.k8s.io/v1\n   kind: StorageClass\n   metadata:\n     name: standard\n   patch:\n     - op: remove\n       path: /metadata/annotations/storageclass.kubernetes.io~1is-default-class\n   ```\n\n2. **Set the `retained-local` StorageClass as the default:**\n   ```yaml\n   apiVersion: storage.k8s.io/v1\n   kind: StorageClass\n   metadata:\n     name: retained-local\n     annotations:\n       storageclass.kubernetes.io/is-default-class: \"true\"\n   ```\n\n## Verification\n1. **Check the StorageClasses to ensure the changes:**\n   ```sh\n   kubectl get storageclass\n   ```\n   Expected output:\n   ```\n   NAME                 PROVISIONER             RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE\n   retained-local       rancher.io/local-path   Retain          WaitForFirstConsumer   false                  5s\n   standard             rancher.io/local-path   Delete          WaitForFirstConsumer   false                  47s\n   ```\n\n2. **Create a test PVC without specifying a StorageClass to verify the default behavior:**\n   ```yaml\n   apiVersion: v1\n   kind: PersistentVolumeClaim\n   metadata:\n     name: test-pvc\n     namespace: sc-7de9\n   spec:\n     accessModes:\n     - ReadWriteOnce\n     resources:\n       requests:\n         storage: 1Gi\n   ```\n   Apply the manifest:\n   ```sh\n   kubectl apply -f test-pvc.yaml\n   ```\n\n3. **Check the PVC to ensure it uses the `retained-local` StorageClass:**\n   ```sh\n   kubectl get pvc test-pvc -n sc-7de9\n   ```\n   Expected output:\n   ```\n   NAME      STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   AGE\n   test-pvc   Bound    pvc-<some-uuid>                           1Gi        RWO            retained-local   <some-time>\n   ```\n\n## Constraints and risks\n- **Constraints:**\n  - Do not delete any StorageClass.\n  - Ensure that the `retained-local` StorageClass is the only default StorageClass.\n  - Verify that the change does not affect existing PVCs and volumes.\n\n- **Risks:**\n  - Removing the default designation from the `standard` StorageClass and setting the `retained-local` StorageClass as the default could impact new PVCs that do not specify a StorageClass. However, existing PVCs and volumes should remain unaffected.\n  - Ensure that the `retained-local` StorageClass is correctly configured and available to provision volumes before making it the default.\n  - Monitor the cluster for any issues related to volume provisioning after the change.",
+ "tokens_in": 4314,
+ "tokens_out": 715,
+ "latency_s": 46.21352234700316
+}

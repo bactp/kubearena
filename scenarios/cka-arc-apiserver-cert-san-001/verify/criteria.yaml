@@ -1,0 +1,103 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-apiserver-cert-san-001
+criteria:
+- id: san_served
+  invariant: served_cert_has_new_names
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: openssl s_client -connect 127.0.0.1:6443 </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName
+    stdout_regex: (?s)\A(?=.*DNS:{{altname}}(?:,|\s|$))(?=.*IP Address:{{altip}}(?:,|\s|$))
+    timeout_seconds: 40
+- id: san_disk
+  invariant: cert_on_disk_has_new_names
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -ext subjectAltName
+    stdout_regex: (?s)\A(?=.*DNS:{{altname}}(?:,|\s|$))(?=.*IP Address:{{altip}}(?:,|\s|$))
+    timeout_seconds: 30
+- id: old_names_served
+  invariant: old_names_kept
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: openssl s_client -connect 127.0.0.1:6443 </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName
+    stdout_regex: (?s)\A(?=.*DNS:kubernetes(?:,|\s|$))(?=.*DNS:kubernetes\.default\.svc(?:,|\s|$))(?=.*DNS:cp-1(?:,|\s|$))(?=.*IP Address:10\.96\.0\.1(?:,|\s|$))
+    timeout_seconds: 40
+- id: cert_verifies
+  invariant: cert_signed_by_cluster_ca
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: openssl verify -CAfile /etc/kubernetes/pki/ca.crt /etc/kubernetes/pki/apiserver.crt
+    stdout_regex: 'apiserver\.crt: OK$'
+    timeout_seconds: 30
+- id: key_matches
+  invariant: cert_signed_by_cluster_ca
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: '[ "$(openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -pubkey)" = "$(openssl pkey -in /etc/kubernetes/pki/apiserver.key -pubout)" ] && echo keymatch'
+    stdout_regex: ^keymatch$
+    timeout_seconds: 30
+- id: api_ready
+  invariant: api_serving
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s get --raw /readyz
+    stdout_regex: ^ok$
+    timeout_seconds: 30
+- id: ca_crt
+  invariant: pki_and_manifest_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/pki/ca.crt
+    unchanged: true
+- id: ca_key
+  invariant: pki_and_manifest_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/pki/ca.key
+    unchanged: true
+- id: admin_conf
+  invariant: pki_and_manifest_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/admin.conf
+    unchanged: true
+- id: apiserver_manifest
+  invariant: pki_and_manifest_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/kube-apiserver.yaml
+    unchanged: true

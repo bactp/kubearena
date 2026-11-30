@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-net-coredns-stub-domain-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17365,
+ "n_options": 4,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The problem is that the CoreDNS `ConfigMap` is currently configured to forward queries for `factory.lan` to a specific Pod IP (`192.168.193.138`) on a non-standard port (`1053`). Since the team redeployed their DNS server, the Pod IP has changed (the current Pod IP is `192.168.193.141`), and the current Service `resolver` in namespace `apps-7ee9-dns` is listening on the standard DNS port `53` with ClusterIP `10.96.186.53`.\n\nTo ensure the configuration is resilient to future Pod replacements or rescheduling, CoreDNS should forward queries for `factory.lan` to the **Service IP** of the `resolver` service rather than a specific Pod IP.\n\n- **Script A** removes the specific zone configuration for `factory.lan` and forwards all root queries to the resolver service, which violates the constraint to keep forwarding other names to `/etc/resolv.conf`.\n- **Script B** updates the `Corefile` to forward `factory.lan` queries to the Service IP `10.96.186.53` and maintains the existing configuration for all other queries (forwarding to `/etc/resolv.conf`). This satisfies all requirements.\n- **Script C** uses a `hosts` block with hardcoded IPs, which is not a DNS server and will not be resilient to changes.\n- **Script D** only restarts the deployment without fixing the incorrect IP in the `ConfigMap`.\n\nB",
+ "tokens_in": 7120,
+ "tokens_out": 348,
+ "latency_s": 27.01450341474265,
+ "choice": "B",
+ "correct_choice": true
+}

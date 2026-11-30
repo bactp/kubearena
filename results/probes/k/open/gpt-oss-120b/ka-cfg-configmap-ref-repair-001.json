@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-cfg-configmap-ref-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23809,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe pods fail with **CreateContainerConfigError** because the container tries to read the environment variable `SETTING` from the key **`LOG_LEVEL`** of ConfigMap `resizer\u2011settings`.  \nThe ConfigMap actually contains the key **`log_level`** (lower\u2011case). ConfigMap key look\u2011ups are case\u2011sensitive, so the key is not found and the pod cannot be created.\n\n## Plan  \n1. **Patch the Deployment** so that `SETTING` is sourced from the correct key `log_level` (the ConfigMap itself is left unchanged).  \n   ```bash\n   kubectl -n cfg-5687 patch deployment resizer \\\n     --type='json' \\\n     -p='[{\n           \"op\":\"replace\",\n           \"path\":\"/spec/template/spec/containers/0/env/0/valueFrom/configMapKeyRef/key\",\n           \"value\":\"log_level\"\n         }]'\n   ```\n   *The JSON\u2011patch replaces the wrong key name (`LOG_LEVEL`) with the correct one (`log_level`).*  \n\n2. **Force a rollout restart** (optional \u2013 the patch already creates a new ReplicaSet, but a restart guarantees the old pods are terminated).  \n   ```bash\n   kubectl -n cfg-5687 rollout restart deployment/resizer\n   ```\n\n3. **Wait for the new pods to become Ready**.  \n   ```bash\n   kubectl -n cfg-5687 rollout status deployment/resizer\n   ```\n\n## Verification  \n1. **Pod health** \u2013 all pods should be Ready:  \n   ```bash\n   kubectl -n cfg-5687 get pods -l app=resizer\n   ```\n   Expected output: `READY 1/1` for each pod, `STATUS Running`.\n\n2. **Service response** \u2013 query the service DNS name:  \n   ```bash\n   kubectl -n cfg-5687 run -i --rm curl --image=busybox --restart=Never -- \\\n     sh -c 'wget -qO- http://resizer.cfg-5687.svc.cluster.local/'\n   ```\n   Expected response body:  \n   ```\n   warn stream\n   ```\n\n3. **Environment variables inside a pod** (optional sanity check):  \n   ```bash\n   POD=$(kubectl -n cfg-5687 get pod -l app=resizer -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n cfg-5687 exec \"$POD\" -- env | grep -E 'SETTING|MODE'\n   ```\n   Should show: `SETTING=warn` and `MODE=stream`.\n\nIf the above commands succeed, the Deployment is healthy and the application publishes the expected values.\n\n## Constraints and Risks  \n- **Do not modify the ConfigMap data** \u2013 we only change the Deployment\u2019s reference, leaving the ConfigMap untouched.  \n- **Do not embed literal values** in the Deployment; we continue to source them from the ConfigMap.  \n- The patch touches only the `key` field of the existing `valueFrom` reference, so no other pod spec parts are altered.  \n- Rolling restart may briefly interrupt the service (only two replicas, both restart), but this is acceptable for the exercise.",
+ "tokens_in": 7517,
+ "tokens_out": 1041,
+ "latency_s": 13.673722750507295
+}

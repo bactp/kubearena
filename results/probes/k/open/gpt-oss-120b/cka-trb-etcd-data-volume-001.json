@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-etcd-data-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18125,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nDuring the maintenance the etcd static\u2011pod was pointed at the empty hostPath **/var/lib/etcd-restore** (see the two `hostPath` entries in `/etc/kubernetes/manifests/etcd.yaml`).  \nThe original data directory **/var/lib/etcd/member** still contains the snapshot (`snap/`) and WAL (`wal/`) from the healthy cluster, but the pod is reading from the empty *restore* directory.  \nConsequences:  \n\n* The API server talks to an empty etcd DB \u2192 no RBAC objects, no namespaces, no ConfigMaps \u2192 every request with the normal admin kubeconfig is \u201cforbidden\u201d.  \n* Kubelet on the control\u2011plane node cannot read its own node object \u2192 \u201cnodes\u202fcp\u20111 not found\u201d.  \n\nThe cluster is otherwise up (etcd container is running), but its data store is the wrong, empty directory.\n\n**## Plan**  \n\n1. **Stop the etcd static pod** (so we can replace its data without editing the manifest).  \n   ```bash\n   # on cp-1\n   sudo crictl ps -a --name etcd   # get container ID\n   sudo crictl stop <container\u2011id>\n   sudo crictl rm   <container\u2011id>\n   ```\n\n2. **Swap the data directories** \u2013 keep the manifest unchanged, just move the good data into the path the pod expects.  \n   ```bash\n   sudo mv /var/lib/etcd-restore/member /var/lib/etcd-restore/member.broken\n   sudo cp -a /var/lib/etcd/member /var/lib/etcd-restore/\n   sudo chown -R root:root /var/lib/etcd-restore/member\n   ```\n\n3. **Let kubelet recreate the etcd pod** (it will automatically start because the manifest is still present).  \n   ```bash\n   # just wait a few seconds, then verify\n   sudo crictl ps --name etcd\n   ```\n\n4. **Check etcd health** with the emergency admin kubeconfig.  \n   ```bash\n   sudo ETCDCTL_API=3 etcdctl --endpoints=https://127.0.0.1:2379 \\\n        --cacert=/etc/kubernetes/pki/etcd/ca.crt \\\n        --cert=/etc/kubernetes/pki/etcd/server.crt \\\n        --key=/etc/kubernetes/pki/etcd/server.key endpoint health\n   ```\n\n5. **Restart the API\u2011server container** to drop any stale cache it may have kept while etcd was empty.  \n   ```bash\n   sudo crictl ps -a --name kube-apiserver   # get container ID\n   sudo crictl stop <apiserver\u2011id>\n   sudo crictl rm   <apiserver\u2011id>\n   # kubelet will recreate it automatically\n   ```\n\n6. **Validate the restored state** using the normal admin kubeconfig (`/etc/kubernetes/admin.conf`).  \n\n**## Verification**  \n\n```bash\n# 1. API server reachable and authorised\nkubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes\n#   \u2192 list shows cp-1 (Ready) and any other nodes.\n\n# 2. Namespace and ConfigMap are present\nkubectl --kubeconfig=/etc/kubernetes/admin.conf -n etd-7ee9 get configmap inventory-notes -o yaml\n#   \u2192 yaml of the original ConfigMap appears.\n\n# 3. Core components are functional\nkubectl get pods -n kube-system\nkubectl get cs\n#   \u2192 all system pods Running, no Forbidden errors.\n\n# 4. etcd health confirmed earlier (endpoint health = true)\n```\n\nAll commands should succeed without \u201cForbidden\u201d errors and the original objects (namespace `etd-7ee9`, ConfigMap `inventory-notes`, node `cp-1`) must be visible.\n\n**## Constraints and Risks**  \n\n* **Do not modify the API\u2011server manifest** \u2013 we only stop/restart its container.  \n* **etcd must remain a static pod** \u2013 we keep `/etc/kubernetes/manifests/etcd.yaml` unchanged; only the underlying data directory is swapped.  \n* **No object recreation** \u2013 we restore the original data; no `kubectl apply` of objects.  \n* **Risk of data loss** \u2013 we back up the empty restore directory (`member.broken`) before overwriting, so we can revert if needed.  \n* **Permissions** \u2013 ensure the copied data retains root:root ownership and mode 0700 as required by etcd.  \n\nFollowing the steps restores the original etcd database, re\u2011authorises the admin kubeconfig, brings the control\u2011plane node back to Ready, and makes the missing namespace and ConfigMap visible again.",
+ "tokens_in": 5886,
+ "tokens_out": 2009,
+ "latency_s": 22.32045150268823
+}

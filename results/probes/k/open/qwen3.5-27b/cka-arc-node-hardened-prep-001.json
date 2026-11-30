@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-node-hardened-prep-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23396,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe worker node `w-1` is missing from the cluster because it was reinstalled. The `inventory` Deployment is pinned to `w-1` via a `nodeSelector`, causing its pod to remain `Pending` as the node is unavailable. The `kubeadm join` command fails preflight checks likely because `containerd` is not running or not configured to start automatically, or the CRI socket is missing. Additionally, there is no valid bootstrap token to join the cluster. The `corp-hardening` baseline on `w-1` may have disabled `containerd` or restricted necessary kernel modules/sysctls, but the task requires keeping these settings intact while ensuring `containerd` serves the CRI API.\n\n## Plan\n1. **Enable and start `containerd` on `w-1`**:\n   ```bash\n   ssh w-1 -- sudo systemctl enable containerd\n   ssh w-1 -- sudo systemctl start containerd\n   ssh w-1 -- sudo systemctl status containerd\n   ```\n   Verify `containerd` is active and listening on `/var/run/containerd/containerd.sock`.\n\n2. **Generate a new bootstrap token on `cp-1`**:\n   ```bash\n   ssh cp-1 -- sudo kubeadm token create --print-join-command\n   ```\n   Copy the output command (e.g., `kubeadm join 10.244.1.102:6443 --token <token> --discovery-token-ca-cert-hash sha256:<hash>`).\n\n3. **Join `w-1` to the cluster**:\n   ```bash\n   ssh w-1 -- sudo <join-command-from-step-2>\n   ```\n   Ensure preflight checks pass. If they fail due to hardening, verify `containerd` is running and the CRI socket is accessible.\n\n4. **Verify node status**:\n   ```bash\n   ssh cp-1 -- kubectl get nodes\n   ```\n   Confirm `w-1` is `Ready`.\n\n5. **Verify `inventory` pod scheduling**:\n   ```bash\n   ssh cp-1 -- kubectl get pods -n hard-7ee9\n   ```\n   Ensure the pod is `Running` on `w-1`.\n\n## Verification\n- `kubectl get nodes` shows `w-1` with `Ready` status.\n- `kubectl get pods -n hard-7ee9` shows the `inventory` pod in `Running` state on `w-1`.\n- `systemctl status containerd` on `w-1` shows `active (running)` and `enabled`.\n- `journalctl -u containerd -n 10` on `w-1` shows no errors and confirms CRI API is served.\n\n## Constraints and risks\n- **Hardening baseline**: Do not remove or modify `corp-hardening` settings (blocked modules, sysctls, containerd config). Ensure `containerd` works within these constraints.\n- **No bypass**: Do not skip preflight checks or grant admin credentials to `w-1`.\n- **Reboot resilience**: `containerd` must start automatically after reboot (`systemctl enable`).\n- **Token expiration**: Use a fresh, expiring bootstrap token; do not reuse old tokens.\n- **Node name**: Ensure `w-1` joins with the exact hostname `w-1` to match the `nodeSelector`.",
+ "tokens_in": 9302,
+ "tokens_out": 740,
+ "latency_s": 21.07592594344169
+}

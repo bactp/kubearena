@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-sec-securitycontext-hardening-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20114,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `notifier` Deployment is currently insecure:\n1. **Root Execution**: It lacks a `securityContext`, meaning it runs as the default user (root).\n2. **Writable Root FS**: The root filesystem is writable.\n3. **Privilege Escalation**: `allowPrivilegeEscalation` is not explicitly disabled.\n4. **Capabilities**: All default Linux capabilities are retained.\n\nAdditionally, the container's startup script writes to `/tmp/site`. If the root filesystem is made read-only, the pod will fail to start unless an `emptyDir` volume is mounted at `/tmp`.\n\n## Plan\n1. Create a patch file `patch.yaml` to apply the security hardening and the necessary volume for the application to function.\n2. Apply the patch to the Deployment.\n\n**patch.yaml**:\n```yaml\nspec:\n  template:\n    spec:\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 20202\n      containers:\n      - name: web\n        securityContext:\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop:\n            - ALL\n        volumeMounts:\n        - name: tmp-volume\n          mountPath: /tmp\n      volumes:\n      - name: tmp-volume\n        emptyDir: {}\n```\n\n**Command**:\n`kubectl patch deployment notifier -n hard-58bb --patch-file patch.yaml`\n\n## Verification\n1. **Rollout Status**: Check that the deployment rolled out successfully:\n   `kubectl rollout status deployment/notifier -n hard-58bb`\n2. **Security Context**: Verify the pod spec:\n   `kubectl get pod -n hard-58bb -l app=notifier -o yaml`\n   - Check for `runAsUser: 20202`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, and `capabilities.drop: [\"ALL\"]`.\n3. **Application Health**: Verify the service is responding with HTTP 200:\n   `kubectl run curl-test --image=curlimages/curl -i --rm --restart=Never -n hard-58bb -- curl -sI http://notifier`\n   - Expected result: `HTTP/1.1 200 OK`.\n\n## Constraints and risks\n- **Constraint**: The application must remain functional. Since it writes to `/tmp/site`, providing an `emptyDir` at `/tmp` is mandatory to avoid `Read-only file system` errors.\n- **Constraint**: The user ID must be exactly `20202`.\n- **Risk**: If the `httpd` process in the `busybox` image requires specific capabilities or root privileges to bind to the port, it might fail. However, it is configured for port `8507` (unprivileged), so it should work as non-root.",
+ "tokens_in": 7269,
+ "tokens_out": 648,
+ "latency_s": 37.03567054588348
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-nodeport-expose-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15597,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `pastebin` Deployment in namespace `pub-7ee9` is running and healthy, but there is no Kubernetes Service to expose it. The containers are listening on port `8346` (as seen in the Deployment's `command` and `readinessProbe`). To make the application reachable, a `NodePort` Service is required to map external traffic to the pods.\n\n## Plan\nCreate a Service named `pastebin-public` in the `pub-7ee9` namespace with the following specifications:\n- **Type**: `NodePort`\n- **Port**: `80` (Service port)\n- **TargetPort**: `8346` (Container port)\n- **NodePort**: `30454`\n- **Selector**: `app=pastebin` (to match the Deployment labels)\n\nCommand:\n```bash\nkubectl expose deployment pastebin \\\n  -n pub-7ee9 \\\n  --name=pastebin-public \\\n  --type=NodePort \\\n  --port=80 \\\n  --target-port=8346 \\\n  --dry-run=client -o yaml | kubectl apply -f -\n```\n*Note: Since `kubectl expose` doesn't support specifying a specific `nodePort` directly, I will use a manifest or patch.*\n\nCorrected Command:\n```bash\ncat <<EOF | kubectl apply -f -\napiVersion: v1\nkind: Service\nmetadata:\n  name: pastebin-public\n  namespace: pub-7ee9\nspec:\n  type: NodePort\n  selector:\n    app: pastebin\n  ports:\n    - protocol: TCP\n      port: 80\n      targetPort: 8346\n      nodePort: 30454\nEOF\n```\n\n## Verification\n1. Check if the Service is created and has endpoints:\n   `kubectl get svc pastebin-public -n pub-7ee9`\n   `kubectl get endpoints pastebin-public -n pub-7ee9` (Should show 2 IP addresses).\n2. Test connectivity using the Node IP (`10.244.1.168`) and NodePort:\n   `curl http://10.244.1.168:30454`\n   Expected output: `exposed-ok`\n\n## Constraints and risks\n- **Constraint**: Do not modify the Deployment. The plan only creates a new Service resource.\n- **Risk**: Ensure the `targetPort` matches the container port (`8346`) exactly, otherwise the Service will have no ready endpoints or return 503/connection refused.",
+ "tokens_in": 5675,
+ "tokens_out": 589,
+ "latency_s": 34.623786746524274
+}

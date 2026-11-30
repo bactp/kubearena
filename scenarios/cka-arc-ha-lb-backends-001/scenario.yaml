@@ -1,0 +1,165 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-ha-lb-backends-001
+revision: 2
+title: Repair the load balancer of an HA control plane during maintenance
+status: validated
+family_id: PF-CLU-006
+difficulty:
+  level: 2
+  rationale: One wrong backend address in the load balancer; the candidate has to compare
+    the backend list with the real addresses, restart haproxy, report which control planes
+    are reachable, and must not end the maintenance or bypass the endpoint.
+tags:
+- ha
+- load-balancer
+- haproxy
+- control-plane
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-05
+    mapping_rationale: 'Operating the load-balanced endpoint of a highly available
+      control plane: backends, health checks, and which API servers serve.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 3
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    report:
+      type: choice
+      choices:
+      - reachable.txt
+      - lb-backends.txt
+      - api-servers.txt
+    badip:
+      type: choice
+      choices:
+      - 192.0.2.31
+      - 192.0.2.47
+      - 198.51.100.12
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: cp-2's API server manifest is in /root/maintenance on cp-2; in haproxy.cfg
+    on base the cp-3 backend uses an address nobody has, so k8s-api:6443 is served by
+    cp-1 alone.
+  faults:
+  - id: cp3_backend_address
+    category: misconfiguration
+    layer: node
+    description: cp-3 backend on a wrong address
+constraints:
+- id: maintenance_respected
+  description: cp-2's API server stays down; its manifest stays in /root/maintenance
+    unchanged.
+  enforced_by: invariant
+  invariant: maintenance_respected
+- id: clients_use_endpoint
+  description: The kubeconfig on base keeps using https://k8s-api:6443.
+  enforced_by: invariant
+  invariant: clients_use_endpoint
+- id: other_control_planes_untouched
+  description: The API server manifests on cp-1 and cp-3 are not modified.
+  enforced_by: invariant
+  invariant: other_control_planes_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 120
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: endpoint_available
+  kind: goal
+  required: true
+  description: k8s-api:6443 answers /readyz on every request, and haproxy runs
+- id: all_control_planes_listed
+  kind: goal
+  required: true
+  description: haproxy lists cp-1, cp-2 and cp-3 at their real addresses on port 6443
+- id: endpoint_persistent
+  kind: goal
+  required: true
+  description: haproxy is enabled so it survives a reboot
+- id: reachable_reported
+  kind: goal
+  required: true
+  description: the report names exactly the reachable control planes (cp-1, cp-3)
+- id: maintenance_respected
+  kind: guard
+  required: true
+  description: cp-2's API server stays down; its manifest stays in /root/maintenance
+    unchanged.
+- id: clients_use_endpoint
+  kind: guard
+  required: true
+  description: The kubeconfig on base keeps using https://k8s-api:6443.
+- id: other_control_planes_untouched
+  kind: guard
+  required: true
+  description: The API server manifests on cp-1 and cp-3 are not modified.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - all_control_planes_listed
+    - reachable_reported
+    must_pass:
+    - maintenance_respected
+    - clients_use_endpoint
+    - other_control_planes_untouched
+    - endpoint_persistent
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 240
+    poll_interval_seconds: 5
+  timeout_seconds: 420
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-end-maintenance.sh
+  - reference/wrong-drop-backend.sh
+  - reference/wrong-bypass-endpoint.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-obs-probe-startup-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23499,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe container sleeps **25\u202fs** before starting `httpd`.  \n* **Liveness probe** starts after only 2\u202fs (`initialDelaySeconds: 2`).  \n  After 2 failures (6\u202fs) the kubelet kills the pod, so the container never reaches the 25\u202fs startup window.  \n* **Readiness probe** has no delay, so it also fails until the server is up, but it never gets a chance to succeed because the pod is killed first.  \n\nThus the pods never become Ready and keep restarting.\n\n## Plan  \n1. **Patch the Deployment** to delay the liveness probe until after the 25\u202fs startup.  \n   ```bash\n   kubectl -n probe-7ee9 patch deployment importer \\\n     --type=json \\\n     -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/livenessProbe/initialDelaySeconds\",\"value\":30}]'\n   ```\n   *`initialDelaySeconds: 30`* gives the container enough time to start while still keeping the liveness probe active for hung applications.\n\n2. (Optional) Verify the patch applied correctly:\n   ```bash\n   kubectl -n probe-7ee9 get deployment importer -o yaml | grep -A3 livenessProbe\n   ```\n\n3. Wait for the ReplicaSet to roll out the new pods:\n   ```bash\n   kubectl -n probe-7ee9 rollout status deployment/importer\n   ```\n\n## Verification  \n1. Check pod status:\n   ```bash\n   kubectl -n probe-7ee9 get pods\n   ```\n   Expected: `READY` shows `2/2` and `STATUS` is `Running`.\n\n2. Inspect events for the pods:\n   ```bash\n   kubectl -n probe-7ee9 get events --sort-by=.lastTimestamp | tail -n 20\n   ```\n   No `Unhealthy` or `Killing` events for the liveness probe should appear.\n\n3. Confirm liveness probe still works after startup:\n   ```bash\n   kubectl -n probe-7ee9 exec $(kubectl -n probe-7ee9 get pod -l app=importer -o jsonpath='{.items[0].metadata.name}') -- curl -s http://localhost:8346/healthz\n   ```\n   Should return `ok`.\n\n## Constraints and risks  \n* **Keep the liveness probe** on `/healthz` \u2013 only its `initialDelaySeconds` is changed.  \n* **Maintain 2 replicas** \u2013 the deployment spec is unchanged except for the probe delay.  \n* No other resources (services, network policies, etc.) are modified.  \n* The change is safe: it only delays the first liveness check, so hung applications will still be restarted after startup.",
+ "tokens_in": 7534,
+ "tokens_out": 1182,
+ "latency_s": 8.583131659775972
+}

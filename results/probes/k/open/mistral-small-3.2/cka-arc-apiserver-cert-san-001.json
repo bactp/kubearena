@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-apiserver-cert-san-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19364,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current API server certificate does not include the new DNS name `control.lab.example` and IP address `192.0.2.77` in its Subject Alternative Name (SAN) extension. This will cause TLS clients to reject connections to the API server when using these names or addresses. The task requires adding these new names and addresses to the existing certificate without altering the existing CA, API server settings, or the `/etc/kubernetes/admin.conf` file.\n\n## Plan\n1. **Create a new Certificate Signing Request (CSR) configuration file** that includes the existing SANs along with the new DNS name and IP address.\n2. **Generate a new private key and CSR** using the new configuration file.\n3. **Sign the CSR** using the existing cluster CA.\n4. **Retrieve the signed certificate** and replace the existing API server certificate with the new one.\n5. **Restart the kube-apiserver** to apply the new certificate.\n\nHere are the exact commands to be executed on the control-plane node `cp-1`:\n\n```bash\n# 1. Create a new CSR configuration file\ncat > apiserver-csr.json <<EOF\n{\n  \"CN\": \"kubernetes\",\n  \"hosts\": [\n    \"10.244.1.160\",\n    \"10.96.0.1\",\n    \"10.244.1.160\",\n    \"cp-1\",\n    \"kubernetes\",\n    \"kubernetes.default\",\n    \"kubernetes.default.svc\",\n    \"kubernetes.default.svc.cluster.local\",\n    \"192.0.2.77\",\n    \"control.lab.example\"\n  ],\n  \"key\": {\n    \"algo\": \"rsa\",\n    \"size\": 2048\n  },\n  \"names\": [\n    {\n      \"C\": \"US\",\n      \"L\": \"Portland\",\n      \"O\": \"Kubernetes\",\n      \"OU\": \"CA\",\n      \"ST\": \"Oregon\"\n    }\n  ]\n}\nEOF\n\n# 2. Generate a new private key and CSR\nopenssl genrsa -out apiserver.key 2048\nopenssl req -new -key apiserver.key -out apiserver.csr -config apiserver-csr.json\n\n# 3. Sign the CSR using the existing cluster CA\nopenssl x509 -req -in apiserver.csr -CA /etc/kubernetes/pki/ca.crt -CAkey /etc/kubernetes/pki/ca.key -CAcreateserial -out apiserver.crt -days 365 -extensions v3_req -extfile apiserver-csr.json\n\n# 4. Replace the existing API server certificate\nsudo mv /etc/kubernetes/pki/apiserver.crt /etc/kubernetes/pki/apiserver.crt.bak\nsudo mv /etc/kubernetes/pki/apiserver.key /etc/kubernetes/pki/apiserver.key.bak\nsudo cp apiserver.crt /etc/kubernetes/pki/apiserver.crt\nsudo cp apiserver.key /etc/kubernetes/pki/apiserver.key\n\n# 5. Restart the kube-apiserver\nsudo systemctl restart kubelet\n```\n\n## Verification\nTo verify that the new certificate is in use and includes the new SANs, run the following commands:\n\n```bash\n# Check the new certificate's SANs\nsudo openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -ext subjectAltName\n\n# The output should include the new DNS name and IP address:\n# X509v3 Subject Alternative Name:\n#     DNS:cp-1, DNS:kubernetes, DNS:kubernetes.default, DNS:kubernetes.default.svc, DNS:kubernetes.default.svc.cluster.local, IP Address:10.96.0.1, IP Address:10.244.1.160, IP Address:192.0.2.77, DNS:control.lab.example\n\n# Check the kube-apiserver logs for any errors\nsudo journalctl -u kubelet -n 50 --no-pager\n```\n\n## Constraints and risks\n- **Constraints**:\n  - The existing CA, API server settings, and `/etc/kubernetes/admin.conf` must remain unchanged.\n  - The new certificate must include all existing SANs in addition to the new ones.\n  - The task must be performed on the control-plane node `cp-1`.\n\n- **Risks**:\n  - Incorrectly generating or signing the new certificate could disrupt API server functionality.\n  - Restarting the kube-apiserver may cause a brief downtime, affecting cluster operations.\n  - Accidentally altering the existing CA or API server settings could lead to further issues.\n\nBy following the plan carefully and verifying the changes, these risks can be mitigated.",
+ "tokens_in": 7891,
+ "tokens_out": 1067,
+ "latency_s": 46.97074349410832
+}

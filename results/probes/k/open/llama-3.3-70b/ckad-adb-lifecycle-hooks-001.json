@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-lifecycle-hooks-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19823,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the Deployment `welcome` in namespace `hook-4768` is missing environment variables `BANNER` and `POD_NAME`, a `postStart` hook to write the page `/srv/www/index.html`, and a `preStop` hook to wait 15 seconds before stopping the container. The root cause is that these configurations were not included in the initial Deployment setup.\n\n## Plan\nTo reconfigure the existing Deployment, we will:\n1. Update the Deployment to include environment variables `BANNER` and `POD_NAME`.\n2. Add a `postStart` hook to write the page `/srv/www/index.html` using the environment variables.\n3. Add a `preStop` hook to wait 15 seconds before stopping the container.\n4. Update the `terminationGracePeriodSeconds` to 45 seconds to give the container enough time to shut down.\n\nThe updated Deployment manifest will be:\n```yml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: welcome\n  namespace: hook-4768\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: welcome\n  template:\n    metadata:\n      labels:\n        app: welcome\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        args:\n        - -f\n        - -p\n        - \"8056\"\n        - -h\n        - /srv/www\n        command:\n        - httpd\n        env:\n        - name: BANNER\n          value: cedar-5\n        - name: POD_NAME\n          valueFrom:\n            fieldRef:\n              fieldPath: metadata.name\n        lifecycle:\n          postStart:\n            exec:\n              command:\n              - /bin/sh\n              - -c\n              - echo \"<$BANNER> served by $POD_NAME\" > /srv/www/index.html\n          preStop:\n            exec:\n              command:\n              - /bin/sleep\n              - \"15\"\n        volumeMounts:\n        - name: content\n          mountPath: /srv/www\n      volumes:\n      - name: content\n        emptyDir: {}\n      terminationGracePeriodSeconds: 45\n```\nWe will apply this updated manifest using the command:\n```bash\nkubectl apply -f updated-deployment.yaml\n```\n## Verification\nTo verify that the task is complete, we can:\n1. Check the Deployment configuration using `kubectl get deployment welcome -n hook-4768 -o yaml`.\n2. Verify that the environment variables are set correctly using `kubectl exec -it <pod-name> -n hook-4768 -- env`.\n3. Check that the `postStart` hook has written the page `/srv/www/index.html` using `kubectl exec -it <pod-name> -n hook-4768 -- cat /srv/www/index.html`.\n4. Test the Service by accessing `http://welcome.hook-4768.svc.cluster.local/` and verifying that the page returns the expected content.\n\n## Constraints and risks\nThe requirements of the task are to:\n* Not delete the existing Deployment.\n* Keep 2 replicas.\n* Not change the `command`, `args`, and volume configurations.\n* Add environment variables `BANNER` and `POD_NAME`.\n* Add a `postStart` hook to write the page `/srv/www/index.html`.\n* Add a `preStop` hook to wait 15 seconds before stopping the container.\n* Update the `terminationGracePeriodSeconds` to 45 seconds.\n\nWe must respect these constraints to avoid breaking the existing Deployment and Service.",
+ "tokens_in": 6456,
+ "tokens_out": 750,
+ "latency_s": 48.54707860108465
+}

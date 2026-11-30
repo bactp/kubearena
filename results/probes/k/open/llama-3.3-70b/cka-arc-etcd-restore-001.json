@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcd-restore-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22143,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster is incorrect due to a bad change that was applied, resulting in the ConfigMap `ledger` being overwritten and the ConfigMap `audit` being deleted in the namespace `rst-7ee9`. The root cause is the manual modification of these ConfigMaps, which has led to an inconsistent state. To restore the cluster to its previous state, we need to restore the etcd snapshot taken before the change.\n\n## Plan\n1. **Restore the etcd snapshot**: On the control-plane node `cp-1`, restore the etcd snapshot from `/var/backups/etcd/nightly-b.db` to a new data directory `/var/lib/etcd-restored`.\n   ```bash\n   ssh cp-1 -- sudo etcdctl snapshot restore /var/backups/etcd/nightly-b.db --data-dir=/var/lib/etcd-restored\n   ```\n2. **Update the etcd static pod**: Modify the etcd static pod manifest to use the new data directory `/var/lib/etcd-restored`.\n   ```bash\n   ssh cp-1 -- sudo sed -i 's|/var/lib/etcd|/var/lib/etcd-restored|g' /etc/kubernetes/manifests/etcd.yaml\n   ```\n3. **Restart the etcd pod**: Delete the existing etcd pod to trigger a restart with the updated configuration.\n   ```bash\n   ssh cp-1 -- sudo systemctl restart kubelet\n   ```\n\n## Verification\nTo verify that the task is complete:\n1. **Check the etcd pod status**:\n   ```bash\n   kubectl get pod etcd-cp-1 -n kube-system\n   ```\n   The pod should be running and healthy.\n2. **Verify the ConfigMaps**:\n   ```bash\n   kubectl get configmap ledger audit -n rst-7ee9 -o yaml\n   ```\n   The `ledger` ConfigMap should have its original data, and the `audit` ConfigMap should be present.\n\n## Constraints and risks\n- The original etcd data directory `/var/lib/etcd` and the snapshot file `/var/backups/etcd/nightly-b.db` must not be modified or deleted during the process.\n- The restoration process may cause temporary downtime for the cluster.\n- Any objects created after the snapshot was taken will be lost after the restoration.\n- The etcd static pod must be updated correctly to use the new data directory to ensure the cluster's stability and functionality.",
+ "tokens_in": 7804,
+ "tokens_out": 520,
+ "latency_s": 37.7609886219725
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-netpol-cross-namespace-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18810,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `orders` service in `core-58bb` is protected by a `default-deny-ingress` NetworkPolicy. The existing `allow-same-namespace` policy permits ingress on port 8507 from pods within the same namespace (`core-58bb`), but it does not allow traffic from the `core-58bb-partner` namespace. Consequently, requests from `core-58bb-partner` are dropped by the default deny rule. The `orders` service exposes port 80, which targets port 8507 on the pods; the current policy correctly targets 8507, but the source restriction is too narrow.\n\n## Plan\nCreate a new NetworkPolicy in the `core-58bb` namespace named `allow-partner-ingress`. This policy will select the `orders` pods (using the label `app=orders`) and allow ingress traffic on port 8507 specifically from the `core-58bb-partner` namespace.\n\nApply the following manifest:\n\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-partner-ingress\n  namespace: core-58bb\nspec:\n  podSelector:\n    matchLabels:\n      app: orders\n  policyTypes:\n    - Ingress\n  ingress:\n    - from:\n        - namespaceSelector:\n            matchLabels:\n              kubernetes.io/metadata.name: core-58bb-partner\n      ports:\n        - protocol: TCP\n          port: 8507\n```\n\nCommand to apply:\n`kubectl apply -f - <<EOF` (paste manifest) `EOF`\n\n## Verification\n1. Verify the policy exists:\n   `kubectl get networkpolicy -n core-58bb`\n   *Expected:* `allow-partner-ingress` is listed.\n\n2. Verify connectivity from the partner namespace:\n   `kubectl run -n core-58bb-partner test --image=busybox:1.36.1 --rm -it -- wget -qO- http://orders.core-58bb.svc.cluster.local/`\n   *Expected:* Output `core-ok`.\n\n3. Verify connectivity from the blocked namespace (`core-58bb-other`) fails:\n   `kubectl run -n core-58bb-other test --image=busybox:1.36.1 --rm -it -- wget -qO- --timeout=2 http://orders.core-58bb.svc.cluster.local/`\n   *Expected:* Connection timeout or refused.\n\n4. Verify internal connectivity still works:\n   `kubectl run -n core-58bb test --image=busybox:1.36.1 --rm -it -- wget -qO- http://orders/`\n   *Expected:* Output `core-ok`.\n\n## Constraints and risks\n- **Default Deny:** The `default-deny-ingress` policy must remain active. The new policy acts as an exception, not a replacement.\n- **Scope:** Only `core-58bb-partner` is allowed. The `core-58bb-other` namespace must remain blocked.\n- **Internal Traffic:** Existing traffic from within `core-58bb` must not be disrupted. The new policy targets `app=orders` specifically, while the existing `allow-same-namespace` policy (which has no pod selector) continues to handle internal traffic.\n- **Port:** The policy must target port 8507 (the container port), not 80 (the service port), to match the existing `allow-same-namespace` logic and the pod's listening port.",
+ "tokens_in": 6357,
+ "tokens_out": 797,
+ "latency_s": 22.099594255909324
+}

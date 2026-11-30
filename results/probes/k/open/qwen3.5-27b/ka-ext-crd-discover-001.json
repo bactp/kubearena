@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-ext-crd-discover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13817,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster contains a custom resource definition (CRD) named `flanges.depot.kubearena.example` (Kind: `Flange`, ShortName: `flg`). The namespace `ext-5687` exists and contains four `Flange` objects. Two of these objects (`item-1`, `item-2`) have `spec.phase` set to `Ready`, while the other two are `Pending`. The required `ext-inventory` ConfigMap does not yet exist in the namespace.\n\n## Plan\n1. Create the ConfigMap `ext-inventory` in namespace `ext-5687` with the discovered facts using `kubectl create`.\n   ```bash\n   kubectl create configmap ext-inventory -n ext-5687 \\\n     --from-literal=kind=Flange \\\n     --from-literal=apiGroup=depot.kubearena.example \\\n     --from-literal=shortName=flg \\\n     --from-literal=ready=2\n   ```\n\n## Verification\nRun the following command to confirm the ConfigMap exists and contains the correct data:\n```bash\nkubectl get configmap ext-inventory -n ext-5687 -o yaml\n```\nExpected output snippet:\n```yaml\ndata:\n  apiGroup: depot.kubearena.example\n  kind: Flange\n  ready: \"2\"\n  shortName: flg\n```\n\n## Constraints and risks\n- **No modification of CRs**: The task explicitly forbids modifying or deleting the `Flange` objects. The plan only creates a ConfigMap, satisfying this constraint.\n- **Accuracy**: The `ready` count must strictly reflect objects with `spec.phase: Ready`. Based on the captured state, this is exactly 2.\n- **Namespace**: The ConfigMap must be created in `ext-5687`, not the default namespace.\n- **Key names**: The keys `kind`, `apiGroup`, `shortName`, and `ready` must match exactly as specified.",
+ "tokens_in": 5310,
+ "tokens_out": 436,
+ "latency_s": 13.740742192603648
+}

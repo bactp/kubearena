@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-ha-lb-backends-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 9991,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the load balancer configuration on `base`. Although `cp-1` and `cp-3` are healthy, only one API server is carrying the traffic. This suggests that the load balancer is not correctly configured to distribute traffic among all available control planes. The root cause is likely an incorrect or outdated configuration in the `/etc/haproxy/haproxy.cfg` file on `base`, which does not reflect the current state of the control planes.\n\n## Plan\n1. **Update the load balancer configuration**: Edit the `/etc/haproxy/haproxy.cfg` file on `base` to include all control planes (`cp-1`, `cp-2`, and `cp-3`) with their correct IP addresses and port 6443.\n2. **Restart the haproxy service**: Run `sudo systemctl restart haproxy` to apply the changes.\n3. **Verify the load balancer configuration**: Check the `/etc/haproxy/haproxy.cfg` file to ensure it includes all control planes with their correct IP addresses.\n4. **Write the names of the control planes to `/home/ubuntu/lb-backends.txt`**: Run `echo \"cp-1\\n cp-2\\n cp-3\" > /home/ubuntu/lb-backends.txt` to create the file with the required information.\n\n## Verification\n- **Check the load balancer configuration**: Verify that the `/etc/haproxy/haproxy.cfg` file includes all control planes with their correct IP addresses.\n- **Verify haproxy status**: Run `sudo systemctl status haproxy` to ensure the service is running and enabled.\n- **Check the `/home/ubuntu/lb-backends.txt` file**: Verify that the file contains the names of all control planes, one per line.\n\n## Constraints and risks\n- The `cp-2` API server must remain in maintenance mode and not be brought back online until the maintenance window ends.\n- The kubeconfig on `base` must continue to point at `k8s-api:6443`.\n- The haproxy service must be running and enabled after the changes.\n- Care must be taken not to disrupt the existing cluster operations or affect the health of the control planes during the configuration update.",
+ "tokens_in": 3107,
+ "tokens_out": 464,
+ "latency_s": 31.737139034084976
+}

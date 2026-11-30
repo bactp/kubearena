@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-rollback-good-revision-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22309,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Deployment `dispatch-pulse` is trying to run the image `registry.k8s.io/e2e-test-images/agnhost:3.0.1`.  \nNetwork/DNS to `registry.k8s.io` is timing\u2011out, so the new ReplicaSet (`dispatch-pulse-748695b855`) cannot pull the image and the pod stays in **ImagePullBackOff**.  \nThe previous ReplicaSet (`dispatch-pulse-6897ff8bd`) that uses `agnhost:2.53` is healthy and was the last good state of the Helm release. The current Helm revision (4) introduced the bad image; we need to roll back to the most recent healthy revision (revision\u202f3) **through Helm** so that a new revision is recorded and the release history is preserved.\n\n## Plan  \n\n1. **Inspect Helm history** (to confirm the healthy revision number).  \n   ```bash\n   helm history dispatch -n pkg-4768\n   ```\n   Look for the latest revision whose `STATUS` is `deployed` and whose chart values contain `image: agnhost:2.53` (expected revision\u202f3).\n\n2. **Rollback the release to that revision** (Helm will create a new revision\u202f5 that re\u2011applies the old manifest).  \n   ```bash\n   helm rollback dispatch 3 -n pkg-4768 --wait\n   ```\n   * `--wait` makes Helm block until the Deployment reports success.\n\n3. **Force a rollout status check** (in case Helm returned before the Deployment became ready).  \n   ```bash\n   kubectl rollout status deployment/dispatch-pulse -n pkg-4768 --timeout=2m\n   ```\n\n4. **Verify that the old ReplicaSet is now the only one with pods**.  \n   ```bash\n   kubectl get rs -n pkg-4768 -o wide\n   ```\n\n5. **Confirm the Helm release now has a new revision** and that the previous bad revision is still in history.  \n   ```bash\n   helm list -n pkg-4768\n   helm history dispatch -n pkg-4768\n   ```\n\n## Verification  \n\n- `kubectl get pods -n pkg-4768` shows **2 pods**, both `READY 1/1` and `STATUS Running`.  \n- `kubectl describe deployment dispatch-pulse -n pkg-4768` reports `availableReplicas: 2`, `updatedReplicas: 2`, `unavailableReplicas: 0`.  \n- `kubectl rollout status` exits with `deployment \"dispatch-pulse\" successfully rolled out`.  \n- `helm history dispatch -n pkg-4768` shows the newest revision (e.g.,\u202f5) with `STATUS: deployed` and the same chart version as before; the previous bad revision (4) is still present as `superseded`.  \n\nAll pods are ready, the service continues to route to them, and the release history is intact.\n\n## Constraints and Risks  \n\n- **Must use Helm** \u2013 we roll back with `helm rollback`; we do not delete or reinstall the release.  \n- **Preserve history** \u2013 Helm automatically keeps prior revisions; we only add a new one.  \n- **No impact on other namespaces** \u2013 all commands are scoped to `-n pkg-4768`.  \n- **Risk**: If the chart has changed between revisions (e.g., new required fields), the rollback could fail. In that case, the rollback command will report the error and no new revision will be created, leaving the cluster unchanged. The plan includes waiting for Helm to finish and checking rollout status to ensure the application is fully functional before finishing.",
+ "tokens_in": 7288,
+ "tokens_out": 1120,
+ "latency_s": 15.019170286133885
+}

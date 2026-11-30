@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-session-affinity-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19418,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the `session` Service currently uses `None` for session affinity, which means that client requests are distributed across all replicas without any sticky behavior. This causes the shopping cart to disappear as clients are routed to different replicas. To resolve this, we need to configure session affinity based on the client's IP address and ensure that the stickiness lasts for 7200 seconds. Additionally, we need to make the application reachable from outside the cluster on port 31519 with the same stickiness.\n\n## Plan\n1. **Update the Service to use Client IP session affinity:**\n   - Change the `sessionAffinity` field to `ClientIP`.\n   - Set the `sessionAffinityConfig` to specify a `clientIP` configuration with a `timeoutSeconds` value of 7200.\n\n2. **Change the Service type to NodePort:**\n   - Update the `type` field to `NodePort`.\n   - Ensure the `nodePort` is set to 31519.\n\n### Manifest for updating the Service\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: session\n  namespace: cart-7ee9\n  annotations:\n    kubectl.kubernetes.io/last-applied-configuration: |\n      {\"apiVersion\":\"v1\",\"kind\":\"Service\",\"metadata\":{\"annotations\":{},\"name\":\"session\",\"namespace\":\"cart-7ee9\"},\"spec\":{\"ports\":[{\"name\":\"http\",\"port\":80,\"protocol\":\"TCP\",\"targetPort\":8346}],\"selector\":{\"app\":\"session\"},\"sessionAffinity\":\"ClientIP\",\"sessionAffinityConfig\":{\"clientIP\":{\"timeoutSeconds\":7200}},\"type\":\"NodePort\",\"nodePort\":31519}}\nspec:\n  clusterIP: 10.108.181.32\n  clusterIPs:\n  - 10.108.181.32\n  internalTrafficPolicy: Cluster\n  ipFamilies:\n  - IPv4\n  ipFamilyPolicy: SingleStack\n  ports:\n  - name: http\n    port: 80\n    protocol: TCP\n    targetPort: 8346\n    nodePort: 31519\n  selector:\n    app: session\n  sessionAffinity: ClientIP\n  sessionAffinityConfig:\n    clientIP:\n      timeoutSeconds: 7200\n  type: NodePort\n```\n\n### Commands to apply the changes\n```sh\nkubectl -n cart-7ee9 apply -f updated-session-service.yaml\n```\n\n## Verification\n1. **Check the updated Service configuration:**\n   ```sh\n   kubectl -n cart-7ee9 get service session -o yaml\n   ```\n   The output should show:\n   ```yaml\n   spec:\n     sessionAffinity: ClientIP\n     sessionAffinityConfig:\n       clientIP:\n         timeoutSeconds: 7200\n     type: NodePort\n     ports:\n     - name: http\n       port: 80\n       protocol: TCP\n       targetPort: 8346\n       nodePort: 31519\n   ```\n\n2. **Test the stickiness:**\n   - From your workstation, send multiple requests to `http://cp-1:31519/` and verify that the same replica is consistently serving the requests for 7200 seconds.\n   - Use tools like `curl` or a browser to simulate client requests and observe the response.\n\n## Constraints and risks\n- **Constraints:**\n  - The number of replicas for the `session` Deployment must remain at 3.\n  - The Service name `session` and its ClusterIP must not change.\n  - The application must be reachable from outside the cluster on port 31519 with the same stickiness.\n\n- **Risks:**\n  - Changing the Service type to `NodePort` might affect existing network configurations or firewalls.\n  - The `timeoutSeconds` value of 7200 is quite long and could lead to issues if the backend replicas are not robust enough to handle long-lived sessions.\n  - Ensure that the `nodePort` 31519 is not already in use by another Service.",
+ "tokens_in": 6598,
+ "tokens_out": 908,
+ "latency_s": 59.82147191299737
+}

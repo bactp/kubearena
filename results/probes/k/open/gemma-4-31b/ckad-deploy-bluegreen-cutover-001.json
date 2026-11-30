@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-cutover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18533,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe application `search` is currently routed to the `search-blue` deployment via the `search` Service selector (`app=search,track=blue`). The `search-green` deployment is currently scaled to 0 replicas. To switch production to the green release, the `search-green` deployment must be scaled up and the Service selector must be updated to target the green pods.\n\n## Plan\n1. Scale the `search-green` deployment to 3 replicas.\n2. Update the `search` Service selector to target `track=green` instead of `track=blue`.\n\n```bash\nkubectl scale deployment search-green --replicas=3 -n bg-58bb\nkubectl patch svc search -n bg-58bb -p '{\"spec\":{\"selector\":{\"app\":\"search\",\"track\":\"green\"}}}'\n```\n\n## Verification\n1. Check that both deployments have 3 ready pods:\n   `kubectl get deployments -n bg-58bb`\n   Expected: `search-blue` 3/3, `search-green` 3/3.\n2. Verify the Service selector is updated:\n   `kubectl get svc search -n bg-58bb -o wide`\n   Expected: SELECTOR is `app=search,track=green`.\n3. Verify the Service has active endpoints for the green pods:\n   `kubectl get endpoints search -n bg-58bb`\n   Expected: Endpoints list matches the IPs of the `search-green` pods.\n\n## Constraints and risks\n- **Constraint**: `search-blue` must remain at 3 replicas for quick rollback. This is respected as we only scale up green and do not scale down blue.\n- **Constraint**: Do not delete/re-create the Service. This is respected by using `kubectl patch`.\n- **Risk**: There will be a brief window where the Service targets green pods before they are fully ready. However, since the pods have a `readinessProbe` on port 8507, the Service will only route traffic to them once they pass the probe.",
+ "tokens_in": 6341,
+ "tokens_out": 448,
+ "latency_s": 25.265132441185415
+}

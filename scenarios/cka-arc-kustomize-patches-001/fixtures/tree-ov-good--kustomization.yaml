@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: {{ns}}
+nameSuffix: -stg
+resources:
+  - ../../base
+labels:
+  - pairs: {tier: staging}
+    includeSelectors: false
+    includeTemplates: true
+patches:
+  - target: {kind: Deployment, name: {{app}}-worker}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: {{app}}-worker}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: worker
+                env: [{name: MODE, value: batch}]
+                resources: {requests: {memory: 32Mi}, limits: {memory: 64Mi}}

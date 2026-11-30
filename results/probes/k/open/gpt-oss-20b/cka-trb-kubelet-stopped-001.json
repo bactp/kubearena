@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-kubelet-stopped-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23592,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \n`w-1` is **NotReady** because the kubelet service is *masked* and therefore not running under systemd.  \n- `systemctl status kubelet` shows `Loaded: masked (Reason: Unit kubelet.service is masked.)` and `Active: inactive (dead)`.  \n- The kubelet logs (journalctl) contain recent activity, indicating that a kubelet process was started manually or previously, but it is no longer managed by systemd.  \n- Without a running kubelet, the node cannot report its status to the API server, so the node remains NotReady even though pods are already scheduled.  \n- The calico\u2011node pod\u2019s readiness failures are a downstream symptom of the kubelet not reporting node status; once kubelet is running, calico will become ready once its own BIRD socket is available.\n\n## Plan  \n1. **Unmask and enable kubelet**  \n   ```bash\n   ssh w-1\n   sudo systemctl unmask kubelet\n   sudo systemctl daemon-reload\n   sudo systemctl enable kubelet\n   sudo systemctl start kubelet\n   ```\n2. **Verify kubelet is active**  \n   ```bash\n   sudo systemctl status kubelet\n   ```\n   It should show `Active: active (running)`.\n3. **Check node status**  \n   ```bash\n   kubectl get nodes -o wide\n   ```\n   The node should transition to `Ready`.  \n4. **If calico\u2011node remains unhealthy**  \n   - Inspect its logs:  \n     ```bash\n     kubectl logs -n kube-system calico-node-5g2zb\n     ```  \n   - Ensure the hostPath directories exist:  \n     ```bash\n     sudo mkdir -p /var/lib/calico /var/run/calico\n     sudo chown 100:100 /var/lib/calico /var/run/calico   # calico UID/GID\n     ```  \n   - Restart the pod if needed:  \n     ```bash\n     kubectl delete pod -n kube-system calico-node-5g2zb\n     ```\n5. **Confirm node reports ready after reboot**  \n   Reboot the machine (`sudo reboot`) and run `kubectl get nodes` again to ensure the node comes back as `Ready` automatically.\n\n## Verification  \n- `systemctl status kubelet` \u2192 `Active: active (running)`.  \n- `kubectl get nodes -o wide` \u2192 `w-1 Ready`.  \n- `kubectl get pods -n kube-system calico-node-5g2zb` \u2192 `READY 1/1` and `STATUS Running`.  \n- After a reboot, `kubectl get nodes` still shows `w-1 Ready` without manual intervention.\n\n## Constraints and risks  \n- **Do not delete or re\u2011register the node object**; only modify local services.  \n- **Do not cordon** the node; it should become Ready automatically.  \n- Ensure the kubelet service is unmasked and enabled; masking it again would break the node.  \n- Avoid changing any pod manifests or deleting the calico\u2011node pod unless necessary; the issue is the kubelet service.  \n- The solution must work on the node itself; no cluster\u2011wide changes are required.",
+ "tokens_in": 8231,
+ "tokens_out": 2771,
+ "latency_s": 23.667056569829583
+}

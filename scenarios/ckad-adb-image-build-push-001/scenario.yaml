@@ -1,0 +1,168 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ckad-adb-image-build-push-001
+revision: 2
+title: Fix a draft Containerfile, build and push the image to the sandbox registry for a Deployment that waits for it
+status: validated
+family_id: PF-IMG-001
+difficulty:
+  level: 2
+  rationale: 'The draft Containerfile does not build offline (an unpullable base tag, a wrong COPY source) and the copied script is not executable; the version and the user must be baked into the image, not set on the Deployment, and the image must be pushed under the exact tag before the waiting Deployment can pull it.'
+tags:
+- podman
+- buildah
+- containerfile
+- registry
+- image-build
+profiles:
+  cka:
+    enabled: false
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-01
+    mapping_rationale: 'Defining (ENV, USER, CMD), building, tagging and pushing a container image so that a workload can run it; the image configuration is graded in the registry itself.'
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: img-
+    app:
+      type: choice
+      choices:
+      - inkwell
+      - beacon
+      - lantern
+      - quill
+    tag:
+      type: choice
+      choices:
+      - 1.4.0
+      - 2.0.1
+      - 0.9.3
+    version:
+      type: choice
+      choices:
+      - '2026.10'
+      - r42
+      - 7.1.3
+    uid:
+      type: choice
+      choices:
+      - 1001
+      - 2000
+      - 4321
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - podman
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - curl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: 'A registry runs on base at base:5000 and is empty. ~/{{app}} on base holds serve.sh (mode 0644) and a draft Containerfile (FROM busybox:latest, COPY of a file that does not exist). Service {{app}} in {{ns}} selects app={{app}} on port 8080; Deployment {{app}} (2 replicas of base:5000/{{app}}:{{tag}}, port 8080) exists and its pods are in ImagePullBackOff because the image is not in the registry yet.'
+  faults:
+  - id: draft_containerfile
+    category: misconfiguration
+    layer: node
+    description: 'unpullable base tag offline, wrong COPY source, script without the execute bit, no ENV/USER'
+  - id: image_missing
+    category: missing-resource
+    layer: node
+    description: the image does not exist in the registry, so the existing Deployment cannot start its pods
+constraints:
+- id: script_kept
+  description: serve.sh is final and is not edited.
+  enforced_by: invariant
+  invariant: script_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 180
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: image_published
+  kind: goal
+  required: true
+  description: base:5000/{{app}}:{{tag}} exists in the registry
+- id: image_defaults
+  kind: goal
+  required: true
+  description: the pushed image's configuration sets APP_VERSION={{version}} and user {{uid}}
+- id: workload_running
+  kind: goal
+  required: true
+  description: the existing Deployment {{app}} in {{ns}} rolls out with 2 ready replicas
+- id: app_responds
+  kind: goal
+  required: true
+  description: 'the Service {{app}} answers "{{app}} {{version}} uid={{uid}}"'
+- id: deployment_kept
+  kind: guard
+  required: true
+  description: the pre-created Deployment keeps image base:5000/{{app}}:{{tag}} and 2 replicas (the task is to make that image exist)
+- id: script_untouched
+  kind: guard
+  required: true
+  description: serve.sh is unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - image_published
+    - image_defaults
+    - workload_running
+    - app_responds
+    must_pass:
+    - deployment_kept
+    - script_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-deployment-overrides.sh
+  - reference/wrong-not-pushed.sh
+  - reference/wrong-latest-tag.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

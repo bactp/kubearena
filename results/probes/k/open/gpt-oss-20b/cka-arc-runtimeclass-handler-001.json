@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-runtimeclass-handler-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20434,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe pods are stuck in **ContainerCreating** because the Deployment specifies `runtimeClassName: sandboxed-rt`.  \n`sandboxed-rt` uses the handler **runsc**, but the only node (`cp-1`) runs **containerd** with the default **runc** runtime.  \nKubelet reports: *\u201cno runtime for 'runsc' is configured\u201d*, so the pod sandbox cannot be created.  \nThe cluster offers other RuntimeClasses (`standard-rt` \u2192 runc, `hardened-rt` \u2192 kata\u2011qemu) that the node can run.\n\n## Plan  \n1. **Patch the Deployment** to use a supported RuntimeClass (`standard-rt`).  \n   ```bash\n   kubectl patch deployment planner -n rt-58bb \\\n     -p '{\"spec\":{\"template\":{\"spec\":{\"runtimeClassName\":\"standard-rt\"}}}}'\n   ```  \n   *This updates the pod template; the Deployment will roll out new pods with the new runtime.*\n\n2. **Verify the rollout** \u2013 the old pods will terminate automatically, and new pods will be created.  \n   ```bash\n   kubectl get pods -n rt-58bb -w\n   ```  \n   Watch until both pods show `STATUS: Running` and `READY: 1/1`.\n\n3. **Check events** to ensure no sandbox creation errors remain.  \n   ```bash\n   kubectl get events -n rt-58bb --sort-by=.lastTimestamp | tail -n 20\n   ```\n\n4. **Confirm Deployment status**.  \n   ```bash\n   kubectl get deployment planner -n rt-58bb -o jsonpath='{.status.availableReplicas}'\n   ```\n\n## Verification  \n- `kubectl get pods -n rt-58bb` shows two pods with `STATUS: Running` and `READY: 1/1`.  \n- `kubectl describe pod <pod>` shows `Runtime Class Name: standard-rt` and no `FailedCreatePodSandBox` events.  \n- `kubectl get deployment planner -n rt-58bb -o jsonpath='{.status.availableReplicas}'` returns `2`.  \n- `kubectl get events -n rt-58bb | grep FailedCreatePodSandBox` returns no lines.\n\n## Constraints and risks  \n- **Must keep a RuntimeClass**: the patch retains `runtimeClassName` (now `standard-rt`).  \n- **Do not delete or edit RuntimeClass objects**: we only modify the Deployment.  \n- **No disruption to other workloads**: the patch only affects the `planner` Deployment.  \n- **Risk of downtime**: the rollout may temporarily reduce availability; ensure the Deployment\u2019s `maxUnavailable` allows at least one pod to stay up.  \n- **Node compatibility**: `standard-rt` (runc) is supported by the node\u2019s containerd runtime.",
+ "tokens_in": 6426,
+ "tokens_out": 1459,
+ "latency_s": 11.806461808271706
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcd-snapshot-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21872,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster is healthy, but the etcd static pod is the only source of a live snapshot.  \n`etcdctl` is available on the host and inside the pod, and the client certificates are\npresent in `/etc/kubernetes/pki/etcd`.  \nThe backup directory `/var/lib/etcd/backup` does not exist yet, so the snapshot command\nwill fail unless we create it.  \nNo other component can be touched \u2013 the etcd data directory and manifest must stay\nunchanged.\n\n## Plan  \n1. **Create the backup directory** (host\u2011side, root).  \n   ```bash\n   sudo mkdir -p /var/lib/etcd/backup\n   sudo chown root:root /var/lib/etcd/backup\n   ```\n\n2. **Take a live snapshot** using the host\u2019s `etcdctl`.  \n   ```bash\n   sudo ETCDCTL_API=3 \\\n   etcdctl \\\n     --endpoints https://127.0.0.1:2379 \\\n     --cacert /etc/kubernetes/pki/etcd/ca.crt \\\n     --cert /etc/kubernetes/pki/etcd/apiserver-etcd-client.crt \\\n     --key  /etc/kubernetes/pki/etcd/apiserver-etcd-client.key \\\n     snapshot save /var/lib/etcd/backup/weekly-0.db\n   ```\n\n   *The snapshot command is safe and does not modify the running etcd instance.*\n\n3. **(Optional) Verify the snapshot contains the current data** by checking its\n   status.  \n   ```bash\n   sudo ETCDCTL_API=3 \\\n   etcdctl \\\n     --endpoints https://127.0.0.1:2379 \\\n     --cacert /etc/kubernetes/pki/etcd/ca.crt \\\n     --cert /etc/kubernetes/pki/etcd/apiserver-etcd-client.crt \\\n     --key  /etc/kubernetes/pki/etcd/apiserver-etcd-client.key \\\n     snapshot status /var/lib/etcd/backup/weekly-0.db\n   ```\n\n   The output should show a non\u2011zero `last index` and `last term`, confirming that\n   the snapshot contains the current cluster state (including the `checkpoint`\n   ConfigMap in `bkp-7ee9`).\n\n## Verification  \nRun the following on `cp-1`:\n\n```bash\n# 1. File exists and is non\u2011empty\nsudo test -s /var/lib/etcd/backup/weekly-0.db && echo \"snapshot file OK\"\n\n# 2. Snapshot status shows recent data\nsudo ETCDCTL_API=3 etcdctl snapshot status /var/lib/etcd/backup/weekly-0.db\n```\n\nExpected output (example):\n\n```\nsnapshot file OK\nLast index:  123456\nLast term:   3\n```\n\nIf both commands succeed, the backup is complete and contains the current\n`checkpoint` ConfigMap.\n\n## Constraints and risks  \n- **Do not modify** the etcd static pod manifest, data directory, or any\n  cluster configuration.  \n- The snapshot command must be run against the live etcd instance; avoid\n  stopping or restarting etcd.  \n- Use the host\u2019s `etcdctl` (or the pod\u2019s, but the host is simpler) with the\n  correct client certificates and API version 3.  \n- Ensure the backup directory is writable by root and that the snapshot file\n  is created atomically.  \n- No other cluster components should be affected; the operation is read\u2011only\n  on etcd.",
+ "tokens_in": 7744,
+ "tokens_out": 1540,
+ "latency_s": 20.084015947766602
+}

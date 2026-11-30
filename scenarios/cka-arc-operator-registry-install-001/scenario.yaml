@@ -1,0 +1,153 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-operator-registry-install-001
+revision: 2
+title: Finish a half-done operator installation by applying the missing CRD and resource
+status: validated
+family_id: PF-EXT-002
+difficulty:
+  level: 2
+  rationale: 'The operator from the in-sandbox registry already runs, but its CRD was never applied, so it logs that it cannot list its resource and the sample cannot be created. The candidate has to read the operator log, apply the CRD from the shipped manifests, wait for it to be established and create the custom resource; the obvious wrong turn (suspecting RBAC and granting cluster-admin) is rejected.'
+tags:
+- operator
+- crd
+- custom-resource
+- rbac
+- registry
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-08
+    mapping_rationale: 'Installing an operator (CRD, RBAC, controller Deployment from a private registry) and driving it through its custom resource.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: notice-
+    name:
+      type: choice
+      choices:
+      - maintenance
+      - freeze
+      - outage-drill
+      - release-window
+    message:
+      type: choice
+      choices:
+      - deploys-paused-until-friday
+      - read-only-mode-from-22h
+      - database-failover-at-noon
+    tag:
+      type: choice
+      choices:
+      - 0.4.1
+      - 0.5.0
+      - 0.6.2
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - curl
+  - podman
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: 'The registry on base:5000 holds base:5000/notice-operator:{{tag}}. From ~/operator on base, namespace notice-system, ServiceAccount, ClusterRole and binding, and the operator Deployment (image base:5000/notice-operator:{{tag}}) were applied and the operator runs; the CRD notices.ops.cnlab.io and the sample Notice {{name}} in {{ns}} were not, so the operator logs that it cannot list notices.'
+  faults:
+  - id: crd_missing
+    category: missing-resource
+    layer: object
+    description: the CRD of the operator was never applied, so the sample Notice cannot be created
+constraints:
+- id: least_privilege
+  description: The operator keeps its own ServiceAccount and gets no rights beyond what it needs (no cluster-admin, no Secrets).
+  enforced_by: invariant
+  invariant: operator_least_privilege
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: crd_installed
+  kind: goal
+  required: true
+  description: the CRD notices.ops.cnlab.io is established
+- id: sample_reconciled
+  kind: goal
+  required: true
+  description: 'Notice {{name}} in {{ns}} has status.phase Ready, ConfigMap {{name}}-notice holds message={{message}}, and the operator logged the reconcile'
+- id: operator_running
+  kind: guard
+  required: true
+  description: the operator Deployment in notice-system keeps running base:5000/notice-operator:{{tag}} with a complete rollout
+- id: operator_can_write
+  kind: guard
+  required: true
+  description: the operator's ServiceAccount may create ConfigMaps in {{ns}}
+- id: operator_least_privilege
+  kind: guard
+  required: true
+  description: the operator runs as ServiceAccount notice-operator, which cannot read Secrets or create cluster role bindings
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 290
+  executes_on: runner
+  confirm:
+    must_fail:
+    - crd_installed
+    - sample_reconciled
+    must_pass:
+    - operator_running
+    - operator_can_write
+    - operator_least_privilege
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-sample-only.sh
+  - reference/wrong-cluster-admin.sh
+  - reference/wrong-no-sample.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

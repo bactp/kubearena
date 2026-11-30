@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-class-missing-statefulset-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17813,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe StatefulSet `index` in namespace `stc-58bb` is failing to start its pods because the PersistentVolumeClaims (PVCs) `data-index-0` and `data-index-1` are unable to bind to any PersistentVolumes (PVs). This is due to the fact that the specified `storageClassName` (`vault-disk`) does not exist in the cluster. The PVCs are trying to use a non-existent StorageClass, which causes the provisioning to fail and the pods to remain in a `Pending` state.\n\n## Plan\nTo resolve this issue, we need to create a new StorageClass named `vault-disk` that meets the specified requirements. Here are the steps:\n\n1. **Create a new StorageClass**:\n   - Use the same provisioner as the existing `standard` StorageClass.\n   - Set the `reclaimPolicy` to `Retain` to ensure volumes are not deleted when their claims are deleted.\n   - Set the `volumeBindingMode` to `WaitForFirstConsumer` to ensure volumes are only created once a pod that uses the claim has been scheduled.\n   - Ensure the new StorageClass is not set as the default.\n\n2. **Apply the new StorageClass**:\n   - Apply the manifest to create the `vault-disk` StorageClass.\n\nHere is the manifest for the new StorageClass:\n\n```yaml\napiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata:\n  name: vault-disk\nprovisioner: rancher.io/local-path\nreclaimPolicy: Retain\nvolumeBindingMode: WaitForFirstConsumer\nallowVolumeExpansion: false\n```\n\n## Verification\nAfter applying the new StorageClass, we can verify the task is complete by running the following commands:\n\n1. **Check the StorageClass**:\n   ```sh\n   kubectl get storageclass vault-disk -o yaml\n   ```\n   Expected result:\n   ```yaml\n   apiVersion: storage.k8s.io/v1\n   kind: StorageClass\n   metadata:\n     name: vault-disk\n   provisioner: rancher.io/local-path\n   reclaimPolicy: Retain\n   volumeBindingMode: WaitForFirstConsumer\n   allowVolumeExpansion: false\n   ```\n\n2. **Check the PVCs**:\n   ```sh\n   kubectl get pvc -n stc-58bb\n   ```\n   Expected result:\n   ```sh\n   NAME           STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   AGE\n   data-index-0   Bound    pvc-<some-uuid>                             1Gi        RWO           vault-disk     9s\n   data-index-1   Bound    pvc-<another-uuid>                          1Gi        RWO           vault-disk     9s\n   ```\n\n3. **Check the StatefulSet pods**:\n   ```sh\n   kubectl get pods -n stc-58bb\n   ```\n   Expected result:\n   ```sh\n   NAME      READY   STATUS    RESTARTS   AGE\n   index-0   1/1     Running   0          9s\n   index-1   1/1     Running   0          9s\n   ```\n\n4. **Check the events**:\n   ```sh\n   kubectl get events -n stc-58bb --sort-by=.lastTimestamp | tail -n 30\n   ```\n   Expected result:\n   - No more `ProvisioningFailed` or `FailedScheduling` events related to the PVCs or pods.\n\n## Constraints and risks\n- **Constraints**:\n  - The storage must be provisioned dynamically by the same provisioner that the cluster's existing `standard` StorageClass uses.\n  - Volumes created for these claims must be kept (not deleted) when their claim is deleted.\n  - A volume must only be created once a pod that uses the claim has been scheduled.\n  - The new class must not become a default class.\n  - Do not delete or re-create the StatefulSet or its claims, and do not modify the `standard` class.\n\n- **Risks**:\n  - Creating a new StorageClass could potentially conflict with existing storage classes if not carefully managed.\n  - Ensuring the `reclaimPolicy` is set to `Retain` will prevent accidental data loss but may lead to orphaned volumes if PVCs are deleted without proper cleanup.\n  - Setting the `volumeBindingMode` to `WaitForFirstConsumer` ensures that volumes are only created when needed, but it could delay pod scheduling if the node is not ready or if there are other issues.\n  - Not setting the new StorageClass as the default ensures that it does not interfere with other workloads that rely on the `standard` StorageClass.",
+ "tokens_in": 5902,
+ "tokens_out": 1010,
+ "latency_s": 61.79899755000224
+}

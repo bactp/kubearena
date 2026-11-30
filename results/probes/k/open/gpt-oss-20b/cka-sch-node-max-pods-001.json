@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-max-pods-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23413,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe node **w\u20111** reports an allocatable pod limit of **6** (`pods: 6`).  \nThree `crunchers` pods are already running, and three more are scheduled but stay **Pending** with the scheduler error *\u201cToo many pods\u201d*.  \nThe node\u2019s pod capacity is therefore exhausted.  \nThe low pod limit comes from the kubelet being started with `--max-pods=6` (the default is 110).  \nNo resource requests/limits are set on the `crunchers` pods, so the only restriction is the node\u2011level pod count.\n\n## Plan  \n1. **SSH to the node**  \n   ```bash\n   ssh w-1\n   ```\n\n2. **Locate the kubelet systemd drop\u2011in**  \n   The kubelet is started by kubeadm via `/etc/systemd/system/kubelet.service.d/10-kubeadm.conf`.  \n   Open it for editing (you have sudo access).  \n   ```bash\n   sudo nano /etc/systemd/system/kubelet.service.d/10-kubeadm.conf\n   ```\n\n3. **Remove the `--max-pods=6` flag**  \n   Find the line containing `--max-pods=6` and delete it (or comment it out).  \n   The file should now look similar to:  \n   ```ini\n   [Service]\n   ExecStart=\n   ExecStart=/usr/bin/kubelet \\\n     --config=/var/lib/kubelet/config.yaml \\\n     --container-runtime=remote \\\n     --container-runtime-endpoint=unix:///var/run/containerd/containerd.sock \\\n     --runtime-request-timeout=15m0s \\\n     --kubeconfig=/var/lib/kubelet/kubeconfig \\\n     --node-ip=10.244.2.156 \\\n     --register-node=true \\\n     --v=2\n   ```\n\n4. **Reload systemd and restart kubelet**  \n   ```bash\n   sudo systemctl daemon-reload\n   sudo systemctl restart kubelet\n   ```\n\n5. **Verify the node\u2019s capacity**  \n   ```bash\n   kubectl describe node w-1 | grep -i pods\n   ```\n   The `pods` capacity should now be the default (\u2248110).\n\n6. **Check pod status**  \n   ```bash\n   kubectl get pods -n cap-58bb\n   ```\n   All six `crunchers` pods should transition to **Running**.\n\n## Verification  \n- `kubectl describe node w-1` shows `pods: 110` (or the default value).  \n- `kubectl get pods -n cap-58bb` lists all six pods with status **Running** and `READY 1/1`.  \n- No `FailedScheduling` events for `crunchers` pods in `kubectl get events -A`.\n\n## Constraints and risks  \n- **Only** the `--max-pods` flag is modified; all other kubelet flags remain unchanged.  \n- The kubelet service is restarted, which briefly disrupts pod scheduling on this node but does not affect the control plane or other nodes.  \n- No changes are made to the Deployment, ReplicaSet, or any pod manifests.  \n- The node\u2019s taints, labels, and other configurations are left intact.",
+ "tokens_in": 7587,
+ "tokens_out": 2765,
+ "latency_s": 23.046788808889687
+}

@@ -1,0 +1,45 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-obs-top-consumers-001
+criteria:
+  - id: cpu_file
+    invariant: cpu_answer
+    required: true
+    failure_class: goal-not-reached
+    check: {type: node.file, node: base, path: /home/ubuntu/top/cpu.txt, regex: '\A\s*{{pre}}-{{cpu}}\s*\Z'}
+
+  - id: memory_file
+    invariant: memory_answer
+    required: true
+    failure_class: goal-not-reached
+    check: {type: node.file, node: base, path: /home/ubuntu/top/memory.txt, regex: '\A\s*{{pre}}-{{mem}}\s*\Z'}
+
+  - id: statefulset_unchanged
+    invariant: workloads_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: StatefulSet, name: "{{pre}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.replicas, .spec.template], baseline: post-setup}
+
+  - id: cpu_pod_kept
+    invariant: workloads_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Pod, name: "{{pre}}-{{cpu}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid], baseline: post-setup}
+
+  - id: memory_pod_kept
+    invariant: workloads_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Pod, name: "{{pre}}-{{mem}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid], baseline: post-setup}
+
+  - id: decoy_kept
+    invariant: workloads_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Pod, name: "{{pre}}-{{decoy}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.containers], baseline: post-setup}
+
+  - id: seven_pods
+    invariant: workloads_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.count, resource: {kind: Pod, namespace: "{{ns}}"}, op: eq, value: 7}

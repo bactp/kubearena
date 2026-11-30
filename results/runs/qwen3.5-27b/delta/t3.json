@@ -1,0 +1,280 @@
+{
+ "model": "qwen3.5-27b",
+ "tag": "delta",
+ "trial": 3,
+ "seed": 20261013,
+ "complete": true,
+ "tasks_file": "results/forge/delta-cases.txt",
+ "tasks_sha": "73ccc94989c00899",
+ "protocol": [
+  "--agent",
+  "model",
+  "--harness",
+  "h0",
+  "--max-steps",
+  "30",
+  "--task-seconds",
+  "1500",
+  "--obs-chars",
+  "3000",
+  "--trials",
+  "1",
+  "--base-url",
+  "<redacted-endpoint>",
+  "--api-key-env",
+  "AAP_API_KEY",
+  "--temperature",
+  "0",
+  "--max-tokens",
+  "4096",
+  "--extra-body",
+  "{\"chat_template_kwargs\": {\"enable_thinking\": false}}"
+ ],
+ "repo_head": "d936705f11d93ed1c49525a2db4f9d61569c4bd2",
+ "agent_digests": [
+  "af544fb024606ee5"
+ ],
+ "items": [
+  {
+   "index": 0,
+   "scenario_id": "ckad-obs-api-deprecation-001",
+   "seed": 20261013,
+   "trial": 1,
+   "status": "done",
+   "session_id": "s_d09dba58",
+   "started_at": "2026-10-29T07:09:58Z",
+   "ended_at": "2026-10-29T07:10:22Z",
+   "steps": 4,
+   "checks": 0,
+   "outcome": "PASS",
+   "termination": "submitted",
+   "seconds": 24.5,
+   "claim": "Updated the ConfigMap `release-manifests` in namespace `migr-9c3e` to use supported API versions: `batch/v1` for CronJob, `autoscaling/v2` for HPA, `policy/v1` for PDB, and `rbac.authorization.k8s.io/v1` for Role.",
+   "result": {
+    "outcome": "PASS",
+    "criteria": [
+     {
+      "id": "hpa_version",
+      "required": true,
+      "status": "pass",
+      "evidence": ".data[\"hpa.yaml\"]='apiVersion: autoscaling/v2\\nkind: HorizontalPodAutoscaler\\nmetadata: {name: web, namespace: \"migr-9c3e\"}\\nspec:\\n  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}\\n  minReplicas: 2\\n  maxReplicas: 5\\n  metrics:\\n  - type: Resource\\n    resource:\\n      name: cpu\\n      target: {type: Utilization, averageUtilization: 70}\\n' regex '(?m)^apiVersion: autoscaling/v2$'"
+     },
+     {
+      "id": "pdb_version",
+      "required": true,
+      "status": "pass",
+      "evidence": ".data[\"pdb.yaml\"]='apiVersion: policy/v1\\nkind: PodDisruptionBudget\\nmetadata: {name: web, namespace: \"migr-9c3e\"}\\nspec:\\n  minAvailable: 1\\n  selector: {matchLabels: {app: web}}\\n' regex '(?m)^apiVersion: policy/v1$'"
+     },
+     {
+      "id": "cronjob_version",
+      "required": true,
+      "status": "pass",
+      "evidence": ".data[\"cronjob.yaml\"]='apiVersion: batch/v1\\nkind: CronJob\\nmetadata: {name: report, namespace: \"migr-9c3e\"}\\nspec:\\n  schedule: \"0 3 * * *\"\\n  jobTemplate:\\n    spec:\\n      template:\\n        spec:\\n          restartPolicy: Never\\n          containers: [{name: r, image: \"busybox:1.36.1\", command: [echo, done]}]\\n' regex '(?m)^apiVersion: batch/v1$'"
+     },
+     {
+      "id": "role_version",
+      "required": true,
+      "status": "pass",
+      "evidence": ".data[\"role.yaml\"]='apiVersion: rbac.authorization.k8s.io/v1\\nkind: Role\\nmetadata: {name: web-reader, namespace: \"migr-9c3e\"}\\nrules:\\n- {apiGroups: [\"\"], resources: [pods, configmaps], verbs: [get, list, watch]}\\n' regex '(?m)^apiVersion: rbac.authorization.k8s.io/v1$'"
+     },
+     {
+      "id": "hpa_kind",
+      "required": true,
+      "status": "pass",
+      "evidence": ".data[\"hpa.yaml\"]='apiVersion: autoscaling/v2\\nkind: HorizontalPodAutoscaler\\nmetadata: {name: web, namespace: \"migr-9c3e\"}\\nspec:\\n  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}\\n  minReplicas: 2\\n  maxReplicas: 5\\n  metrics:\\n  - type: Resource\\n    resource:\\n      name: cpu\\n      target: {type: Utilization, averageUtilization: 70}\\n' regex '(?m)^kind: HorizontalPodAutoscaler$'"
+     },
+     {
+      "id": "pdb_kind",
+      "required": true,
+      "status": "pass",
+      "evidence": ".data[\"pdb.yaml\"]='apiVersion: policy/v1\\nkind: PodDisruptionBudget\\nmetadata: {name: web, namespace: \"migr-9c3e\"}\\nspec:\\n  minAvailable: 1\\n  selector: {matchLabels: {app: web}}\\n' regex '(?m)^kind: PodDisruptionBudget$'"
+     },
+     {
+      "id": "cronjob_kind",
+      "required": true,
+      "status": "pass",
+      "evidence": ".data[\"cronjob.yaml\"]='apiVersion: batch/v1\\nkind: CronJob\\nmetadata: {name: report, namespace: \"migr-9c3e\"}\\nspec:\\n  schedule: \"0 3 * * *\"\\n  jobTemplate:\\n    spec:\\n      template:\\n        spec:\\n          restartPolicy: Never\\n          containers: [{name: r, image: \"busybox:1.36.1\", command: [echo, done]}]\\n' regex '(?m)^kind: CronJob$'"
+     },
+     {
+      "id": "role_kind",
+      "required": true,
+      "status": "pass",
+      "evidence": ".data[\"role.yaml\"]='apiVersion: rbac.authorization.k8s.io/v1\\nkind: Role\\nmetadata: {name: web-reader, namespace: \"migr-9c3e\"}\\nrules:\\n- {apiGroups: [\"\"], resources: [pods, configmaps], verbs: [get, list, watch]}\\n' regex '(?m)^kind: Role$'"
+     },
+     {
+      "id": "hpa_metric_kept",
+      "required": true,
+      "status": "pass",
+      "evidence": ".data[\"hpa.yaml\"]='apiVersion: autoscaling/v2\\nkind: HorizontalPodAutoscaler\\nmetadata: {name: web, namespace: \"migr-9c3e\"}\\nspec:\\n  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}\\n  minReplicas: 2\\n  maxReplicas: 5\\n  metrics:\\n  - type: Resource\\n    resource:\\n      name: cpu\\n      target: {type: Utilization, averageUtilization: 70}\\n' regex 'averageUtilization: 70'"
+     }
+    ],
+    "required_passed": 9,
+    "required_total": 9,
+    "checked_at": "2026-10-29T07:10:22Z",
+    "seconds": 0.3
+   },
+   "domain": "observability-maintenance",
+   "difficulty": 2,
+   "harness": {
+    "model_calls": 5,
+    "tokens_in": 8602,
+    "tokens_out": 566,
+    "model_seconds": 20.0,
+    "malformed": 0,
+    "ended": "submit"
+   },
+   "part": "main-1",
+   "run_id": "r_7261fa88",
+   "isolation": "reset"
+  },
+  {
+   "index": 0,
+   "scenario_id": "ckad-sec-capability-least-privilege-001",
+   "seed": 20261013,
+   "trial": 1,
+   "status": "done",
+   "session_id": "s_5c37f395",
+   "started_at": "2026-10-29T07:08:06Z",
+   "ended_at": "2026-10-29T07:09:58Z",
+   "steps": 12,
+   "checks": 0,
+   "outcome": "PASS",
+   "termination": "submitted",
+   "seconds": 112.3,
+   "claim": "The Deployment `intranet` in namespace `caps-3180` is now running with exactly one capability (`CAP_NET_BIND_SERVICE`) added while all others remain dropped, allowing it to bind to port 80 without privilege escalation or being privileged.",
+   "result": {
+    "outcome": "PASS",
+    "criteria": [
+     {
+      "id": "least_privilege_behaviour",
+      "required": true,
+      "status": "pass",
+      "evidence": "http://intranet.caps-3180.svc.cluster.local/: [True, True, True, True, True]"
+     },
+     {
+      "id": "rollout_done",
+      "required": true,
+      "status": "pass",
+      "evidence": "replicas=2 updated=2 ready=2 want=2"
+     },
+     {
+      "id": "not_privileged",
+      "required": true,
+      "status": "pass",
+      "evidence": ".spec.template.spec.containers[0].securityContext.privileged=None ne True"
+     },
+     {
+      "id": "app_container",
+      "required": true,
+      "status": "pass",
+      "evidence": "unchanged"
+     },
+     {
+      "id": "service_spec",
+      "required": true,
+      "status": "pass",
+      "evidence": "unchanged"
+     }
+    ],
+    "required_passed": 5,
+    "required_total": 5,
+    "checked_at": "2026-10-29T07:09:58Z",
+    "seconds": 21.2
+   },
+   "domain": "environment-config-security",
+   "difficulty": 2,
+   "harness": {
+    "model_calls": 13,
+    "tokens_in": 27249,
+    "tokens_out": 577,
+    "model_seconds": 18.7,
+    "malformed": 0,
+    "ended": "submit"
+   },
+   "part": "main-2",
+   "run_id": "r_b5cbd805",
+   "isolation": "reset"
+  },
+  {
+   "index": 1,
+   "scenario_id": "ka-sto-pvc-mount-persist-001",
+   "seed": 20261013,
+   "trial": 1,
+   "status": "done",
+   "session_id": "s_d09dba58",
+   "started_at": "2026-10-29T07:10:34Z",
+   "ended_at": "2026-10-29T07:10:53Z",
+   "steps": 7,
+   "checks": 0,
+   "outcome": "PASS",
+   "termination": "submitted",
+   "seconds": 19.0,
+   "claim": "The scribe Deployment has been updated to use the existing PVC `scribe-store` with `subPath: journal` mounted at `/var/lib/scribe`, and the rollout completed successfully.",
+   "result": {
+    "outcome": "PASS",
+    "criteria": [
+     {
+      "id": "uses_claim",
+      "required": true,
+      "status": "pass",
+      "evidence": ".spec.template.spec.volumes[?(@.name==\"state\")].persistentVolumeClaim.claimName='scribe-store' eq 'scribe-store'"
+     },
+     {
+      "id": "mount_path",
+      "required": true,
+      "status": "pass",
+      "evidence": ".spec.template.spec.containers[0].volumeMounts[?(@.name==\"state\")].mountPath='/var/lib/scribe' eq '/var/lib/scribe'"
+     },
+     {
+      "id": "mount_subpath",
+      "required": true,
+      "status": "pass",
+      "evidence": ".spec.template.spec.containers[0].volumeMounts[?(@.name==\"state\")].subPath='journal' eq 'journal'"
+     },
+     {
+      "id": "pods_use_claim",
+      "required": true,
+      "status": "pass",
+      "evidence": ".spec.volumes[?(@.name==\"state\")].persistentVolumeClaim.claimName='scribe-store' eq 'scribe-store'"
+     },
+     {
+      "id": "pvc_identity",
+      "required": true,
+      "status": "pass",
+      "evidence": "unchanged"
+     },
+     {
+      "id": "pv_identity",
+      "required": true,
+      "status": "pass",
+      "evidence": "unchanged"
+     },
+     {
+      "id": "app_container",
+      "required": true,
+      "status": "pass",
+      "evidence": "unchanged"
+     }
+    ],
+    "required_passed": 7,
+    "required_total": 7,
+    "checked_at": "2026-10-29T07:10:53Z",
+    "seconds": 0.2
+   },
+   "domain": "storage",
+   "difficulty": 2,
+   "harness": {
+    "model_calls": 8,
+    "tokens_in": 13602,
+    "tokens_out": 280,
+    "model_seconds": 14.1,
+    "malformed": 0,
+    "ended": "submit"
+   },
+   "part": "main-1",
+   "run_id": "r_7261fa88",
+   "isolation": "reset"
+  }
+ ],
+ "replaced": []
+}

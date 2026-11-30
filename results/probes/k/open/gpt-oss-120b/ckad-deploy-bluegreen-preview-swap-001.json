@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-preview-swap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21742,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe two Services are wired to the wrong pod sets:  \n\n* `payroll` (production) selects `slot=blue` \u2192 it is still sending traffic to the old release.  \n* `payroll\u2011preview` (the non\u2011live slot) selects `slot=green` \u2192 it is exposing the new release.  \n\nTo promote the green release we only need to flip the selectors. The Deployments themselves are already healthy and must stay untouched.\n\n---\n\n**## Plan**  \n\n1. **Patch the production Service to point at the green pods**  \n\n   ```bash\n   kubectl -n bgp-58bb patch service payroll \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"payroll\",\"slot\":\"green\"}}}'\n   ```\n\n2. **Patch the preview Service to point at the blue pods**  \n\n   ```bash\n   kubectl -n bgp-58bb patch service payroll-preview \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"payroll\",\"slot\":\"blue\"}}}'\n   ```\n\n   (The order above first makes both Services serve the green version, then restores preview to the blue version; this avoids a moment where preview would point to a non\u2011existent selector.)\n\nNo Deployment, ReplicaSet, or Pod objects are modified, and the Services are not deleted/re\u2011created.\n\n---\n\n**## Verification**  \n\n```bash\n# 1. Verify selectors\nkubectl -n bgp-58bb get svc payroll -o jsonpath='{.spec.selector}'\n# expected: {\"app\":\"payroll\",\"slot\":\"green\"}\n\nkubectl -n bgp-58bb get svc payroll-preview -o jsonpath='{.spec.selector}'\n# expected: {\"app\":\"payroll\",\"slot\":\"blue\"}\n\n# 2. Test that the right content is served\n# (run a temporary pod in the same namespace)\nkubectl -n bgp-58bb run -i --rm test-payroll --image=busybox --restart=Never -- \\\n  wget -qO- http://payroll:80/tmp/w/index.html\n# expected output: green-5.1\n\nkubectl -n bgp-58bb run -i --rm test-preview --image=busybox --restart=Never -- \\\n  wget -qO- http://payroll-preview:80/tmp/w/index.html\n# expected output: blue-5.0\n```\n\nIf the selectors match the expected values and the content returned corresponds to the correct version, the promotion is complete.\n\n---\n\n**## Constraints and Risks**  \n\n* **Do not delete or recreate** any Service or Deployment \u2013 we only patch the Service `spec.selector`.  \n* **Do not modify the green Deployment** \u2013 it remains unchanged with its 3 ready replicas.  \n* **Blue Deployment must stay running with 3 ready replicas** \u2013 patching selectors does not affect the Deployment itself.  \n* **Minimal traffic impact** \u2013 the first patch temporarily makes both Services point to green; this is acceptable because preview is already serving green. The second patch restores preview to blue, completing the swap without downtime for production.  \n\nAll actions respect the stated constraints and keep the cluster in a consistent, roll\u2011back\u2011ready state.",
+ "tokens_in": 6791,
+ "tokens_out": 1226,
+ "latency_s": 16.53994146361947
+}

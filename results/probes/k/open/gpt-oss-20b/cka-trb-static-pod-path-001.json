@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-static-pod-path-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22794,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `sys-reporter` pod is a static pod.  \n* On **cp\u20111** the kubelet watches `/etc/kubernetes/manifests`.  \n  `sys-reporter.yaml` is present there \u2192 the pod runs on cp\u20111.  \n* On **w\u20111** the kubelet watches `/etc/kubernetes/node-pods`.  \n  No `sys-reporter.yaml` exists in that directory \u2192 the pod never starts on w\u20111.  \n\nThus the agent was manually deployed on the wrong node and the file was never copied to the correct static\u2011pod directory on the worker.\n\n## Plan  \n1. **Copy the pod manifest to the worker**  \n   ```bash\n   # On cp-1\n   sudo cat /etc/kubernetes/manifests/sys-reporter.yaml > /tmp/sys-reporter.yaml\n\n   # On w-1\n   sudo mkdir -p /etc/kubernetes/node-pods\n   sudo cp /tmp/sys-reporter.yaml /etc/kubernetes/node-pods/sys-reporter.yaml\n   sudo chown root:root /etc/kubernetes/node-pods/sys-reporter.yaml\n   sudo chmod 644 /etc/kubernetes/node-pods/sys-reporter.yaml\n   ```\n\n2. **Remove the manifest from the control plane**  \n   ```bash\n   # On cp-1\n   sudo rm -f /etc/kubernetes/manifests/sys-reporter.yaml\n   ```\n\n3. **Restart kubelet on both nodes** (static\u2011pod changes are watched, but a restart guarantees the state is refreshed).  \n   ```bash\n   # On cp-1\n   sudo systemctl restart kubelet\n\n   # On w-1\n   sudo systemctl restart kubelet\n   ```\n\n4. **Verify** (see next section).\n\n## Verification  \n```bash\n# On w-1\nkubectl -n agent-7ee9 get pods -o wide\n# Expect: sys-reporter-w-1 1/1 Running\n\n# On cp-1\nkubectl -n agent-7ee9 get pods -o wide\n# Expect: no sys-reporter-cp-1\n\n# Check kubelet logs for static pod start/stop\nssh w-1 \"sudo journalctl -u kubelet -n 20 | grep sys-reporter\"\nssh cp-1 \"sudo journalctl -u kubelet -n 20 | grep sys-reporter\"\n```\n\nThe output should show the pod starting on w\u20111 and the pod being removed on cp\u20111.\n\n## Constraints and risks  \n* **Do not modify kubelet configuration** \u2013 only touch the static\u2011pod files.  \n* **Do not touch other static pods** \u2013 they reside in `/etc/kubernetes/node-pods` on w\u20111 and `/etc/kubernetes/manifests` on cp\u20111; we only add/remove the `sys-reporter.yaml` file.  \n* Restarting kubelet is safe; it will preserve all other static pods.  \n* Ensure file permissions are 644 and owned by root to match existing static\u2011pod files.",
+ "tokens_in": 7881,
+ "tokens_out": 1288,
+ "latency_s": 11.039042969234288
+}

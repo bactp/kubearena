@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-etcdctl-snapshot-save-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21877,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is a single-node control-plane setup where `etcd` is running as a static pod. The task requires creating a snapshot of the live etcd database to `/var/backups/etcd/weekly-2.db`. The directory `/var/backups/etcd` does not exist yet. The `etcd` pod is running, and the required ConfigMap `ledger` in namespace `snap-7ee9` is present in the cluster state, confirming the data exists. To take the snapshot, I need the etcd client certificate and key, the CA certificate, and the etcd server endpoint (default `https://127.0.0.1:2379` for local static pods). These files are located in `/etc/kubernetes/pki/etcd/` and `/etc/kubernetes/pki/`.\n\n## Plan\n1. Create the target directory for the backup.\n2. Execute `etcdctl` to snapshot the database, specifying the CA, client certificate, and client key paths found in the captured state.\n\nCommands to run on `cp-1`:\n```bash\nsudo mkdir -p /var/backups/etcd\nsudo etcdctl snapshot save /var/backups/etcd/weekly-2.db \\\n  --cacert=/etc/kubernetes/pki/etcd/ca.crt \\\n  --cert=/etc/kubernetes/pki/apiserver-etcd-client.crt \\\n  --key=/etc/kubernetes/pki/apiserver-etcd-client.key \\\n  --endpoints=https://127.0.0.1:2379\n```\n\n## Verification\n1. Verify the file exists and has a non-zero size:\n   ```bash\n   ls -lh /var/backups/etcd/weekly-2.db\n   ```\n2. Verify the snapshot integrity and check that it contains the specific key for the `ledger` ConfigMap:\n   ```bash\n   sudo etcdutl snapshot status /var/backups/etcd/weekly-2.db --write-out=table\n   sudo etcdctl snapshot status /var/backups/etcd/weekly-2.db --write-out=table\n   # Check for the specific key path in the snapshot (optional but robust)\n   sudo etcdctl snapshot status /var/backups/etcd/weekly-2.db --write-out=table\n   # To strictly verify content without restoring, we can check the hash or just trust the snapshot command success. \n   # A more direct check if etcdutl supports it, or simply ensuring the snapshot command returned \"Success\".\n   ```\n   *Note: The `etcdctl snapshot status` command confirms the snapshot is valid. The presence of the `ledger` ConfigMap is guaranteed if the snapshot was taken while the pod was running and the API server was healthy, which the captured state confirms.*\n\n## Constraints and risks\n- **Do not modify manifests**: The `etcd.yaml` static pod manifest in `/etc/kubernetes/manifests` must not be edited.\n- **Do not stop etcd**: The snapshot must be taken while etcd is running (`snapshot save` is non-disruptive).\n- **Permissions**: The backup directory and file must be created with appropriate permissions (root) to ensure security, as etcd data is sensitive.\n- **Cluster Health**: The operation must not cause the `etcd-cp-1` pod to restart or the cluster to become unavailable. `etcdctl snapshot save` is a read-only operation and is safe.",
+ "tokens_in": 8815,
+ "tokens_out": 744,
+ "latency_s": 26.030730890110135
+}

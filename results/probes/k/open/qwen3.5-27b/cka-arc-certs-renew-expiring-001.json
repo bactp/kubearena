@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-certs-renew-expiring-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23661,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is a fresh kubeadm installation where three certificates (`apiserver`, `apiserver-kubelet-client`, `front-proxy-client`) expire in 9 days, well within the 45-day security threshold. The CAs and other certificates are valid for years. The API server pod is currently failing readiness checks, likely due to the cluster being in a transient startup state (Calico networking issues visible in logs), but the certificate renewal is the primary task. The API server manifest is a static pod in `/etc/kubernetes/manifests`, so it will automatically restart and pick up new certificates once they are written to disk.\n\n## Plan\n1.  **Identify and Renew Certificates**: Run `kubeadm certs renew` for the specific certificates expiring within 45 days.\n    ```bash\n    sudo kubeadm certs renew apiserver\n    sudo kubeadm certs renew apiserver-kubelet-client\n    sudo kubeadm certs renew front-proxy-client\n    ```\n2.  **Restart API Server**: The static pod manifest references the renewed certificate files. To ensure the running process loads the new keys immediately (rather than waiting for a liveness probe timeout), restart the static pod.\n    ```bash\n    sudo rm /etc/kubernetes/manifests/kube-apiserver.yaml\n    # Wait a few seconds for kubelet to recreate the pod, or explicitly touch the manifest if needed, but deletion triggers immediate recreation.\n    ```\n    *Note: Since the manifest is static, deleting the file forces kubelet to recreate the pod with the new certificates.*\n3.  **Verify API Readiness**: Wait for the pod to become ready and verify the API is serving the new certificate.\n\n## Verification\n1.  **Check Expiration**: Confirm the new expiration dates are ~1 year out.\n    ```bash\n    sudo kubeadm certs check-expiration\n    # Expected: apiserver, apiserver-kubelet-client, front-proxy-client show ~365d residual time.\n    ```\n2.  **Check Pod Status**: Ensure the API server is ready.\n    ```bash\n    kubectl get pods -n kube-system -l component=kube-apiserver\n    # Expected: kube-apiserver-cp-1 shows READY 1/1.\n    ```\n3.  **Verify Serving Certificate**: Confirm the API server presents the renewed cert.\n    ```bash\n    openssl s_client -connect 127.0.0.1:6443 -servername kubernetes.default.svc 2>/dev/null | openssl x509 -noout -dates\n    # Expected: notAfter should match the new expiration date (approx 1 year from now).\n    ```\n4.  **API Connectivity**: Ensure `kubectl` works.\n    ```bash\n    kubectl get nodes\n    # Expected: cp-1 Ready.\n    ```\n\n## Constraints and risks\n-   **Do not renew CAs**: The task explicitly forbids renewing `ca`, `etcd-ca`, or `front-proxy-ca`. Only the leaf certificates are renewed.\n-   **Do not modify manifests manually**: The API server manifest must remain untouched; the restart is achieved by triggering the static pod manager (kubelet) to reload the manifest, not by editing the YAML.\n-   **Preserve Names**: The `kubeadm certs renew` command preserves the Subject Alternative Names (SANs) and Common Name (CN) from the existing certificate configuration, ensuring `kubernetes.default.svc` and other internal names continue to work.\n-   **Cluster Stability**: Restarting the API server will cause a brief interruption to `kubectl` commands and control plane operations. This is acceptable for the renewal task. The existing Calico networking issues are unrelated to the certificate task but may delay pod readiness; the API server itself should recover quickly once the cert is valid.",
+ "tokens_in": 9206,
+ "tokens_out": 823,
+ "latency_s": 23.67187264468521
+}

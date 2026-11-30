@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-cfg-subpath-refresh-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17074,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `landing` application serves content from the ConfigMap `landing-page` in namespace `pub-7ee9`. The current value of the key `index.html` in this ConfigMap is `beta preview`. The Deployment `landing` mounts this ConfigMap as a volume at `/www/index.html` and runs `httpd` to serve it. To change the served content to `summer sale`, the ConfigMap data must be updated, and the Deployment must be triggered to roll out new pods (or the existing pods must be restarted) to pick up the new file content from the volume mount.\n\n## Plan\n1. Update the `landing-page` ConfigMap to change the `index.html` content to `summer sale`.\n2. Restart the `landing` Deployment to force the pods to reload the updated ConfigMap content.\n\nCommands:\n```bash\nkubectl patch configmap landing-page -n pub-7ee9 -p '{\"data\":{\"index.html\":\"summer sale\"}}'\nkubectl rollout restart deployment/landing -n pub-7ee9\n```\n\n## Verification\n1. Verify the ConfigMap has the new data:\n   ```bash\n   kubectl get configmap landing-page -n pub-7ee9 -o jsonpath='{.data.index.html}'\n   ```\n   Expected output: `summer sale`\n\n2. Verify the pods have restarted and are ready:\n   ```bash\n   kubectl rollout status deployment/landing -n pub-7ee9\n   ```\n   Expected output: `deployment \"landing\" successfully rolled out`\n\n3. Verify the service serves the correct content:\n   ```bash\n   kubectl run curl-test --rm -it --image=curlimages/curl --restart=Never -- curl -s landing.pub-7ee9.svc.cluster.local\n   ```\n   Expected output: `summer sale`\n\n## Constraints and risks\n- **Constraint**: The existing ConfigMap `landing-page` must not be deleted. The plan uses `patch` to modify it in place, satisfying this requirement.\n- **Risk**: Rolling restart causes a brief period where old pods are terminating and new ones are starting. Since the Deployment has `maxUnavailable: 25%` and 2 replicas, one pod will be down briefly, but the service should remain available.\n- **Risk**: If the ConfigMap update fails or the rollout hangs, the service will continue serving `beta preview`. Verification steps ensure the change is effective.",
+ "tokens_in": 6048,
+ "tokens_out": 516,
+ "latency_s": 14.89873756840825
+}

@@ -1,0 +1,23 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-res-requests-qos-001
+criteria:
+  - id: worker_rollout
+    invariant: shape_kept
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}-worker", namespace: "{{ns}}"}}
+
+  - id: worker_qos
+    invariant: worker_guaranteed
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Pod, selector: "app={{app}},role=worker", namespace: "{{ns}}"}, jsonpath: .status.qosClass, op: eq, value: Guaranteed}
+
+  - id: worker_shape
+    invariant: shape_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}-worker", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.replicas, ".spec.template.spec.containers[0].image", ".spec.template.spec.nodeName", ".spec.template.spec.nodeSelector", ".spec.template.spec.affinity"], baseline: post-setup}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-node-unschedulable-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23854,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `etl-batch` pods are Pending because no worker nodes are available for scheduling:\n1.  **Node `w-1`** is cordoned. It has the status `Ready,SchedulingDisabled` and the taint `node.kubernetes.io/unschedulable:NoSchedule`.\n2.  **Node `w-2`** is not cordoned, but it has a taint that prevents the pods from scheduling. Although the `describe` output for `w-2` was truncated, the pod events explicitly state: `0/3 nodes are available: 1 node(s) were unschedulable, 2 node(s) had untolerated taint(s)`. Since `cp-1` has the standard control-plane taint, `w-2` must also have a taint.\n\n## Plan\n1.  **Uncordon `w-1`** to allow scheduling:\n    `kubectl uncordon w-1`\n2.  **Identify and remove the taint from `w-2`**. Since the specific taint key for `w-2` wasn't fully captured in the truncated output but is causing the \"untolerated taint\" error, I will first describe the node to find the exact taint and then remove it.\n    `kubectl describe node w-2` (to find the taint)\n    `kubectl taint nodes w-2 <taint-key>:<effect>-` (replacing `<taint-key>` with the discovered key, likely `node.kubernetes.io/unschedulable` or a custom one).\n\n## Verification\n1.  **Check node status**:\n    `kubectl get nodes`\n    Expected: Both `w-1` and `w-2` should show status `Ready` (without `SchedulingDisabled`).\n2.  **Check pod status**:\n    `kubectl get pods -n cap-7ee9`\n    Expected: All four `etl-batch` pods should be in `Running` state and distributed across `w-1` and `w-2`.\n\n## Constraints and risks\n- **Control-plane taint**: I will not run any `taint` commands on `cp-1` to ensure its `NoSchedule` taint remains intact.\n- **Deployment**: No changes will be made to the `etl-batch` Deployment manifest.\n- **Risk**: Removing taints on worker nodes is safe in this context as the goal is to restore scheduling for the batch job.",
+ "tokens_in": 8151,
+ "tokens_out": 531,
+ "latency_s": 34.06659361347556
+}

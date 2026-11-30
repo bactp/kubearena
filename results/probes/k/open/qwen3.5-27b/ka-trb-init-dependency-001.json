@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-trb-init-dependency-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19188,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `portal` pods are stuck in `Init:0/1` because their init container `wait-for-dependency` is trying to reach `http://auth-core:8753/`. The log explicitly states `wget: bad address 'auth-core:8753'`.\nWhile the `auth-core-server` Deployment exists and is running, there is no Kubernetes **Service** named `auth-core` in the `init-5687` namespace. Without a Service, the DNS name `auth-core` does not resolve, causing the init container to fail indefinitely.\n\n## Plan\nCreate a Service named `auth-core` that selects the pods of the `auth-core-server` deployment and exposes port 8753.\n\n```bash\nkubectl -n init-5687 apply -f - <<EOF\napiVersion: v1\nkind: Service\nmetadata:\n  name: auth-core\nspec:\n  selector:\n    app: auth-core-server\n  ports:\n    - protocol: TCP\n      port: 8753\n      targetPort: 8753\nEOF\n```\n\n## Verification\n1. Verify the Service exists:\n   ```bash\n   kubectl -n init-5687 get svc auth-core\n   ```\n   *Expected:* Output shows `auth-core` with `8753:8753/TCP`.\n\n2. Verify the `portal` pods become Ready:\n   ```bash\n   kubectl -n init-5687 get pods\n   ```\n   *Expected:* Both `portal-...` pods show `READY` as `1/1` and `STATUS` as `Running`.\n\n## Constraints and risks\n- **Constraint:** The init container was not modified; the fix provides the missing network resource (Service) it expects.\n- **Constraint:** The `auth-core-server` Deployment was not modified.\n- **Risk:** Creating a Service with the correct selector is safe and non-disruptive. It simply enables DNS resolution for the existing pods.",
+ "tokens_in": 6438,
+ "tokens_out": 441,
+ "latency_s": 13.090056398883462
+}

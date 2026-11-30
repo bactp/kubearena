@@ -1,0 +1,52 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-sto-class-missing-statefulset-001
+criteria:
+- id: sc_provisioner
+  invariant: class_defined
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: StorageClass, name: "{{sc}}"}, jsonpath: ".provisioner", op: eq, value: rancher.io/local-path}
+- id: sc_reclaim
+  invariant: class_defined
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: StorageClass, name: "{{sc}}"}, jsonpath: ".reclaimPolicy", op: eq, value: Retain}
+- id: sc_binding
+  invariant: class_defined
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: StorageClass, name: "{{sc}}"}, jsonpath: ".volumeBindingMode", op: eq, value: WaitForFirstConsumer}
+- id: sc_not_default
+  invariant: class_defined
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.field, resource: {kind: StorageClass, name: "{{sc}}"}, jsonpath: ".metadata.annotations['storageclass.kubernetes.io/is-default-class']", op: ne, value: "true"}
+- id: sts_rollout
+  invariant: sts_ready
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: StatefulSet, name: "{{app}}", namespace: "{{ns}}"}}
+- id: pvc_bound
+  invariant: claims_provisioned
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: PersistentVolumeClaim, namespace: "{{ns}}"}, field_filter: ".status.phase==Bound", op: eq, value: 2}
+- id: pv_class
+  invariant: claims_provisioned
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.count, resource: {kind: PersistentVolume}, field_filter: ".spec.storageClassName=={{sc}}", op: eq, value: 2}
+- id: sts_uid
+  invariant: sts_kept
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.unchanged, resource: {kind: StatefulSet, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid], baseline: post-setup}
+- id: standard_same
+  invariant: standard_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.unchanged, resource: {kind: StorageClass, name: standard}, scope: jsonpaths, jsonpaths: [.metadata.uid, .provisioner, .reclaimPolicy, .volumeBindingMode], baseline: post-setup}

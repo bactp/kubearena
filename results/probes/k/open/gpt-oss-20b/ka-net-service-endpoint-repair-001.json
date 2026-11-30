@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-service-endpoint-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19118,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `basket` Service selects pods with `tier=frontend`, but the Deployment\u2019s pod template labels the pods with `tier=web`.  \nBecause of this mismatch the Service has no endpoints, so traffic to `basket.shop-58bb.svc.cluster.local` is dropped.  \nThe pods themselves are running and expose the health endpoint on port\u202f8507, but the Service never forwards to them.\n\n## Plan  \n1. **Patch the Service selector** to match the pods\u2019 label.  \n   ```bash\n   kubectl patch svc basket -n shop-58bb \\\n     -p '{\"spec\":{\"selector\":{\"tier\":\"web\"}}}'\n   ```\n   *This keeps the same Service name, ClusterIP, and port mapping.*\n\n2. (Optional) Verify that the Service now has endpoints.  \n   ```bash\n   kubectl get endpoints basket -n shop-58bb\n   ```\n\n3. Test connectivity from inside the cluster.  \n   ```bash\n   kubectl exec -n shop-58bb basket-5f998bc498-24skx -- \\\n     curl -s http://basket.shop-58bb.svc.cluster.local/healthz\n   ```\n\n## Verification  \n- `kubectl get endpoints basket -n shop-58bb` should list the three pod IPs with port\u202f8507.  \n- The curl command should return `200 OK` (or the body of the health endpoint).  \n- `kubectl get svc basket -n shop-58bb -o yaml` should show `selector: tier: web` and the same ClusterIP.\n\n## Constraints and risks  \n- **Do not modify the Deployment pod template** \u2013 only the Service selector is changed.  \n- **Do not delete/re\u2011create the Service** \u2013 the patch preserves the existing name and ClusterIP.  \n- The change only affects the Service\u2019s selector; it does not alter pod labels or the readiness probe, so no other components are impacted.",
+ "tokens_in": 6127,
+ "tokens_out": 1471,
+ "latency_s": 12.656871864572167
+}

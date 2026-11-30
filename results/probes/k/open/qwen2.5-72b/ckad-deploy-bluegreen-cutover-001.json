@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-cutover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18533,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that the `search-green` Deployment is scaled to zero replicas, meaning no pods are running for the green release. The `search` Service is configured to select pods with the label `app=search,track=blue`, which means it is only routing traffic to the `search-blue` Deployment. To switch production to the green release, we need to scale up the `search-green` Deployment to 3 replicas and update the Service selector to point to the green release.\n\n## Plan\n1. **Scale up the `search-green` Deployment to 3 replicas:**\n   ```sh\n   kubectl -n bg-58bb scale deployment search-green --replicas=3\n   ```\n\n2. **Update the `search` Service to select the green release:**\n   ```sh\n   kubectl -n bg-58bb patch service search -p '{\"spec\":{\"selector\":{\"app\":\"search\",\"track\":\"green\"}}}'\n   ```\n\n## Verification\n1. **Check the status of the `search-green` Deployment:**\n   ```sh\n   kubectl -n bg-58bb get deployment search-green\n   ```\n   Expected result:\n   ```sh\n   NAME             READY   UP-TO-DATE   AVAILABLE   AGE\n   search-green     3/3     3            3           25s\n   ```\n\n2. **Verify that the `search` Service is selecting the green release:**\n   ```sh\n   kubectl -n bg-58bb get service search -o yaml\n   ```\n   Expected result:\n   ```yaml\n   spec:\n     selector:\n       app: search\n       track: green\n   ```\n\n3. **Check the endpoints of the `search` Service to ensure they are pointing to the green release pods:**\n   ```sh\n   kubectl -n bg-58bb get endpoints search\n   ```\n   Expected result:\n   ```sh\n   NAME     ENDPOINTS                                         AGE\n   search   192.168.193.137:8507,192.168.193.138:8507,192.168.193.139:8507   25s\n   ```\n\n4. **Test the application by accessing the `search` Service:**\n   ```sh\n   kubectl -n bg-58bb run -i --rm --tty curl --image=curl --command -- sh -c \"curl http://search\"\n   ```\n   Expected result:\n   ```sh\n   green-2.1\n   ```\n\n## Constraints and risks\n- **Keep `search-blue` deployed with 3 replicas:** This ensures that a quick rollback is possible if the green release encounters issues.\n- **Do not delete and re-create the Service:** Modifying the Service selector directly avoids downtime and ensures a smooth transition.\n- **Ensure the green release is ready before switching traffic:** The green release must have 3 ready pods to handle production traffic.\n- **Monitor the transition:** After switching, monitor the application to ensure it is functioning correctly and there are no issues with the green release.",
+ "tokens_in": 6102,
+ "tokens_out": 673,
+ "latency_s": 48.70776105600089
+}

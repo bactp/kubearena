@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-sch-node-max-pods-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23413,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe root cause is the node's `maxPods` limit. The `kubectl describe node w-1` output shows `Capacity: pods: 6` and `Allocatable: pods: 6`. The node currently has 6 non-terminated pods (3 `crunchers`, 1 `calico-node`, 1 `kube-proxy`, 1 `local-path-provisioner`). The scheduler cannot place the remaining 3 `crunchers` replicas because the node has reached its maximum pod count. The event log confirms this with the message \"Too many pods\". This limit is enforced by the kubelet on the node `w-1`.\n\n## Plan\n1. SSH into the worker node `w-1`.\n2. Identify the kubelet configuration file. On Ubuntu with kubeadm, this is typically `/var/lib/kubelet/config.yaml` or defined in the systemd drop-in.\n3. Edit the kubelet configuration to increase the `maxPods` value (e.g., to 110, the default, or simply higher than 6).\n   - If `/var/lib/kubelet/config.yaml` exists and contains `maxPods`, edit it.\n   - If the setting is in a systemd override, edit `/etc/systemd/system/kubelet.service.d/10-kubeadm.conf` and add/modify `--max-pods=110` in the `ExecStart` line.\n4. Reload the systemd daemon and restart the kubelet to apply the change.\n\nCommands:\n```bash\nssh w-1\n# Check config location\nsudo cat /var/lib/kubelet/config.yaml | grep maxPods\n# If present, edit it:\nsudo sed -i 's/maxPods: 6/maxPods: 110/' /var/lib/kubelet/config.yaml\n# If not present, check systemd override\nsudo cat /etc/systemd/system/kubelet.service.d/10-kubeadm.conf\n# If --max-pods is there, edit it. If not, add it to ExecStart.\n# Example edit for systemd override if needed:\n# sudo sed -i 's|ExecStart=/usr/bin/kubelet.*|ExecStart=/usr/bin/kubelet --max-pods=110 ...rest of args...|' /etc/systemd/system/kubelet.service.d/10-kubeadm.conf\n# Reload and restart\nsudo systemctl daemon-reload\nsudo systemctl restart kubelet\n```\n\n## Verification\n1. Run `kubectl describe node w-1` and verify that `Capacity: pods` and `Allocatable: pods` are now greater than 6 (e.g., 110).\n2. Run `kubectl -n cap-58bb get pods` and verify that all 6 `crunchers` pods show `STATUS` as `Running`.\n3. Run `kubectl -n cap-58bb get deployment crunchers` and verify `READY` is `6/6`.\n\n## Constraints and risks\n- **Do not scale the Deployment**: The task explicitly forbids changing the replica count.\n- **Do not edit the Deployment**: The nodeSelector and other specs must remain untouched.\n- **Do not change other kubelet config**: Only the `maxPods` limit should be modified.\n- **Risk**: Restarting the kubelet will briefly disrupt pod scheduling and may cause a short interruption to existing pods on the node, but since the pods are simple `sleep` containers, they will recover quickly. Increasing `maxPods` beyond the node's actual resource capacity (CPU/Memory) could lead to resource starvation if the pods had high requests, but these pods have no resource requests defined, so the risk is minimal.",
+ "tokens_in": 8429,
+ "tokens_out": 792,
+ "latency_s": 23.647442956455052
+}

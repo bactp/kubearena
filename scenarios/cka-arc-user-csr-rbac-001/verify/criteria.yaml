@@ -1,0 +1,61 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-user-csr-rbac-001
+criteria:
+- id: csr_signer
+  invariant: certificate_issued
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: CertificateSigningRequest, name: "{{user}}-access"}, jsonpath: '.spec.signerName', op: eq, value: kubernetes.io/kube-apiserver-client}
+- id: csr_usages
+  invariant: certificate_issued
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: CertificateSigningRequest, name: "{{user}}-access"}, jsonpath: '.spec.usages', op: contains, value: client auth}
+- id: csr_lifetime
+  invariant: certificate_issued
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: CertificateSigningRequest, name: "{{user}}-access"}, jsonpath: '.spec.expirationSeconds', op: eq, value: 86400}
+- id: csr_approved
+  invariant: certificate_issued
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.condition, resource: {kind: CertificateSigningRequest, name: "{{user}}-access"}, condition: Approved, status: "True"}
+- id: csr_issued
+  invariant: certificate_issued
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: CertificateSigningRequest, name: "{{user}}-access"}, jsonpath: '.status.certificate', op: exists}
+- id: can_get
+  invariant: read_only_access
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.can_i, as: "{{user}}", verb: get, resource: pods, namespace: "{{ns}}", expect: allow}
+- id: can_list
+  invariant: read_only_access
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.can_i, as: "{{user}}", verb: list, resource: pods, namespace: "{{ns}}", expect: allow}
+- id: cannot_delete
+  invariant: narrow_access
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.can_i, as: "{{user}}", verb: delete, resource: pods, namespace: "{{ns}}", expect: deny}
+- id: cannot_secrets
+  invariant: narrow_access
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.can_i, as: "{{user}}", verb: get, resource: secrets, namespace: "{{ns}}", expect: deny}
+- id: cannot_other_ns
+  invariant: narrow_access
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.can_i, as: "{{user}}", verb: get, resource: pods, namespace: kube-system, expect: deny}
+- id: cannot_nodes
+  invariant: narrow_access
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.can_i, as: "{{user}}", verb: list, resource: nodes, expect: deny}

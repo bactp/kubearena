@@ -1,0 +1,74 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-etcdctl-snapshot-save-001
+criteria:
+- id: snap_status
+  invariant: snapshot_valid
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: etcdutl snapshot status /var/backups/etcd/{{name}}.db -w json 2>&1
+    stdout_regex: '"totalKey":\s*[1-9][0-9]*'
+    timeout_seconds: 60
+- id: snap_trailer
+  invariant: snapshot_valid
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: echo $(( $(stat -c %s /var/backups/etcd/{{name}}.db) % 512 ))
+    stdout_regex: ^32$
+    timeout_seconds: 30
+- id: snap_marker
+  invariant: snapshot_current
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: grep -c 'entry-{{marker}}-{{ns}}' /var/backups/etcd/{{name}}.db
+    stdout_regex: ^[1-9][0-9]*$
+    timeout_seconds: 30
+- id: etcd_manifest
+  invariant: etcd_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/etcd.yaml
+    unchanged: true
+- id: etcd_member_dir
+  invariant: etcd_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /var/lib/etcd/member
+    exists: true
+- id: etcd_healthy
+  invariant: etcd_untouched
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key endpoint health 2>&1
+    stdout_regex: is healthy
+    timeout_seconds: 60
+- id: ledger_cm
+  invariant: data_intact
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get configmap ledger -o jsonpath='{.data.state}'
+    stdout_regex: ^entry-{{marker}}-{{ns}}$
+    timeout_seconds: 30

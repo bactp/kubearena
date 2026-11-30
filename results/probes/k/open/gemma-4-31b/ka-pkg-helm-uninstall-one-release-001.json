@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-uninstall-one-release-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19227,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `pkg-58bb` contains two Helm releases: `main-line` and `trial-batch`. The `trial-batch` release is no longer needed and must be removed. A standard `helm uninstall` removes the resources but keeps a record of the release in the history (status `uninstalled`). To remove all records (stored revisions) as requested, the release must be deleted without leaving a history trace.\n\n## Plan\n1. Uninstall the `trial-batch` release from the `pkg-58bb` namespace.\n2. Since the requirement is to keep \"no record of it (no stored revisions, not even as 'uninstalled' history)\", I will use the `--keep-history` flag if I wanted to keep it, but since I want it gone completely, a standard `helm uninstall` is the first step. \n3. To ensure no history remains in the Helm storage (Secrets/ConfigMaps), I will verify if any release secrets for `trial-batch` persist. If they do, I will delete them. However, `helm uninstall` by default removes the release record unless `--keep-history` is specified.\n\nCommand:\n```bash\nhelm uninstall trial-batch -n pkg-58bb\n```\n\n## Verification\n1. Check that the `trial-batch` resources are gone:\n   ```bash\n   kubectl get all -n pkg-58bb\n   ```\n   *Expected: `trial-batch-pulse` Deployment and Service are missing; `main-line-pulse` remains.*\n\n2. Check that Helm has no record of the release:\n   ```bash\n   helm list -n pkg-58bb -a\n   ```\n   *Expected: Only `main-line` is listed; `trial-batch` is not present even in `uninstalled` state.*\n\n3. Verify the ConfigMap `handover-notes` still exists:\n   ```bash\n   kubectl get cm handover-notes -n pkg-58bb\n   ```\n   *Expected: ConfigMap exists.*\n\n## Constraints and risks\n- **Must not touch**: Release `main-line`, its associated pods/services, and the ConfigMap `handover-notes`.\n- **Must not delete**: The namespace `pkg-58bb`.\n- **Risk**: Using `kubectl delete` on resources instead of `helm uninstall` would leave the Helm release record in a \"failed\" or \"deployed\" state in the cluster's secret store. Using `helm uninstall` ensures the Helm state is cleaned up.",
+ "tokens_in": 6762,
+ "tokens_out": 545,
+ "latency_s": 32.19888893235475
+}

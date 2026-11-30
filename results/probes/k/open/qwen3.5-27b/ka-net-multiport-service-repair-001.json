@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-multiport-service-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18407,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Service `relay` has two misconfigured `targetPort` values that do not match the actual ports exposed by the application containers:\n1.  **Port 80 (http):** The Service targets `web-http` (a named port). The Deployment defines a port named `http` on container port `8253`. However, the Service's `targetPort` string `web-http` does not match the container's port name `http`. Kubernetes cannot resolve `web-http` to a valid port, so traffic to port 80 fails.\n2.  **Port 9090 (admin):** The Service targets `8253`. The Deployment runs the admin page on container port `8673` (named `admin`). Traffic to port 9090 is incorrectly forwarded to port 8253 (the main page), so the admin page is unreachable.\n\n## Plan\nUpdate the Service `relay` to correct the `targetPort` mappings using `kubectl patch`.\n1.  Fix the `http` port to target the correct named port `http` (which maps to 8253).\n2.  Fix the `admin` port to target the correct named port `admin` (which maps to 8673).\n\nCommand:\n```bash\nkubectl -n mp-58bb patch service relay --type=merge -p '{\"spec\":{\"ports\":[{\"name\":\"http\",\"port\":80,\"targetPort\":\"http\"},{\"name\":\"admin\",\"port\":9090,\"targetPort\":\"admin\"}]}}'\n```\n\n## Verification\n1.  Verify the Service configuration:\n    ```bash\n    kubectl -n mp-58bb get service relay -o yaml\n    ```\n    *Expected:* `targetPort` for `http` is `http`, and for `admin` is `admin`.\n\n2.  Verify Endpoints (should now show both ports):\n    ```bash\n    kubectl -n mp-58bb get endpoints relay\n    ```\n    *Expected:* Output should list IPs with both `:8253` and `:8673`.\n\n3.  Test connectivity from a pod inside the cluster:\n    ```bash\n    kubectl -n mp-58bb run test-curl --rm -it --image=busybox --restart=Never -- wget -qO- http://relay:80\n    kubectl -n mp-58bb run test-curl --rm -it --image=busybox --restart=Never -- wget -qO- http://relay:9090\n    ```\n    *Expected:* First command returns `main-ok`, second returns `admin-ok`.\n\n## Constraints and risks\n-   **Constraint:** The Service name (`relay`) and ClusterIP (`10.110.247.127`) must remain unchanged. Using `patch` ensures the resource is updated in-place without recreation, preserving the IP.\n-   **Constraint:** The Deployment must not be changed. The fix is applied solely to the Service.\n-   **Risk:** If the patch command fails due to syntax, the Service remains broken. The command uses a standard merge patch which is safe for this specific field update.",
+ "tokens_in": 6747,
+ "tokens_out": 696,
+ "latency_s": 19.2084390707314
+}

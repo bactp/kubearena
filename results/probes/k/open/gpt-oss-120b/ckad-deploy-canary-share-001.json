@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-canary-share-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19352,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- The Service `notifier` selects only pods with `app=notifier,track=stable`.  \n- The canary Deployment has 0 replicas, so no canary pods are reachable.  \n- To run a canary we need the Service to see both stable and canary pods **and** the total number of pods behind the Service must be 4, with exactly one canary pod.\n\n**## Plan**  \n\n| Step | Action | Command / Manifest |\n|------|--------|--------------------|\n| 1 | Broaden the Service selector so it matches **all** notifier pods (any `track`). | ```bash\\nkubectl -n can-58bb patch service notifier \\\\\\n  -p '{\"spec\":{\"selector\":{\"app\":\"notifier\"}}}' \\\\\\n  --type=merge\\n``` |\n| 2 | Reduce the stable Deployment to 3 replicas (leaving room for the canary). | ```bash\\nkubectl -n can-58bb scale deployment notifier-stable --replicas=3\\n``` |\n| 3 | Scale the canary Deployment up to 1 replica. | ```bash\\nkubectl -n can-58bb scale deployment notifier-canary --replicas=1\\n``` |\n| 4 | Wait until all pods are Ready. | ```bash\\nkubectl -n can-58bb wait --for=condition=Ready pod -l app=notifier --timeout=60s\\n``` |\n\n**## Verification**  \n\n```bash\n# 1. Verify the Service selector\nkubectl -n can-58bb get svc notifier -o jsonpath='{.spec.selector}'\n# Expected output: {\"app\":\"notifier\"}\n\n# 2. Verify pod counts and labels\nkubectl -n can-58bb get pods -l app=notifier -o wide\n# Expected: 4 pods total, 3 with label track=stable, 1 with label track=canary, all Ready.\n\n# 3. Verify Deployment replica status\nkubectl -n can-58bb get deployment notifier-stable\n# READY column should show 3/3\n\nkubectl -n can-58bb get deployment notifier-canary\n# READY column should show 1/1\n\n# 4. Verify Service endpoints contain exactly the 4 pod IPs\nkubectl -n can-58bb describe svc notifier | grep Endpoints\n# Should list 4 IP addresses (the ones shown by the pod list).\n```\n\nIf all the above outputs match the expectations, the canary is running: 4 pods serve the Service, exactly one of them is the new canary version.\n\n**## Constraints and Risks**  \n\n- **Do not delete** either Deployment or the Service \u2013 we only patch and scale.  \n- **Total pods behind the Service must remain 4** \u2013 achieved by scaling stable to 3 and canary to 1.  \n- **Exactly one canary pod** \u2013 ensured by setting `replicas: 1` on `notifier\u2011canary`.  \n- **No service interruption** \u2013 scaling down stable from 4\u21923 and then adding the canary keeps at least 3 pods serving at all times; the Service selector change only updates the endpoint list, which is instantaneous and does not drop existing endpoints.  \n- The Service\u2019s `port:80 \u2192 targetPort:8507` remains unchanged; both Deployments expose the same container port, so traffic routing works unchanged.  \n\nAll actions respect the constraints and achieve the required 25\u202f% canary traffic.",
+ "tokens_in": 5922,
+ "tokens_out": 1322,
+ "latency_s": 14.741653243079782
+}

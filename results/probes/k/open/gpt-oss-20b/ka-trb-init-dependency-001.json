@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-trb-init-dependency-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19188,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `portal` init container runs  \n```bash\nuntil wget -q -T 2 -O /dev/null http://auth-core:8753/; do \u2026; done\n```  \nbut the DNS name **auth-core** does not exist in the `init-5687` namespace.  \nThe backend deployment is named `auth\u2011core\u2011server` and has no Service, so the\ninit container cannot resolve `auth-core:8753`.  \n`wget` therefore fails with \u201cbad address 'auth-core:8753'\u201d, keeping the pod in\nthe `Init` state forever.\n\n## Plan  \nCreate a ClusterIP Service named **auth-core** that selects the `auth-core-server`\npod and exposes port\u202f8753.\n\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: auth-core\n  namespace: init-5687\nspec:\n  selector:\n    app: auth-core-server\n  ports:\n  - name: http\n    port: 8753\n    targetPort: 8753\n```\n\nApply it:\n\n```bash\nkubectl apply -f - <<'EOF'\napiVersion: v1\nkind: Service\nmetadata:\n  name: auth-core\n  namespace: init-5687\nspec:\n  selector:\n    app: auth-core-server\n  ports:\n  - name: http\n    port: 8753\n    targetPort: 8753\nEOF\n```\n\nNo changes are made to the `auth-core-server` Deployment or the `portal`\ninit container.\n\n## Verification  \n1. **Check the Service**  \n   ```bash\n   kubectl -n init-5687 get svc auth-core -o wide\n   ```\n   Expected output: a ClusterIP with port\u202f8753 and selector `app=auth-core-server`.\n\n2. **Observe portal pods**  \n   ```bash\n   kubectl -n init-5687 get pods\n   ```\n   Both `portal-84dbdd776f-6nd4g` and `portal-84dbdd776f-x62sg` should transition\n   from `Init:0/1` to `0/1` and then to `1/1` (Ready).\n\n3. **Check init container logs**  \n   ```bash\n   kubectl -n init-5687 logs pod/portal-84dbdd776f-6nd4g -c wait-for-dependency\n   ```\n   The last line should show a successful `wget` and the init container exiting\n   with status 0.\n\n4. **Final pod status**  \n   ```bash\n   kubectl -n init-5687 get pods\n   ```\n   Both replicas should be `Ready`.\n\n## Constraints and risks  \n- **Do not modify** the `auth-core-server` Deployment or the `portal` init\n  container.  \n- Only add a Service; this does not affect existing resources or traffic.  \n- The Service must be in the same namespace (`init-5687`) and use the correct\n  selector (`app=auth-core-server`).  \n- No other deployments or services are touched, so the cluster remains\n  stable.",
+ "tokens_in": 5727,
+ "tokens_out": 1177,
+ "latency_s": 8.16224663797766
+}

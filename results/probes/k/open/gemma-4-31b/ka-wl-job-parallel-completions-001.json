@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-job-parallel-completions-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11508,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `batch-58bb` exists but contains no Job. A Job named `exporter` needs to be created with specific configurations: 6 completions, a parallelism of 2, indexed completion mode, a backoff limit of 1, a hard deadline of 120 seconds, and a specific container command.\n\n## Plan\nCreate a manifest `job.yaml` with the following specification and apply it.\n\n```yaml\napiVersion: batch/v1\nkind: Job\nmetadata:\n  name: exporter\n  namespace: batch-58bb\nspec:\n  completions: 6\n  parallelism: 2\n  completionMode: Indexed\n  backoffLimit: 1\n  activeDeadlineSeconds: 120\n  template:\n    spec:\n      restartPolicy: Never\n      containers:\n      - name: worker\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"echo shard=$JOB_COMPLETION_INDEX; sleep 3\"]\n```\n\n**Commands:**\n1. `kubectl apply -f job.yaml`\n2. `kubectl wait --for=condition=complete job/exporter -n batch-58bb --timeout=150s`\n\n## Verification\n1. Check the Job status:\n   `kubectl get job exporter -n batch-58bb`\n   Expected: `COMPLETIONS` should be `6/6`.\n2. Verify the pods were created and completed:\n   `kubectl get pods -n batch-58bb`\n   Expected: 6 pods in `Completed` state.\n3. Verify the output of one of the pods to ensure indexed mode worked:\n   `kubectl logs -n batch-58bb <pod-name>`\n   Expected: `shard=X` (where X is the index).\n\n## Constraints and risks\n- **Indexed Mode**: Must set `completionMode: Indexed` to ensure `JOB_COMPLETION_INDEX` is populated.\n- **Parallelism**: Must be set to `2` to limit concurrent pods.\n- **Deadline**: `activeDeadlineSeconds: 120` must be set to enforce the hard limit.\n- **Restart Policy**: Must be `Never` as per requirements.\n- **Namespace**: Must be deployed specifically to `batch-58bb`.",
+ "tokens_in": 4433,
+ "tokens_out": 512,
+ "latency_s": 28.940485425293446
+}

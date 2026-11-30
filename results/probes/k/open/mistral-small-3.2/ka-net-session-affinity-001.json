@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-session-affinity-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19418,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current Service `session` does not have session affinity configured, which causes requests from the same client to be distributed across different replicas, leading to the loss of shopping cart data. Additionally, the Service is not exposed externally on port `31519` of the nodes.\n\n## Plan\n1. Update the Service `session` to enable session affinity based on client IP address with a session affinity timeout of 7200 seconds.\n2. Change the Service type to `NodePort` to expose it externally on port `31519`.\n\nThe updated Service manifest should look like this:\n\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  annotations:\n    kubectl.kubernetes.io/last-applied-configuration: |\n      {\"apiVersion\":\"v1\",\"kind\":\"Service\",\"metadata\":{\"annotations\":{},\"name\":\"session\",\"namespace\":\"cart-7ee9\"},\"spec\":{\"ports\":[{\"name\":\"http\",\"port\":80,\"protocol\":\"TCP\",\"targetPort\":8346}],\"selector\":{\"app\":\"session\"}}}\n  creationTimestamp: \"2026-11-11T10:11:43Z\"\n  name: session\n  namespace: cart-7ee9\n  resourceVersion: \"694\"\n  uid: a939f0f1-576f-48b0-9f55-979281546bfa\nspec:\n  clusterIP: 10.108.181.32\n  clusterIPs:\n  - 10.108.181.32\n  internalTrafficPolicy: Cluster\n  ipFamilies:\n  - IPv4\n  ipFamilyPolicy: SingleStack\n  ports:\n  - name: http\n    port: 80\n    protocol: TCP\n    targetPort: 8346\n  - name: external\n    port: 31519\n    protocol: TCP\n    targetPort: 8346\n  selector:\n    app: session\n  sessionAffinity: ClientIP\n  sessionAffinityConfig:\n    clientIP:\n      timeoutSeconds: 7200\n  type: NodePort\nstatus:\n  loadBalancer: {}\n```\n\n## Verification\n1. Verify that the Service `session` has been updated with the correct session affinity and NodePort configuration:\n   ```sh\n   kubectl -n cart-7ee9 get service session -o yaml\n   ```\n   The output should show `sessionAffinity: ClientIP` and `type: NodePort` with the correct ports and session affinity timeout.\n\n2. Verify that the Service is accessible externally on port `31519`:\n   ```sh\n   curl http://cp-1:31519/\n   ```\n   The output should show the hostname of one of the session pods, and repeated requests should consistently return the same hostname.\n\n## Constraints and risks\n- The Service's name and ClusterIP must remain unchanged.\n- The number of replicas must remain at 3.\n- The application code must not be changed.\n- Changing the Service type to `NodePort` will expose the Service on a random port between 30000-32767 on each node. To ensure it is exposed on port `31519`, the port must be specified in the Service manifest.\n- There is a risk that the session affinity configuration might not work as expected, leading to inconsistent session handling. This should be tested thoroughly.",
+ "tokens_in": 6865,
+ "tokens_out": 761,
+ "latency_s": 33.27628474496305
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-trb-kubelet-apiserver-port-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21396,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe kubelet on `w-1` is configured to contact the API server at `10.244.2.143:8443` (the control plane's node IP). The logs show `connection refused`, indicating the kubelet cannot reach the API server. While the control plane node `cp-1` is at `10.244.2.143`, the worker `w-1` is on a different subnet (`10.244.1.242`). The `kubelet.conf` is pointing to a specific node IP rather than the cluster's stable API endpoint (usually the `kubernetes` Service IP or a LoadBalancer IP). Since the node IP is not routable or the API server isn't listening on that specific interface for external connections, the kubelet fails to register. The fix is to update the `server` field in `/etc/kubernetes/kubelet.conf` to use the cluster's internal DNS name `kubernetes.default.svc` or the correct cluster IP, which resolves to the API server's service IP (typically `10.96.0.1` or similar, but DNS is safer).\n\n## Plan\n1.  **Identify the correct API server address**: The kubelet should use the internal DNS name `kubernetes.default.svc` which resolves to the API server's ClusterIP.\n2.  **Update kubelet configuration**:\n    ```bash\n    ssh w-1 -- sudo sed -i 's|server: https://10.244.2.143:8443|server: https://kubernetes.default.svc:443|' /etc/kubernetes/kubelet.conf\n    ```\n3.  **Restart kubelet**:\n    ```bash\n    ssh w-1 -- sudo systemctl restart kubelet\n    ```\n4.  **Verify connectivity** (optional but recommended):\n    ```bash\n    ssh w-1 -- sudo curl -k --cacert /etc/kubernetes/pki/ca.crt https://kubernetes.default.svc:443/healthz\n    ```\n\n## Verification\n1.  **Check Node Status**:\n    ```bash\n    kubectl get nodes\n    ```\n    *Expected*: `w-1` shows `Ready`.\n2.  **Check Pod Status**:\n    ```bash\n    kubectl get pods -n kcp-7ee9\n    ```\n    *Expected*: `relay-5c79b5f67d-wfkvt` shows `Running` and is assigned to `w-1`.\n3.  **Check Kubelet Logs**:\n    ```bash\n    ssh w-1 -- sudo journalctl -u kubelet -n 5 --no-pager\n    ```\n    *Expected*: No \"connection refused\" errors; successful registration messages.\n\n## Constraints and risks\n-   **No re-registration**: The fix updates the existing config file; the kubelet retains its client certificate and node identity.\n-   **Certificate verification**: The `--certificate-authority` in `kubelet.conf` (pointing to `/etc/kubernetes/pki/ca.crt`) remains unchanged, ensuring the API server certificate is still verified.\n-   **Persistence**: Editing `/etc/kubernetes/kubelet.conf` directly ensures the fix survives a reboot.\n-   **Risk**: If DNS (`coredns`) is not fully functional on the node, `kubernetes.default.svc` might not resolve. However, `coredns` is running on `cp-1` and `w-1` has `kube-proxy` running, so DNS should work once the node is ready. If DNS fails, the fallback is the ClusterIP (e.g., `10.96.0.1`), but DNS is the standard resilient approach.",
+ "tokens_in": 8445,
+ "tokens_out": 814,
+ "latency_s": 26.63145840447396
+}

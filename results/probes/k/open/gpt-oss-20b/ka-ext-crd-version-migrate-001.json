@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-ext-crd-version-migrate-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13842,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe CRD is still using `v1alpha1` as the storage version (`storage: true`).  \n`v1` is served but not storage, so all Ticket objects are persisted in the\n`v1alpha1` schema.  \nBecause the conversion strategy is `None`, the API server cannot automatically\nconvert existing objects to `v1`.  \nIf we simply change the CRD to make `v1` the storage version, the existing\nTickets would become unreadable (they are stored in the old schema).  \nThus we must migrate each Ticket to the new `v1` schema before changing the\nCRD.\n\n## Plan  \n1. **List the existing Tickets**  \n   ```bash\n   kubectl get tickets -n ops-58bb -o name > tickets.txt\n   ```\n\n2. **Migrate each Ticket to v1**  \n   For every line in `tickets.txt` (e.g. `ticket/foo`):\n\n   ```bash\n   NAME=$(basename $(cat tickets.txt))\n   kubectl get ticket \"$NAME\" -n ops-58bb -o yaml > /tmp/${NAME}.yaml\n\n   # Convert to v1, add a default priority, and remove resourceVersion\n   yq eval '\n     del(.metadata.resourceVersion);\n     .apiVersion = \"nimbus.kubearena.example/v1\";\n     .spec.priority = 0\n   ' /tmp/${NAME}.yaml > /tmp/${NAME}-v1.yaml\n\n   kubectl apply -f /tmp/${NAME}-v1.yaml\n   kubectl delete ticket \"$NAME\" -n ops-58bb\n   ```\n\n   *The `priority` field is optional; we set it to `0` to preserve the object\n   while keeping the schema valid.*\n\n3. **Patch the CRD** \u2013 make `v1` the storage version and stop serving\n   `v1alpha1`:\n\n   ```bash\n   kubectl patch crd tickets.nimbus.kubearena.example -p '\n   {\n     \"spec\": {\n       \"versions\": [\n         {\"name\":\"v1\",\"served\":true,\"storage\":true},\n         {\"name\":\"v1alpha1\",\"served\":false,\"storage\":false}\n       ]\n     }\n   }' --type=merge\n   ```\n\n   The API server will automatically update `status.storedVersions` to\n   `[\"v1\"]`.\n\n## Verification  \n1. **Check the CRD** \u2013 ensure the new storage/served flags are set:\n\n   ```bash\n   kubectl get crd tickets.nimbus.kubearena.example -o yaml | grep -A5 versions\n   ```\n\n   Expected output snippet:\n\n   ```\n   - name: v1\n     served: true\n     storage: true\n   - name: v1alpha1\n     served: false\n     storage: false\n   ```\n\n   And `status.storedVersions` should contain only `v1`.\n\n2. **Verify the Tickets** \u2013 they should be accessible via the `v1` API:\n\n   ```bash\n   kubectl get tickets -n ops-58bb -o yaml\n   ```\n\n   Each object should have `apiVersion: nimbus.kubearena.example/v1` and a\n   `spec` containing both `title` and `priority`.\n\n3. **Confirm no v1alpha1 objects remain**:\n\n   ```bash\n   kubectl get tickets -n ops-58bb --api-version=nimbus.kubearena.example/v1alpha1\n   ```\n\n   Should return `No resources found`.\n\n## Constraints and risks  \n- **No delete/re\u2011create of the CRD** \u2013 we only patch it.  \n- **Data preservation** \u2013 each Ticket is explicitly migrated before the\n  CRD change; no objects are lost.  \n- **Client compatibility** \u2013 after the patch, `v1alpha1` is no longer served,\n  so all clients must use `v1`.  \n- **Atomicity** \u2013 the migration is performed per object; if a failure occurs,\n  the object remains in `v1alpha1` and can be retried.  \n- **Default priority** \u2013 setting `priority: 0` is safe because the field is\n  optional; adjust if a different default is required.",
+ "tokens_in": 4668,
+ "tokens_out": 1822,
+ "latency_s": 15.124503516592085
+}

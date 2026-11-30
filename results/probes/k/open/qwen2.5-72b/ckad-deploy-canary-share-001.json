@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-canary-share-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19352,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that the `notifier` service is configured to select pods with the label `app=notifier,track=stable`. This means that all traffic is being routed to the `notifier-stable` deployment, which has 4 replicas. The `notifier-canary` deployment is scaled to 0 replicas, so no traffic is reaching it. To start a canary release, we need to scale the `notifier-canary` deployment to 1 replica and update the service selector to include both `notifier-stable` and `notifier-canary` pods.\n\n## Plan\n1. **Scale the `notifier-canary` deployment to 1 replica:**\n   ```sh\n   kubectl -n can-58bb scale deployment notifier-canary --replicas=1\n   ```\n\n2. **Update the `notifier` service to include both `notifier-stable` and `notifier-canary` pods:**\n   ```yaml\n   apiVersion: v1\n   kind: Service\n   metadata:\n     name: notifier\n     namespace: can-58bb\n   spec:\n     selector:\n       app: notifier\n     ports:\n     - port: 80\n       targetPort: 8507\n   ```\n   Apply the updated service configuration:\n   ```sh\n   kubectl -n can-58bb apply -f - <<EOF\n   apiVersion: v1\n   kind: Service\n   metadata:\n     name: notifier\n     namespace: can-58bb\n   spec:\n     selector:\n       app: notifier\n     ports:\n     - port: 80\n       targetPort: 8507\n   EOF\n   ```\n\n## Verification\n1. **Check the status of the `notifier-canary` deployment:**\n   ```sh\n   kubectl -n can-58bb get deployment notifier-canary\n   ```\n   Expected output:\n   ```sh\n   NAME               READY   UP-TO-DATE   AVAILABLE   AGE\n   notifier-canary    1/1     1            1           5s\n   ```\n\n2. **Verify the number of pods running:**\n   ```sh\n   kubectl -n can-58bb get pods\n   ```\n   Expected output:\n   ```sh\n   NAME                                READY   STATUS    RESTARTS   AGE\n   notifier-stable-7494cfc5c7-6d445    1/1     Running   0          8s\n   notifier-stable-7494cfc5c7-hnrzb    1/1     Running   0          8s\n   notifier-stable-7494cfc5c7-jsxth    1/1     Running   0          8s\n   notifier-stable-7494cfc5c7-w4nvb    1/1     Running   0          8s\n   notifier-canary-85d4745599-<hash>    1/1     Running   0          5s\n   ```\n\n3. **Check the endpoints of the `notifier` service:**\n   ```sh\n   kubectl -n can-58bb get endpoints notifier\n   ```\n   Expected output:\n   ```sh\n   NAME       ENDPOINTS                                               AGE\n   notifier   192.168.193.134:8507,192.168.193.135:8507,192.168.193.136:8507 + 1 more...   8s\n   ```\n\n4. **Test the service to ensure traffic is being routed to both stable and canary pods:**\n   ```sh\n   for i in {1..10}; do kubectl -n can-58bb run -i --rm --restart=Never curl --image=busybox:1.36.1 --command -- curl -s 10.104.86.125; done\n   ```\n   Expected output:\n   ```sh\n   stable\n   stable\n   stable\n   stable\n   canary\n   stable\n   stable\n   stable\n   stable\n   canary\n   ```\n\n## Constraints and risks\n- **Do not delete either Deployment or the Service:** We will only scale the `notifier-canary` deployment and update the service selector.\n- **Ensure exactly one canary pod is serving traffic:** By scaling the `notifier-canary` deployment to 1 replica and updating the service selector, we ensure that only one canary pod is included in the service endpoints.\n- **Avoid disrupting the stable deployment:** The stable deployment will continue to run with 4 replicas, ensuring that the majority of traffic is still served by the stable version.\n- **Ensure the canary pod is healthy before routing traffic:** The canary pod should pass its readiness probe before it starts receiving traffic. The readiness probe is already configured in the deployment.",
+ "tokens_in": 6425,
+ "tokens_out": 1091,
+ "latency_s": 68.94584605699492
+}

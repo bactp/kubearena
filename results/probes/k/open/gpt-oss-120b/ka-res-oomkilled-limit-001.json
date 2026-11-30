@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-oomkilled-limit-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22316,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe container runs a command that creates a 40\u202fMiB string (`head -c 40000000 /dev/zero | tr '\\000' a`) and stores it in the shell variable `x`. The pod\u2019s memory **limit is only 64\u202fMi**, so the process exceeds its cgroup limit and is killed with **OOMKilled (exit\u202f137)**, causing the CrashLoopBackOff. The root cause is an insufficient memory limit for the workload.\n\n**## Plan**  \n\n1. **Create an updated Deployment manifest** that raises the memory limit (and request) to a safe value \u2264\u202f320\u202fMi, e.g. 256\u202fMi.  \n   ```yaml\n   # thumbnailer-deploy.yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: thumbnailer\n     namespace: mem-7ee9\n   spec:\n     replicas: 2\n     selector:\n       matchLabels:\n         app: thumbnailer\n     template:\n       metadata:\n         labels:\n           app: thumbnailer\n       spec:\n         containers:\n         - name: web\n           image: busybox:1.36.1\n           imagePullPolicy: IfNotPresent\n           command:\n           - sh\n           - -c\n           - |\n             x=$(head -c 40000000 /dev/zero | tr '\\000' a)\n             mkdir -p /www; echo ok > /www/index.html\n             httpd -f -p 8346 -h /www\n           resources:\n             requests:\n               memory: \"128Mi\"\n             limits:\n               memory: \"256Mi\"\n   ```\n\n2. **Apply the manifest**, letting the Deployment perform a rolling update:  \n   ```bash\n   kubectl apply -f thumbnailer-deploy.yaml\n   ```\n\n   (Alternatively, a `kubectl patch` could be used, but applying a full manifest is clearer.)\n\n3. **Wait for the rollout to finish**:  \n   ```bash\n   kubectl rollout status deployment/thumbnailer -n mem-7ee9\n   ```\n\n**## Verification**  \n\n- Check pod status:  \n  ```bash\n  kubectl get pods -n mem-7ee9 -o wide\n  ```\n  Expected output: both `thumbnailer-\u2026` pods show `READY 1/1`, `STATUS Running`, `RESTARTS` low (0 or 1) and no `CrashLoopBackOff`.\n\n- Verify the container was not OOM\u2011killed:  \n  ```bash\n  kubectl describe pod <pod-name> -n mem-7ee9 | grep -i OOM\n  ```\n  No OOMKilled entries should appear.\n\n- Confirm the memory limits:  \n  ```bash\n  kubectl get pod <pod-name> -n mem-7ee9 -o jsonpath='{.spec.containers[0].resources}'\n  ```\n  Should show `limits: memory: 256Mi` and `requests: memory: 128Mi`.\n\n- Ensure the Deployment reports availability:  \n  ```bash\n  kubectl get deployment thumbnailer -n mem-7ee9\n  ```\n  `AVAILABLE` should be `2/2`.\n\n**## Constraints and risks**  \n\n- **Memory limit must stay \u2264\u202f320\u202fMi** \u2013 we set it to 256\u202fMi, satisfying the requirement.  \n- **Replica count must remain 2** \u2013 the manifest keeps `replicas: 2`.  \n- No other resources (services, network policies, etc.) are modified, so existing cluster functionality is untouched.  \n- Risk: if the node cannot satisfy the higher memory request, the pods may stay pending. The node is a single\u2011node control\u2011plane with default resources; 256\u202fMi\u202f\u00d7\u202f2\u202f=\u202f512\u202fMi is modest and should fit. If scheduling fails, the rollout will pause and can be adjusted downward.",
+ "tokens_in": 7163,
+ "tokens_out": 1185,
+ "latency_s": 15.988551972433925
+}

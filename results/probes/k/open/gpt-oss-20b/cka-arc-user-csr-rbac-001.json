@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-user-csr-rbac-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11802,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster has no client\u2011certificate signing request (CSR) for user **keiko**, no RBAC objects granting read\u2011only access to Pods in namespace **acc\u20117de9**, and the key file for the user has not been created or secured.  \nWithout a signed client cert the user cannot authenticate, and without a Role/RoleBinding the user would have no permissions.  \n\n## Plan  \n1. **Generate key and CSR** (run on your workstation, keep key 0600).  \n   ```bash\n   # 2048\u2011bit RSA key\n   openssl genrsa -out ~/.keiko.key 2048\n   chmod 0600 ~/.keiko.key\n\n   # CSR with CN=keiko\n   openssl req -new -key ~/.keiko.key -subj \"/CN=keiko\" -out ~/.keiko.csr\n   ```\n\n2. **Create the Kubernetes CSR object**.  \n   ```bash\n   CSR_B64=$(base64 -w 0 ~/.keiko.csr)\n   cat <<EOF | kubectl apply -f -\n   apiVersion: certificates.k8s.io/v1\n   kind: CertificateSigningRequest\n   metadata:\n     name: keiko-access\n   spec:\n     groups: [\"system:authenticated\"]\n     request: $CSR_B64\n     signerName: kubernetes.io/kube-apiserver-client\n     usages: [\"client auth\"]\n     expirationSeconds: 86400\n   EOF\n   ```\n\n3. **Approve the CSR** (as cluster admin).  \n   ```bash\n   kubectl certificate approve keiko-access\n   ```\n\n4. **Verify the CSR was signed**.  \n   ```bash\n   kubectl get csr keiko-access -o yaml\n   # Look for status.conditions[0].type == Approved and status.certificate present\n   ```\n\n5. **Create a Role that allows read\u2011only Pod access**.  \n   ```bash\n   cat <<EOF | kubectl apply -f -\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: Role\n   metadata:\n     name: pod-reader\n     namespace: acc-7de9\n   rules:\n   - apiGroups: [\"\"]\n     resources: [\"pods\"]\n     verbs: [\"get\", \"list\", \"watch\"]\n   EOF\n   ```\n\n6. **Bind the Role to the user keiko**.  \n   ```bash\n   cat <<EOF | kubectl apply -f -\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: RoleBinding\n   metadata:\n     name: pod-reader-binding\n     namespace: acc-7de9\n   subjects:\n   - kind: User\n     name: keiko\n     apiGroup: rbac.authorization.k8s.io\n   roleRef:\n     kind: Role\n     name: pod-reader\n     apiGroup: rbac.authorization.k8s.io\n   EOF\n   ```\n\n7. **(Optional) Export the signed certificate** for the user to use.  \n   ```bash\n   kubectl get csr keiko-access -o jsonpath='{.status.certificate}' | base64 -d > ~/.keiko.crt\n   ```\n\n## Verification  \n1. **Check CSR status** \u2013 should show `Approved` and a non\u2011empty `certificate`.  \n   ```bash\n   kubectl get csr keiko-access -o yaml\n   ```\n\n2. **Confirm Role and RoleBinding exist**.  \n   ```bash\n   kubectl get role pod-reader -n acc-7de9\n   kubectl get rolebinding pod-reader-binding -n acc-7de9\n   ```\n\n3. **Test access with the client cert** (run from workstation).  \n   ```bash\n   kubectl --certificate-authority=~/.kube-root-ca.crt \\\n            --client-certificate=~/.keiko.crt \\\n            --client-key=~/.keiko.key \\\n            get pods -n acc-7de9\n   ```\n   Output should list Pods in `acc-7de9` and no error.  \n   Attempting `kubectl get pods -n kube-system` should fail with `forbidden`.\n\n## Constraints and risks  \n- **Security**: The private key must remain 0600 and never be exposed.  \n- **Scope**: The Role/RoleBinding must be limited to namespace `acc-7de9` and only to Pods; no other resources or namespaces.  \n- **Cluster integrity**: Do not modify existing RBAC objects or cluster\u2011wide roles.  \n- **Approval**: Only a cluster administrator can approve the CSR; ensure you have the necessary privileges.  \n- **Certificate lifetime**: 86400\u202fs (1\u202fday) is per requirement; do not extend beyond that.  \n\nFollowing the above steps will give user `keiko` read\u2011only access to Pods in `acc-7de9` using a client certificate signed by the cluster CA.",
+ "tokens_in": 3971,
+ "tokens_out": 1896,
+ "latency_s": 15.495754225179553
+}

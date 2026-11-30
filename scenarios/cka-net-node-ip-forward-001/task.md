@@ -1,0 +1,3 @@
+In namespace `{{ns}}` the Service `{{app}}` is served by a pod on worker `w-1`. The `{{app}}-client` pod on the same worker can no longer reach it, and its readiness probe (which queries that Service) fails. Nothing was changed in the Kubernetes objects.
+
+Find the cause on the node `w-1` (`ssh w-1`, you have sudo there) and repair it so that the client becomes Ready again, and stays that way after the machine is restarted. Fix the setting where it is configured, in the existing file under `/etc/sysctl.d` on `w-1`, and leave the other lines of that file as they are. Keep the Deployments as they are: the readiness probe is the check, do not edit it.

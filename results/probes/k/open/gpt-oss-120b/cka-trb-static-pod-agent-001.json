@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-static-pod-agent-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23856,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe pod `clock-check-w-1` is a *mirror* of a static pod that should be started by the kubelet from a manifest on node **w\u20111**.  \n`kubectl -n stp-58bb get pods` shows nothing, and the kubelet logs contain no entries for a pod named *clock\u2011check*.  \nThe most common reasons are:\n\n1. **No manifest file** (or wrong filename/path) in the directory that the kubelet watches (`/etc/kubernetes/manifests`).  \n2. **Incorrect permissions/ownership** on the manifest so the kubelet cannot read it.  \n3. **Invalid pod spec** (e.g. image not present) \u2013 the kubelet would log an error, which we do not see.\n\nSince the logs show no attempt to create a sandbox for `clock-check`, the kubelet never discovered a manifest. Therefore the root cause is **the static\u2011pod manifest is missing or unreadable on w\u20111**.\n\n---\n\n**## Plan**  \n\n1. **Inspect the static\u2011pod directory** on the node.  \n   ```bash\n   ssh w-1 -- sudo ls -l /etc/kubernetes/manifests\n   ```\n   (Confirm the file is absent or has wrong permissions.)\n\n2. **Create the required manifest** using only images already cached on the node (busybox is already cached, see the probe pod).  \n\n   ```bash\n   ssh w-1 -- sudo tee /etc/kubernetes/manifests/clock-check.yaml > /dev/null <<'EOF'\n   apiVersion: v1\n   kind: Pod\n   metadata:\n     name: clock-check\n     namespace: stp-58bb\n   spec:\n     containers:\n     - name: clock-check\n       image: busybox:1.36.1\n       command: [\"sh\",\"-c\",\"while true; do date; sleep 60; done\"]\n     restartPolicy: Always\n   EOF\n   ```\n\n3. **Set correct ownership/permissions** so the kubelet can read it.  \n   ```bash\n   ssh w-1 -- sudo chown root:root /etc/kubernetes/manifests/clock-check.yaml\n   ssh w-1 -- sudo chmod 644 /etc/kubernetes/manifests/clock-check.yaml\n   ```\n\n4. **Force the kubelet to re\u2011load manifests** (optional \u2013 the kubelet watches the directory and will pick up the file within a few seconds, but we can speed it up).  \n   ```bash\n   ssh w-1 -- sudo systemctl restart kubelet\n   ```\n\n5. **Wait a short period** for the mirror pod to appear.  \n\n---\n\n**## Verification**  \n\n```bash\n# 1. Confirm the manifest is present\nssh w-1 -- sudo cat /etc/kubernetes/manifests/clock-check.yaml\n\n# 2. Wait ~10\u202fs then check the mirror pod\nkubectl get pods -n stp-58bb -o wide\n```\n\nExpected output (example):\n\n```\nNAME               READY   STATUS    RESTARTS   AGE   IP           NODE   NOMINATED NODE   READINESS GATES\nclock-check-w-1   1/1     Running   0          30s   10.244.1.197 w-1    <none>           <none>\n```\n\nAdditionally, the node\u2019s events should show the pod being created without errors:\n\n```bash\nkubectl get events -n stp-58bb --sort-by=.lastTimestamp | tail -n 5\n```\n\nA line like `Normal  Started  pod/clock-check-w-1` confirms success.\n\n---\n\n**## Constraints and Risks**  \n\n* **Static\u2011pod only** \u2013 the pod must be created from a manifest on the node; no Deployment/Pod objects may be applied via the API.  \n* **No external image pulls** \u2013 we use `busybox:1.36.1`, which is already cached (verified by the existing probe pod).  \n* **Do not disturb existing workloads** \u2013 restarting the kubelet is safe because all control\u2011plane components run on `cp-1`; the only workload on `w-1` is Calico and kube\u2011proxy, which will be restarted automatically by the kubelet if needed.  \n* **Permissions** \u2013 the manifest must be readable by the kubelet (root), so we set `root:root` and `0644`.  \n\nFollowing the steps above restores the missing static pod, satisfies the requirement that it remains a static pod, and leaves the rest of the cluster untouched.",
+ "tokens_in": 8399,
+ "tokens_out": 1459,
+ "latency_s": 19.968036824837327
+}

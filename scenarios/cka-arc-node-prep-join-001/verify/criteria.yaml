@@ -1,0 +1,49 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-node-prep-join-001
+criteria:
+- id: modules_loaded
+  invariant: modules_now
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: w-1, cmd: 'lsmod | awk ''{print $1}'' | grep -xE ''overlay|br_netfilter'' | sort | tr ''\n'' '' ''', stdout_regex: '^br_netfilter overlay\s*$', timeout_seconds: 30}
+- id: modules_persistent
+  invariant: modules_boot
+  required: true
+  failure_class: not-persistent
+  check: {type: node.cmd, node: w-1, cmd: 'cat /etc/modules-load.d/*.conf 2>/dev/null | sed ''s/#.*//'' | tr -s '' \t\n'' ''\n\n\n'' | grep -xE ''overlay|br_netfilter'' | sort -u | tr ''\n'' '' ''', stdout_regex: '^br_netfilter overlay\s*$', timeout_seconds: 30}
+- id: sysctl_live
+  invariant: sysctl_now
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: w-1, cmd: 'sysctl -n net.ipv4.ip_forward net.bridge.bridge-nf-call-iptables | tr ''\n'' '' ''', stdout_regex: '^1 1\s*$', timeout_seconds: 30}
+- id: sysctl_persistent
+  invariant: sysctl_boot
+  required: true
+  failure_class: not-persistent
+  check: {type: node.cmd, node: w-1, cmd: 'cat /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null | grep -vE ''^\s*[#;]'' | tr -d '' \t'' | grep -xE ''net.ipv4.ip_forward=1|net.bridge.bridge-nf-call-iptables=1'' | sort -u | wc -l', stdout_regex: '^2$', timeout_seconds: 30}
+- id: swap_off
+  invariant: swap_now
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: w-1, cmd: 'swapon --show --noheadings | wc -l', stdout_regex: '^0$', timeout_seconds: 30}
+- id: swap_not_in_fstab
+  invariant: swap_boot
+  required: true
+  failure_class: not-persistent
+  check: {type: node.cmd, node: w-1, cmd: 'grep -vE ''^\s*#'' /etc/fstab | grep -cE ''\sswap\s'' || true', stdout_regex: '^0$', timeout_seconds: 30}
+- id: runtime_systemd_cgroup
+  invariant: runtime_cgroup_driver
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: w-1, cmd: 'crictl info 2>/dev/null | grep -c ''"SystemdCgroup": true''', stdout_regex: '^[1-9]', timeout_seconds: 30}
+- id: runtime_config_systemd_cgroup
+  invariant: runtime_cgroup_driver
+  required: true
+  failure_class: not-persistent
+  check: {type: node.file, node: w-1, path: /etc/containerd/config.toml, regex: '(?m)^\s*SystemdCgroup = true\s*$'}
+- id: containerd_active
+  invariant: runtime_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.systemd, node: w-1, unit: containerd.service, active: true}

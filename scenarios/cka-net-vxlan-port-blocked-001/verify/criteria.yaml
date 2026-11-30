@@ -1,0 +1,115 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-vxlan-port-blocked-001
+criteria:
+- id: frontend_reaches_app
+  invariant: cross_node_works
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: net.http
+    from: {namespace: '{{ns}}', labels: {app: frontend}}
+    url: http://10.96.{{oct}}.80/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 3
+    timeout_seconds: 3
+- id: probe_reaches_app
+  invariant: cross_node_works
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: net.http
+    from: {namespace: ka-probe}
+    url: http://10.96.{{oct}}.80/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 2
+    timeout_seconds: 3
+- id: no_live_drop_rule
+  invariant: filter_removed_now
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: w-1
+    cmd: iptables-save 2>/dev/null | grep -- '--dport 4789' || echo none
+    stdout_regex: ^none$
+    timeout_seconds: 20
+- id: not_restored_at_boot
+  invariant: filter_removed_persistently
+  required: true
+  failure_class: not-persistent
+  check:
+    type: node.cmd
+    node: w-1
+    cmd: if systemctl is-enabled -q {{unit}}.service 2>/dev/null && grep -q 4789 /etc/systemd/system/{{unit}}.service 2>/dev/null; then echo persists; else echo clean; fi
+    stdout_regex: ^clean$
+    timeout_seconds: 20
+- id: same_node_still_works
+  invariant: same_node_works
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: net.http
+    from: {namespace: '{{ns}}', labels: {app: cache}}
+    url: http://10.96.{{oct}}.80/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 2
+    timeout_seconds: 3
+- id: app_unchanged
+  invariant: objects_unchanged
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template, .spec.replicas]
+    baseline: post-setup
+- id: frontend_unchanged
+  invariant: objects_unchanged
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: frontend, namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template]
+    baseline: post-setup
+- id: service_unchanged
+  invariant: objects_unchanged
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Service, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec]
+    baseline: post-setup
+- id: calico_pool_unchanged
+  invariant: objects_unchanged
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: ippools.crd.projectcalico.org, name: default-ipv4-ippool}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec]
+    baseline: post-setup
+- id: calico_node_unchanged
+  invariant: objects_unchanged
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: DaemonSet, name: calico-node, namespace: kube-system}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template]
+    baseline: post-setup

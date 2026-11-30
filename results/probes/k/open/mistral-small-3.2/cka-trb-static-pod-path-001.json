@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-static-pod-path-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22794,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `sys-reporter` pod is running on the control plane node `cp-1` instead of the worker node `w-1` because a static pod manifest named `sys-reporter.yaml` has been placed in the `/etc/kubernetes/manifests` directory on `cp-1`. Static pods are managed by the kubelet, and placing the manifest in this directory causes the kubelet to create and manage the pod on that node. The static pod path on `w-1` is set to `/etc/kubernetes/node-pods`, but there is no corresponding manifest for `sys-reporter` in that directory.\n\n## Plan\n1. **Remove the static pod manifest from the control plane node:**\n   ```bash\n   ssh cp-1 -- sudo rm /etc/kubernetes/manifests/sys-reporter.yaml\n   ```\n2. **Create the static pod manifest on the worker node `w-1`:**\n   ```bash\n   ssh w-1 -- sudo mkdir -p /etc/kubernetes/node-pods\n   ssh w-1 -- sudo cat > /etc/kubernetes/node-pods/sys-reporter-w-1.yaml << 'EOF'\n   apiVersion: v1\n   kind: Pod\n   metadata:\n     name: sys-reporter-w-1\n     namespace: agent-7ee9\n   spec:\n     containers:\n     - name: sys-reporter\n       image: busybox:1.36.1\n       command: [\"sh\", \"-c\", \"echo 'Hello, Kubernetes!' && sleep 3600\"]\n     restartPolicy: Always\n   EOF\n   ```\n\n## Verification\n1. **Verify that the `sys-reporter` pod is no longer running on `cp-1`:**\n   ```bash\n   kubectl -n agent-7ee9 get pods -o wide\n   ```\n   Expected output should not include `sys-reporter-cp-1`.\n\n2. **Verify that the `sys-reporter-w-1` pod is running on `w-1`:**\n   ```bash\n   kubectl -n agent-7ee9 get pods -o wide\n   ```\n   Expected output should include `sys-reporter-w-1` with status `Running` and node `w-1`.\n\n3. **Check the static pod manifest on `w-1`:**\n   ```bash\n   ssh w-1 -- sudo ls -l /etc/kubernetes/node-pods/sys-reporter-w-1.yaml\n   ```\n   Expected output should show the manifest file exists.\n\n## Constraints and risks\n- **Constraints:**\n  - The kubelet configuration of every node is managed by the platform team and must not be changed.\n  - The other static pods on `w-1` must keep running.\n  - Creating the pod through the API is not a solution.\n\n- **Risks:**\n  - Removing the manifest from `cp-1` will stop the pod immediately, which might cause a service disruption if the pod is critical.\n  - Ensuring the manifest is correctly placed on `w-1` is crucial to avoid misconfiguration.\n  - The kubelet on `w-1` must be able to read the manifest from `/etc/kubernetes/node-pods`.",
+ "tokens_in": 9284,
+ "tokens_out": 678,
+ "latency_s": 28.9859409192577
+}

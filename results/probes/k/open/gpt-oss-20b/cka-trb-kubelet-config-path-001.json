@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-kubelet-config-path-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20611,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe kubelet on **w\u20111** exits immediately with  \n\n```\nfailed to construct kubelet dependencies: unable to load client CA file /etc/kubernetes/pki/kubelet-ca.crt\n```\n\nThe node\u2019s `/etc/kubernetes/pki` directory contains only `ca.crt`.  \n`kubelet.conf` (and the bootstrap file) are present, but the CA file that the kubelet\nexpects to validate client certificates is missing.  \nThis is a typical symptom of an incomplete `kubeadm join` \u2013 the node never received\nthe `kubelet\u2011ca.crt` that the control plane generates during the join phase.  \nBecause the kubelet cannot load its CA, it never starts, so the node stays **NotReady**.\n\n## Plan  \n1. **Create the missing CA file** \u2013 copy the existing CA to the expected name.  \n   ```bash\n   sudo cp /etc/kubernetes/pki/ca.crt /etc/kubernetes/pki/kubelet-ca.crt\n   sudo chmod 644 /etc/kubernetes/pki/kubelet-ca.crt\n   ```\n2. **Reload systemd and restart kubelet**.  \n   ```bash\n   sudo systemctl daemon-reload\n   sudo systemctl restart kubelet\n   ```\n3. **Verify the kubelet started**.  \n   ```bash\n   sudo systemctl status kubelet\n   sudo journalctl -u kubelet -n 20\n   ```\n\n## Verification  \n1. On the node:  \n   ```bash\n   sudo systemctl status kubelet\n   # Should show Active: active (running)\n   sudo journalctl -u kubelet -n 20\n   # No \u201cfailed to construct kubelet dependencies\u201d errors\n   ```\n2. From the control plane:  \n   ```bash\n   kubectl get nodes -o wide\n   # w-1 should now be Ready\n   kubectl get pods -n kube-system -o wide | grep w-1\n   # All pods on w-1 (calico-node, kube-proxy, etc.) should be Running\n   ```\n\n## Constraints and risks  \n- **Do not delete or re\u2011register the node** \u2013 only fix the missing CA file.  \n- **Do not cordon or modify other kubelet settings** \u2013 keep the existing configuration.  \n- The change is local to the node; it will not affect the control plane or other nodes.  \n- After the fix, the node will re\u2011register automatically with the same name and labels.",
+ "tokens_in": 6576,
+ "tokens_out": 1126,
+ "latency_s": 9.680072314105928
+}

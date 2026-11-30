@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-default-class-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11976,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster has two StorageClasses: `retained-local` and `standard`.  \n`standard` is marked as the default (`storageclass.kubernetes.io/is-default-class: \"true\"`), so any PVC that does not specify a class is provisioned with `standard`.  \nThe platform team wants `retained-local` to be the sole default.  \nNo other StorageClass is marked default, but the current default annotation is on the wrong SC.\n\n## Plan  \n1. **Make `retained-local` the default**  \n   ```bash\n   kubectl patch storageclass retained-local \\\n     -p '{\"metadata\":{\"annotations\":{\"storageclass.kubernetes.io/is-default-class\":\"true\"}}}'\n   ```\n2. **Remove the default flag from `standard`**  \n   ```bash\n   kubectl patch storageclass standard \\\n     -p '{\"metadata\":{\"annotations\":{\"storageclass.kubernetes.io/is-default-class\":\"false\"}}}'\n   ```\n   (Setting it to `\"false\"` is explicit; alternatively you could delete the annotation with `null`.)\n\nNo StorageClasses are deleted, and existing PVCs/PVs remain unchanged.\n\n## Verification  \n1. Check the annotations on both SCs  \n   ```bash\n   kubectl get storageclass retained-local -o jsonpath='{.metadata.annotations.storageclass\\.kubernetes\\.io/is-default-class}'\n   # Expected output: true\n\n   kubectl get storageclass standard -o jsonpath='{.metadata.annotations.storageclass\\.kubernetes\\.io/is-default-class}'\n   # Expected output: false\n   ```\n\n2. Ensure only one SC is default  \n   ```bash\n   kubectl get storageclass -o jsonpath='{range .items[*]}{.metadata.name}{\"=\"}{.metadata.annotations.storageclass\\.kubernetes\\.io/is-default-class}{\"\\n\"}{end}'\n   # Expected: retained-local=true\n   #           standard=false\n   ```\n\n3. (Optional) Create a test PVC without a class and confirm it uses `retained-local`.  \n\n## Constraints and risks  \n- **Do not delete any StorageClass** \u2013 only patch annotations.  \n- Existing PVCs and PVs are unaffected; they keep their original class.  \n- The change only affects the default annotation; no other cluster resources are touched.  \n- After the patch, new PVCs will default to `retained-local` as required.",
+ "tokens_in": 4015,
+ "tokens_out": 2905,
+ "latency_s": 24.52045944146812
+}

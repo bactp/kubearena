@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-uninstall-one-release-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19227,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`pkg\u201158bb` contains two Helm releases of the same chart: `main\u2011line` (still needed) and `trial\u2011batch` (to be removed). The resources for `trial\u2011batch` (Deployment, Service, ReplicaSet, Pod) are present, and Helm has stored the release information as secrets in the same namespace. Simply deleting the Kubernetes objects would leave Helm\u2019s release record (status\u202f=\u202f\u201cuninstalled\u201d) behind, which violates the requirement that *no* revision history remain.\n\n**## Plan**  \n\n1. **Uninstall the Helm release** \u2013 this removes all Kubernetes objects that Helm created for `trial\u2011batch`.  \n   ```bash\n   helm uninstall trial-batch -n pkg-58bb\n   ```\n\n2. **Purge the Helm release secret(s)** \u2013 Helm keeps a secret named `sh.helm.release.v1.trial-batch.vX` (and possibly a hook secret). Delete any secret that belongs to this release.  \n   ```bash\n   # List the secret(s) for the release\n   kubectl get secret -n pkg-58bb -l \"owner=helm,name=trial-batch\" -o name\n\n   # Delete them (the command works even if only one secret exists)\n   kubectl delete secret -n pkg-58bb -l \"owner=helm,name=trial-batch\"\n   ```\n\n   *If the label selector does not match (older Helm versions), fall back to name pattern:*\n   ```bash\n   kubectl delete secret -n pkg-58bb -l \"name=trial-batch\"\n   # or\n   kubectl delete secret -n pkg-58bb sh.helm.release.v1.trial-batch.v1\n   ```\n\n3. **Confirm no stray resources remain** \u2013 verify that only objects belonging to `main\u2011line` (and the unrelated ConfigMap `handover-notes`) are present.  \n   ```bash\n   kubectl get all,svc -n pkg-58bb\n   ```\n\n4. **(Optional) Clean up any leftover Helm hooks** \u2013 if the chart defined hook resources they would have been removed by `helm uninstall`; otherwise, verify none exist:  \n   ```bash\n   kubectl get jobs,cronjobs,configmap,secret -n pkg-58bb -l \"owner=helm,name=trial-batch\"\n   ```\n\n**## Verification**  \n\n- Helm list shows only the wanted release:  \n  ```bash\n  helm list -n pkg-58bb\n  # Expected output: one row with NAME=main-line\n  ```\n\n- No `trial\u2011batch` resources exist:  \n  ```bash\n  kubectl get deployment,svc -n pkg-58bb | grep trial-batch\n  # No output\n  ```\n\n- No Helm secret for the removed release:  \n  ```bash\n  kubectl get secret -n pkg-58bb -l \"owner=helm,name=trial-batch\"\n  # No resources found\n  ```\n\n- The `handover-notes` ConfigMap is still present:  \n  ```bash\n  kubectl get configmap handover-notes -n pkg-58bb\n  # Should return the ConfigMap\n  ```\n\n- Namespace `pkg-58bb` still exists and contains the `main\u2011line` deployment, its service, and the ConfigMap.\n\n**## Constraints and Risks**  \n\n- **Do not touch** the `main-line` Helm release, its Deployment, Service, Pods, or any associated resources.  \n- **Do not delete** the namespace `pkg-58bb`; it must remain for `main-line` and the `handover-notes` ConfigMap.  \n- **Do not remove** any other Helm release secrets in the namespace (e.g., those belonging to `main-line`). The label\u2011based deletion targets only `trial-batch`.  \n- Ensure the `helm uninstall` command runs against the correct release name and namespace to avoid accidental removal of `main-line`.  \n- Deleting the Helm secret is safe after the uninstall because all resources have already been removed; no lingering dependencies remain.  \n\nFollowing the steps above fully removes `trial-batch`\u2014its runtime objects and all Helm history\u2014while leaving `main-line` and the namespace untouched.",
+ "tokens_in": 5871,
+ "tokens_out": 1442,
+ "latency_s": 19.212383748963475
+}

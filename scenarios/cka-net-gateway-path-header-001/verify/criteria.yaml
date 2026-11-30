@@ -1,0 +1,81 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-gateway-path-header-001
+criteria:
+  - id: api_prefix_routed
+    invariant: traffic_routed
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.cmd, node: base, root: false, timeout_seconds: 30, cmd: "for p in /api /api/orders/7; do curl -s -m 5 -H 'Host: {{host}}' http://cp-1:30080$p || echo FAILED; echo; done", stdout_regex: '\A{{app}}-api-[a-z0-9]+-[a-z0-9]{5}\n{{app}}-api-[a-z0-9]+-[a-z0-9]{5}\n\Z'}
+
+  - id: header_routed
+    invariant: traffic_routed
+    required: true
+    settle: true
+    failure_class: partial-configuration
+    check: {type: node.cmd, node: base, root: false, timeout_seconds: 30, cmd: "curl -s -m 5 -H 'Host: {{host}}' -H 'X-Client: {{client}}' http://cp-1:30080/catalog/shoes", stdout_regex: '\A{{app}}-api-[a-z0-9]+-[a-z0-9]{5}\Z'}
+
+  - id: default_routed
+    invariant: traffic_routed
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.cmd, node: base, root: false, timeout_seconds: 30, cmd: "for p in / /catalog/shoes /help; do curl -s -m 5 -H 'Host: {{host}}' http://cp-1:30080$p || echo FAILED; echo; done", stdout_regex: '\A({{app}}-web-[a-z0-9]+-[a-z0-9]{5}\n){3}\Z'}
+
+  - id: gateway_programmed
+    invariant: gateway_ready
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.condition, resource: {kind: Gateway, name: "{{gw}}", namespace: "{{ns}}"}, condition: Programmed, status: "True"}
+
+  - id: gateway_class
+    invariant: gateway_ready
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Gateway, name: "{{gw}}", namespace: "{{ns}}"}, jsonpath: .spec.gatewayClassName, op: eq, value: traefik}
+
+  - id: listener_hostname
+    invariant: gateway_ready
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Gateway, name: "{{gw}}", namespace: "{{ns}}"}, jsonpath: '.spec.listeners[?(@.name=="web")].hostname', op: eq, value: "{{host}}"}
+
+  - id: route_accepted
+    invariant: route_ready
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: HTTPRoute, name: "{{app}}-routes", namespace: "{{ns}}"}, jsonpath: '.status.parents[*].conditions[?(@.type=="Accepted")].status', op: eq, value: "True"}
+
+  - id: route_refs_resolved
+    invariant: route_ready
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: HTTPRoute, name: "{{app}}-routes", namespace: "{{ns}}"}, jsonpath: '.status.parents[*].conditions[?(@.type=="ResolvedRefs")].status', op: eq, value: "True"}
+
+  - id: other_host_not_served
+    invariant: only_named_host
+    required: true
+    failure_class: wrong-target
+    check: {type: node.cmd, node: base, root: false, timeout_seconds: 20, cmd: "curl -s -o /dev/null -m 5 -w '%{http_code}' -H 'Host: other.{{host}}' http://cp-1:30080/api", stdout_regex: '\A404\Z'}
+
+  - id: web_service_unchanged
+    invariant: backends_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}-web", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.ports, .spec.selector], baseline: post-setup}
+
+  - id: api_service_unchanged
+    invariant: backends_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}-api", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.ports, .spec.selector], baseline: post-setup}
+
+  - id: deployments_unchanged
+    invariant: backends_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}-api", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.template], baseline: post-setup}

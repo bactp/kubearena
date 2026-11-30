@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-cfg-projected-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19689,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current Deployment `kiosk` in namespace `proj-58bb` uses a ConfigMap `kiosk-page` to serve the directory `/etc/site` over HTTP. The task requires adding a file `token.txt` from the Secret `kiosk-token` to the same directory. The issue is that the current volume configuration only mounts the ConfigMap, not the Secret.\n\n## Plan\nTo combine both the ConfigMap and the Secret into a single volume, we need to modify the Deployment to use a projected volume. This will allow us to mount both the ConfigMap and the Secret into the same directory. Here are the steps:\n\n1. Update the Deployment to use a projected volume that includes both the ConfigMap and the Secret.\n2. Modify the volumeMounts to ensure the files are served from the correct path.\n\nThe updated Deployment manifest should look like this:\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: kiosk\n  namespace: proj-58bb\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: kiosk\n  template:\n    metadata:\n      labels:\n        app: kiosk\n    spec:\n      containers:\n      - command:\n        - sh\n        - -c\n        - exec httpd -f -p 8507 -h /etc/site\n        image: busybox:1.36.1\n        imagePullPolicy: IfNotPresent\n        name: web\n        readinessProbe:\n          failureThreshold: 3\n          periodSeconds: 2\n          successThreshold: 1\n          tcpSocket:\n            port: 8507\n          timeoutSeconds: 1\n        volumeMounts:\n        - mountPath: /etc/site\n          name: site\n      volumes:\n      - name: site\n        projected:\n          sources:\n          - configMap:\n              name: kiosk-page\n          - secret:\n              name: kiosk-token\n```\n\n## Verification\nTo verify that the task is complete, run the following commands:\n\n1. Check the Deployment to ensure it has been updated correctly:\n   ```sh\n   kubectl -n proj-58bb get deployment kiosk -o yaml\n   ```\n\n2. Verify that the Pod is running and the files are present:\n   ```sh\n   kubectl -n proj-58bb exec -it <pod-name> -- ls /etc/site\n   ```\n\n3. Check the contents of the files to ensure they are correct:\n   ```sh\n   kubectl -n proj-58bb exec -it <pod-name> -- cat /etc/site/index.html\n   kubectl -n proj-58bb exec -it <pod-name> -- cat /etc/site/token.txt\n   ```\n\nThe output should show both `index.html` and `token.txt` with the correct contents.\n\n## Constraints and risks\n- **Requirements**: The task must keep the same image and mount path. The solution must use a single volume that combines both the ConfigMap and the Secret.\n- **Risks**: Modifying the Deployment may cause a brief downtime as the Pod is recreated. Ensure that the new configuration is applied correctly to avoid any issues with the service.",
+ "tokens_in": 7306,
+ "tokens_out": 690,
+ "latency_s": 29.188198113813996
+}

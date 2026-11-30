@@ -1,0 +1,73 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-trb-multi-workload-triage-001
+criteria:
+  - id: rollout_d
+    invariant: workloads_recovered
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{d}}", namespace: "{{ns}}"}}
+
+  - id: http_d
+    invariant: workloads_recovered
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: net.http
+      from: {namespace: ka-probe}
+      url: "http://{{d}}.{{ns}}.svc.cluster.local/"
+      expect: reachable
+      status: 200
+      body_regex: '^{{d}}-ok\s*$'
+      attempts: 3
+      timeout_seconds: 3
+
+  - id: replicas_a
+    invariant: replicas_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{a}}", namespace: "{{ns}}"}, jsonpath: '.spec.replicas', op: eq, value: 2}
+
+  - id: replicas_b
+    invariant: replicas_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{b}}", namespace: "{{ns}}"}, jsonpath: '.spec.replicas', op: eq, value: 2}
+
+  - id: replicas_c
+    invariant: replicas_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{c}}", namespace: "{{ns}}"}, jsonpath: '.spec.replicas', op: eq, value: 2}
+
+  - id: replicas_d
+    invariant: replicas_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{d}}", namespace: "{{ns}}"}, jsonpath: '.spec.replicas', op: eq, value: 2}
+
+  - id: healthy_spec_a
+    invariant: healthy_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{a}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}
+
+  - id: healthy_spec_b
+    invariant: healthy_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{b}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}
+
+  - id: healthy_spec_c
+    invariant: healthy_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{c}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}
+
+  - id: no_node_labels
+    invariant: nodes_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.count, resource: {kind: Node, selector: "disktype"}, op: eq, value: 0}

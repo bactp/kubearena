@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-kubelet-config-path-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20611,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe kubelet on `w-1` repeatedly exits with  \n\n```\nfailed to construct kubelet dependencies: unable to load client CA file /etc/kubernetes/pki/kubelet-ca.crt: no such file or directory\n```  \n\nThe kubelet configuration (`/var/lib/kubelet/config.yaml`) points to that file as `clientCAFile`. The directory `/etc/kubernetes/pki` on the worker only contains `ca.crt`; the required `kubelet\u2011ca.crt` (and its key) is missing. Without this CA the kubelet cannot verify the API\u2011server\u2019s certificate, so it never starts and the node stays **NotReady**.  \n\n**Root cause:** loss/corruption of the `kubelet-ca.crt` file on the worker node.\n\n---\n\n**## Plan**  \n\n1. **Obtain a valid `kubelet-ca.crt` from the control\u2011plane.**  \n   ```bash\n   # on the control\u2011plane (cp-1)\n   sudo cp /etc/kubernetes/pki/kubelet-ca.crt /tmp/kubelet-ca.crt\n   ```\n\n2. **Copy the file to the worker.**  \n   ```bash\n   # from the admin workstation (or via ssh)\n   scp cp-1:/tmp/kubelet-ca.crt w-1:/tmp/kubelet-ca.crt\n   ```\n\n3. **Install the file with correct ownership/permissions.**  \n   ```bash\n   ssh w-1 -- sudo mv /tmp/kubelet-ca.crt /etc/kubernetes/pki/kubelet-ca.crt\n   ssh w-1 -- sudo chown root:root /etc/kubernetes/pki/kubelet-ca.crt\n   ssh w-1 -- sudo chmod 0644 /etc/kubernetes/pki/kubelet-ca.crt\n   ```\n\n4. **Reload systemd and restart the kubelet.**  \n   ```bash\n   ssh w-1 -- sudo systemctl daemon-reload\n   ssh w-1 -- sudo systemctl restart kubelet\n   ```\n\n5. **Confirm the kubelet is running without errors.**  \n   ```bash\n   ssh w-1 -- sudo systemctl status kubelet\n   ssh w-1 -- sudo journalctl -u kubelet -n 20 --no-pager\n   ```\n\nNo other files or manifests are touched; the node\u2019s registration, pod manifests, and all other kubelet flags remain unchanged.\n\n---\n\n**## Verification**  \n\n1. **Kubelet health** \u2013 should be `active (running)` and the journal should no longer show the \u201cclient CA file \u2026 not found\u201d error.  \n   ```bash\n   ssh w-1 -- sudo systemctl is-active kubelet   # \u2192 active\n   ssh w-1 -- sudo journalctl -u kubelet -n 5\n   ```\n\n2. **Node status** \u2013 the node should transition to `Ready`.  \n   ```bash\n   kubectl get nodes w-1 -o wide\n   # Expected: STATUS = Ready\n   ```\n\n3. **System pods on the worker** \u2013 `kube-proxy` and `calico-node` should report `Running` and be ready.  \n   ```bash\n   kubectl get pods -n kube-system -o wide | grep w-1\n   ```\n\n4. **No regression on control\u2011plane** \u2013 ensure other nodes remain Ready.  \n   ```bash\n   kubectl get nodes\n   ```\n\nIf all commands return the expected results, the worker node is fully functional again.\n\n---\n\n**## Constraints and Risks**  \n\n- **Do not delete or re\u2011register the node** \u2013 we only restore the missing CA file.  \n- **Do not cordon or drain the node** \u2013 the fix is applied in\u2011place.  \n- **Only modify the missing certificate** \u2013 all other kubelet settings, manifests, and the PKI on the worker remain untouched.  \n- **Risk mitigation:** the copied `kubelet-ca.crt` is read\u2011only and identical to the control\u2011plane\u2019s CA, so no trust chain is altered. Permissions are set to root\u2011only read, matching the default layout, preventing accidental exposure.  \n\nFollowing the steps above restores the kubelet, brings the node back to `Ready`, and satisfies all task constraints.",
+ "tokens_in": 6576,
+ "tokens_out": 1383,
+ "latency_s": 19.07050673943013
+}

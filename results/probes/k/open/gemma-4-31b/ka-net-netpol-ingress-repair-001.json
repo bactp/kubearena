@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-ingress-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19625,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `pricing` application is unreachable for legitimate clients due to two misconfigurations in the `allow-clients` NetworkPolicy:\n1. **Incorrect Pod Selector**: The policy allows traffic from pods with the label `role=ui`, but the legitimate clients are labelled `role=portal`.\n2. **Incorrect Port**: The policy allows traffic to port `8346`, but the clients are calling the `pricing` Service on port `80`. While the pod itself listens on `8346`, NetworkPolicies apply to the target pod's port. The `pricing` pod is indeed listening on `8346` (as seen in the deployment command), so the port `8346` is technically correct for the pod, but the selector for the source pod is wrong.\n\nWait, looking closer at the `pricing` deployment: the container runs `httpd -p 8346`. The Service `pricing` maps port `80` to the pod. NetworkPolicies filter traffic arriving at the pod. Therefore, the policy must allow port `8346`. The primary failure is the `podSelector` for the ingress source.\n\n## Plan\nUpdate the `allow-clients` NetworkPolicy in namespace `pol-7ee9` to allow ingress from pods labelled `role=portal` to port `8346`.\n\n1. Create a manifest `fix-np.yaml`:\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-clients\n  namespace: pol-7ee9\nspec:\n  podSelector:\n    matchLabels:\n      app: pricing\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          role: portal\n    ports:\n    - protocol: TCP\n      port: 8346\n```\n2. Apply the manifest:\n`kubectl apply -f fix-np.yaml`\n\n## Verification\n1. Verify the policy is updated:\n`kubectl -n pol-7ee9 describe networkpolicy allow-clients`\n(Check that `From: PodSelector: role=portal` and `To Port: 8346/TCP` are present).\n2. Test connectivity from a portal pod:\n`kubectl -n pol-7ee9 exec -it deploy/client -- wget -qO- http://pricing.pol-7ee9.svc.cluster.local/`\n(Expected result: `np-ok`).\n3. Test connectivity from a scanner pod:\n`kubectl -n pol-7ee9 exec -it deploy/scanner -- wget -qO- http://pricing.pol-7ee9.svc.cluster.local/`\n(Expected result: Timeout/Failure).\n\n## Constraints and risks\n- **Constraints**: The `default-deny-ingress` policy must remain to ensure a secure-by-default posture. Only `role=portal` pods should be granted access.\n- **Risks**: Changing the `podSelector` to be too broad (e.g., removing it) would allow the `scanner` pod to access the application, violating the security constraints.",
+ "tokens_in": 6688,
+ "tokens_out": 693,
+ "latency_s": 39.70517465751618
+}

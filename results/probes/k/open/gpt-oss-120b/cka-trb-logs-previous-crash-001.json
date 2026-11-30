@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-logs-previous-crash-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18181,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `reconciler` container reads `MAX_BATCH` from the ConfigMap `reconciler\u2011settings`.  \nDuring the first start the value was `-1`, which fails the validation:\n\n```\nFATAL MAX_BATCH='-1' rejected: must be a whole number from 1 to 640\n```\n\nThe script writes a marker file `/state/failed` and then exits with code\u202f78.  \nOn the next container start the script sees the marker file, prints the *safe\u2011mode* message and serves a static page (`mode=safe`). Because the container is already running `httpd`, changing the ConfigMap alone will not make it switch to normal mode \u2013 a new container start is required.  \n\n**Root cause:** `MAX_BATCH` is set to an invalid value (`-1`). The pod is stuck in safe mode because the failure marker persists.\n\n---\n\n**## Plan**  \n\n1. **Inspect the current ConfigMap** (optional, for confirmation).  \n   ```bash\n   kubectl -n prv-5687 get configmap reconciler-settings -o yaml\n   ```\n\n2. **Patch the ConfigMap** so that `MAX_BATCH` is the largest accepted value (640).  \n   ```bash\n   kubectl -n prv-5687 patch configmap reconciler-settings \\\n     --type=merge -p '{\"data\":{\"MAX_BATCH\":\"640\"}}'\n   ```\n\n3. **Delete the existing pod** \u2013 the Deployment will create a fresh pod that reads the updated ConfigMap.  \n   ```bash\n   kubectl -n prv-5687 delete pod -l app=reconciler\n   ```\n\n4. **Wait for the new pod to become Ready** (readiness probe on port\u202f8080).  \n   ```bash\n   kubectl -n prv-5687 wait pod -l app=reconciler --for=condition=Ready --timeout=60s\n   ```\n\nNo changes are made to the Deployment, Service, volumes, or probes.\n\n---\n\n**## Verification**  \n\n1. **Pod status** \u2013 should show a fresh pod with `RESTARTS`\u202f0.  \n   ```bash\n   kubectl -n prv-5687 get pod -l app=reconciler -o wide\n   ```\n   Expected columns: `READY 1/1`, `STATUS Running`, `RESTARTS 0`.\n\n2. **Application log** \u2013 confirm normal start and correct batch size.  \n   ```bash\n   kubectl -n prv-5687 logs deployment/reconciler\n   ```\n   Look for lines similar to:  \n   ```\n   INFO reconciler starting (log level \u2026)\n   INFO init queue-client: ok\n   \u2026\n   INFO batching up to 640 items; serving on :8080\n   ```\n\n3. **Served page** \u2013 should contain `mode=normal max_batch=640`.  \n   ```bash\n   curl -s http://reconciler.prv-5687.svc.cluster.local\n   ```\n   (or use the ClusterIP address) and verify the output.\n\nIf all three checks pass, the application is running in normal mode with a pod that has not been restarted.\n\n---\n\n**## Constraints and risks**  \n\n- **Do not modify** the Deployment\u2019s pod spec (command, env, volumes, probes) or the Service definition.  \n- Only the ConfigMap `reconciler-settings` may be edited.  \n- Deleting the pod causes a brief service interruption (acceptable for this repair).  \n- No other resources (NetworkPolicy, RBAC, etc.) are touched, preserving cluster stability.",
+ "tokens_in": 5584,
+ "tokens_out": 1453,
+ "latency_s": 19.911510679870844
+}

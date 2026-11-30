@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-obs-api-deprecation-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23676,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `release-manifests` ConfigMap stores four resource manifests that use API versions that are no longer served by the cluster:\n\n| Manifest | Kind | Current apiVersion | Served apiVersion(s) |\n|----------|------|--------------------|----------------------|\n| `cronjob.yaml` | CronJob | `batch/v1beta1` | `batch/v1` |\n| `hpa.yaml` | HorizontalPodAutoscaler | `autoscaling/v2beta2` | `autoscaling/v2` (also `autoscaling/v1`) |\n| `pdb.yaml` | PodDisruptionBudget | `policy/v1beta1` | `policy/v1` |\n| `role.yaml` | Role | `rbac.authorization.k8s.io/v1beta1` | `rbac.authorization.k8s.io/v1` |\n\nBecause the `apiVersion` fields are unsupported, any `kubectl apply -f` of these manifests would be rejected. The task requires updating **only** the `apiVersion` line for each manifest while leaving the rest of the content unchanged.\n\n---\n\n**## Plan**  \n\n1. **Export the ConfigMap to a temporary file**  \n   ```bash\n   kubectl get cm release-manifests -n migr-7de9 -o yaml > /tmp/release-manifests.yaml\n   ```\n\n2. **Edit the file in\u2011place** (any editor or `sed`). Only replace the first line of each embedded manifest:\n\n   ```bash\n   # CronJob\n   sed -i 's|apiVersion: batch/v1beta1|apiVersion: batch/v1|' /tmp/release-manifests.yaml\n\n   # HPA\n   sed -i 's|apiVersion: autoscaling/v2beta2|apiVersion: autoscaling/v2|' /tmp/release-manifests.yaml\n\n   # PodDisruptionBudget\n   sed -i 's|apiVersion: policy/v1beta1|apiVersion: policy/v1|' /tmp/release-manifests.yaml\n\n   # Role\n   sed -i 's|apiVersion: rbac.authorization.k8s.io/v1beta1|apiVersion: rbac.authorization.k8s.io/v1|' /tmp/release-manifests.yaml\n   ```\n\n   *No other lines are touched.*\n\n3. **Apply the corrected ConfigMap** (this overwrites the existing one but preserves metadata such as annotations):\n   ```bash\n   kubectl apply -f /tmp/release-manifests.yaml\n   ```\n\n   *Alternatively, a strategic\u2011merge patch could be used, but the full\u2011apply is simpler and safe because only the `data` field changes.*\n\n4. **Clean up** (optional):\n   ```bash\n   rm /tmp/release-manifests.yaml\n   ```\n\n---\n\n**## Verification**  \n\n1. **Inspect the ConfigMap** to confirm the new `apiVersion` values:\n   ```bash\n   kubectl get cm release-manifests -n migr-7de9 -o yaml\n   ```\n   Expected snippets:\n   ```yaml\n   cronjob.yaml: |\n     apiVersion: batch/v1\n     kind: CronJob\n   hpa.yaml: |\n     apiVersion: autoscaling/v2\n     kind: HorizontalPodAutoscaler\n   pdb.yaml: |\n     apiVersion: policy/v1\n     kind: PodDisruptionBudget\n   role.yaml: |\n     apiVersion: rbac.authorization.k8s.io/v1\n     kind: Role\n   ```\n\n2. **Dry\u2011run each manifest** to ensure the cluster now accepts them:\n   ```bash\n   for f in cronjob.yaml hpa.yaml pdb.yaml role.yaml; do\n     kubectl apply -f <(kubectl get cm release-manifests -n migr-7de9 -o jsonpath=\"{.data.$f}\") --dry-run=client;\n   done\n   ```\n   All commands should exit with `no errors` (exit code\u202f0).\n\n3. **Check that no other resources were altered**:\n   ```bash\n   kubectl get cm -n migr-7de9 release-manifests -o jsonpath=\"{.metadata.resourceVersion}\"\n   ```\n   The `resourceVersion` should have incremented, indicating an update, while other objects in the namespace remain unchanged.\n\n---\n\n**## Constraints and Risks**  \n\n- **Scope**: Only the `release-manifests` ConfigMap may be modified; no other objects (Deployments, Services, etc.) may be touched.  \n- **Content integrity**: Apart from the `apiVersion` line, the manifest text must remain exactly as originally stored (spacing, ordering, field values). The `sed` commands replace only the targeted line, preserving everything else.  \n- **Idempotence**: Re\u2011applying the same corrected ConfigMap must not cause further changes.  \n- **Cluster stability**: Updating a ConfigMap does not affect running workloads; therefore there is no risk of downtime.  \n- **Auditability**: The ConfigMap\u2019s `kubectl.kubernetes.io/last-applied-configuration` annotation will be refreshed automatically by `kubectl apply`, reflecting the new state without breaking existing tooling.  \n\nFollowing the steps above satisfies the task: the ConfigMap now contains manifests that use API versions served by the cluster, and only the required lines have been changed.",
+ "tokens_in": 6936,
+ "tokens_out": 1470,
+ "latency_s": 20.033160033635795
+}

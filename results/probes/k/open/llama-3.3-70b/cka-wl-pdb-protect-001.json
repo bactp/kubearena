@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-pdb-protect-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17364,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster does not have a PodDisruptionBudget (PDB) defined for the `indexer` Deployment in the `ha-58bb` namespace. This means that during node maintenance, more than one pod of the `indexer` Deployment could be voluntarily evicted at a time, potentially disrupting the service.\n\n## Plan\nTo create a PodDisruptionBudget that enforces the rule of at most one pod being evicted at a time, we will define a PDB with a `minAvailable` policy. Since the Deployment has 4 replicas, we want at least 3 to be available at any time during voluntary disruptions.\n\nThe PDB manifest would look like this:\n```yml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: indexer-pdb\n  namespace: ha-58bb\nspec:\n  selector:\n    matchLabels:\n      component: indexer\n  minAvailable: 3\n```\nWe will apply this manifest to create the PDB.\n\n## Verification\nAfter applying the PDB manifest, we can verify its creation and check its status:\n```bash\nkubectl get pdb -n ha-58bb\n```\nThis should show the `indexer-pdb` with the specified `minAvailable` policy. To further verify that the PDB is effective, we can simulate a voluntary disruption (e.g., a node drain) and observe that no more than one pod of the `indexer` Deployment is evicted at a time.\n\n## Constraints and risks\nThe task requires not modifying the existing `indexer` Deployment. Therefore, we must ensure that the PDB is created without altering the Deployment's configuration. Additionally, we need to be cautious not to disrupt the service unnecessarily during the creation of the PDB, as this could impact the availability of the `indexer` pods. The `minAvailable` policy of 3 ensures that at least 3 pods are always available, minimizing the risk of service disruption.",
+ "tokens_in": 5576,
+ "tokens_out": 413,
+ "latency_s": 26.479231811128557
+}

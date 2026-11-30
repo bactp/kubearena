@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-cutover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18533,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Service `search` still selects pods with `track=blue`.  \n`search-green` is scaled to 0 replicas, so no green pods are reachable.  \nTo switch traffic to the green release we must:  \n1. Scale `search-green` to 3 ready pods.  \n2. Update the Service selector to `track=green`.  \nThe blue deployment must remain at 3 replicas for a quick rollback, and the Service must not be recreated.\n\n## Plan  \n1. **Scale green to 3 replicas**  \n   ```bash\n   kubectl -n bg-58bb scale deployment search-green --replicas=3\n   ```\n2. **Wait for all green pods to become ready**  \n   ```bash\n   kubectl -n bg-58bb wait --for=condition=Ready pod -l app=search,track=green --timeout=120s\n   ```\n3. **Patch the Service selector to point to green**  \n   ```bash\n   kubectl -n bg-58bb patch svc search \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"search\",\"track\":\"green\"}}}'\n   ```\n4. **Verify endpoints now point to green pods**  \n   ```bash\n   kubectl -n bg-58bb get endpoints search -o wide\n   ```\n5. **(Optional) Confirm blue pods still exist for rollback**  \n   ```bash\n   kubectl -n bg-58bb get pods -l app=search,track=blue\n   ```\n\n## Verification  \n- `kubectl -n bg-58bb get svc search -o yaml` \u2013 selector should be `app: search, track: green`.  \n- `kubectl -n bg-58bb get endpoints search` \u2013 all endpoints should belong to pods with label `track=green`.  \n- `kubectl -n bg-58bb get pods -l app=search,track=green` \u2013 shows 3 pods with status `Ready`.  \n- (Optional) From any pod in the namespace, `curl http://search` should return the green content (`green-2.1`).\n\n## Constraints and risks  \n- **Do not delete or recreate the Service** \u2013 only patch its selector.  \n- **Keep `search-blue` at 3 replicas** for rollback.  \n- **Avoid downtime**: scale green before patching the selector.  \n- Ensure the Service\u2019s `targetPort` (8507) matches the green pods\u2019 readiness probe.  \n- Verify that the Service\u2019s clusterIP remains unchanged.",
+ "tokens_in": 5527,
+ "tokens_out": 1785,
+ "latency_s": 14.773508785292506
+}

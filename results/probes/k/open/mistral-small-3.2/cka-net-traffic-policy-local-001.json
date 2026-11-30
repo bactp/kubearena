@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-traffic-policy-local-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20942,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the `weather` Service is configured with `externalTrafficPolicy: Local` and `internalTrafficPolicy: Local`. This causes the Service to route traffic to the local node's endpoints only, which in this case is `w-1`. Since the `monitor` pod is on `cp-1` and there are no `weather` pods on `cp-1`, the Service cannot route traffic to the `weather` pods from `cp-1`. Similarly, the node port `31519` is not reachable on `cp-1` because the Service is not configured to route traffic to all nodes.\n\n## Plan\nTo make the `weather` Service reachable from all nodes and through the node port `31519` on every node, we need to remove the `externalTrafficPolicy: Local` and `internalTrafficPolicy: Local` settings from the Service. This will allow the Service to route traffic to all endpoints, regardless of the node they are on.\n\n1. Edit the `weather` Service to remove the `externalTrafficPolicy` and `internalTrafficPolicy` settings:\n```bash\nkubectl -n geo-7ee9 edit service weather\n```\nRemove the following lines from the Service manifest:\n```yaml\nexternalTrafficPolicy: Local\ninternalTrafficPolicy: Local\n```\n\n## Verification\nAfter making the changes, verify that the `weather` Service is reachable from the `monitor` pod and through the node port `31519` on every node.\n\n1. Check that the `monitor` pod can reach the `weather` Service:\n```bash\nkubectl -n geo-7ee9 exec monitor-76f57fc7f9-l2bg2 -- curl -s http://weather.geo-7ee9.svc.cluster.local/\n```\nThe output should be `weather-ok`.\n\n2. Check that the node port `31519` is reachable on `cp-1`:\n```bash\ncurl -s http://cp-1:31519/\n```\nThe output should be `weather-ok`.\n\n3. Check that the node port `31519` is reachable on `w-1`:\n```bash\ncurl -s http://w-1:31519/\n```\nThe output should be `weather-ok`.\n\n## Constraints and risks\n- Do not change the Deployments (placement and pod templates stay as they are).\n- Keep the Service's name, ClusterIP, type, and node port.\n- The changes should not affect the existing functionality of the `weather` Service on `w-1`.\n- There is a risk that removing the `externalTrafficPolicy` and `internalTrafficPolicy` settings could cause a temporary disruption in service, but this should be minimal.",
+ "tokens_in": 7422,
+ "tokens_out": 596,
+ "latency_s": 23.76978937163949
+}

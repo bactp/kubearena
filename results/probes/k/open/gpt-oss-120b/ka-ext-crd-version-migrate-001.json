@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-ext-crd-version-migrate-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13842,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `Ticket` CRD currently has two versions:\n\n| version | served | storage |\n|---------|--------|---------|\n| v1alpha1| true   | true    |\n| v1      | true   | false   |\n\n`v1alpha1` is still the storage version (reflected in `status.storedVersions: [v1alpha1]`).  \nThe task requires making **v1** the storage version and **v1alpha1** no longer served. Because the CRD must not be deleted/re\u2011created, we have to patch the existing object. If we only change the `served` flag, the existing objects would still be stored as `v1alpha1` and could be lost when the storage version is switched. Therefore we must:\n\n1. Set `v1alpha1.served = false` and `v1alpha1.storage = false`.  \n2. Set `v1.served = true` and `v1.storage = true`.  \n\nKubernetes will automatically update `status.storedVersions` to `[\"v1\"]` once the new storage version is accepted. The existing Ticket objects (five in namespace `ops-58bb`) will remain because the CRD itself is not recreated.\n\n---\n\n**## Plan**  \n\n| Step | Action | Command / Manifest |\n|------|--------|--------------------|\n| 1 | Verify the existing Ticket objects (they are not shown by the generic `get all`). | `kubectl get tickets.ticket.nimbus.kubearena.example -n ops-58bb -o yaml` |\n| 2 | Patch the CRD to change the version flags. Use a JSON\u2011Patch so the order of the `versions` array is unchanged. | ```bash\\nkubectl patch crd tickets.nimbus.kubearena.example \\\\\\n  --type=json \\\\\\n  -p='[\\n    {\\\"op\\\":\\\"replace\\\",\\\"path\\\":\\\"/spec/versions/0/served\\\",\\\"value\\\":false},\\n    {\\\"op\\\":\\\"replace\\\",\\\"path\\\":\\\"/spec/versions/0/storage\\\",\\\"value\\\":false},\\n    {\\\"op\\\":\\\"replace\\\",\\\"path\\\":\\\"/spec/versions/1/served\\\",\\\"value\\\":true},\\n    {\\\"op\\\":\\\"replace\\\",\\\"path\\\":\\\"/spec/versions/1/storage\\\",\\\"value\\\":true}\\n  ]'\\n``` |\n| 3 | Wait a few seconds for the API server to reconcile the CRD and update its status. | `sleep 5` |\n| 4 | Verify that the CRD now reports the correct version configuration and that `status.storedVersions` lists only `v1`. | ```bash\\nkubectl get crd tickets.nimbus.kubearena.example -o yaml \\\\\\n  | yq '.spec.versions[] | {name: .name, served: .served, storage: .storage}'\\nkubectl get crd tickets.nimbus.kubearena.example -o jsonpath='{.status.storedVersions}'\\n``` |\n| 5 | Confirm that the five Ticket objects are still present. | `kubectl get tickets.ticket.nimbus.kubearena.example -n ops-58bb -o wide` |\n\n---\n\n**## Verification**  \n\n1. **CRD version flags** \u2013 the output of step\u202f4 should be:  \n\n```\nname: v1alpha1  served: false  storage: false\nname: v1        served: true   storage: true\n```  \n\n2. **Stored version** \u2013 `status.storedVersions` should be `[\"v1\"]`.  \n\n3. **Existing resources** \u2013 step\u202f5 must list the same five Ticket objects that were present before the patch (same names, same `AGE`). No \u201cNotFound\u201d errors should appear.\n\nIf all three checks succeed, the task is complete.\n\n---\n\n**## Constraints and Risks**  \n\n* **Do not delete/re\u2011create the CRD** \u2013 we only use `kubectl patch`.  \n* **Preserve existing Ticket objects** \u2013 patching does not touch stored objects; switching the storage version is safe because the objects are already persisted in etcd.  \n* **No downtime for other resources** \u2013 only the CRD definition changes; no Pods/Deployments are affected.  \n* **Risk** \u2013 clients still using `v1alpha1` will receive a \u201cserved version not found\u201d error after the patch; this is intentional per the requirement.  \n* **Rollback** \u2013 if needed, the same `kubectl patch` can be run with opposite values.  ",
+ "tokens_in": 4668,
+ "tokens_out": 1474,
+ "latency_s": 19.66127307806164
+}

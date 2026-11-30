@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-canary-share-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19352,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that the `notifier` service is routing traffic to the `notifier-stable` deployment with 4 replicas, while the `notifier-canary` deployment is scaled to zero. The goal is to introduce a canary release by scaling up the `notifier-canary` deployment to 1 replica, resulting in a total of 4 pods serving the service, with exactly one pod from the canary release.\n\n## Plan\n1. Scale up the `notifier-canary` deployment to 1 replica:\n   ```sh\n   kubectl -n can-58bb scale deployment notifier-canary --replicas=1\n   ```\n2. Update the service selector to include both stable and canary pods:\n   ```sh\n   kubectl -n can-58bb patch service notifier -p '{\"spec\":{\"selector\":{\"app\":\"notifier\"}}}'\n   ```\n\n## Verification\n1. Verify the `notifier-canary` deployment has 1 replica:\n   ```sh\n   kubectl -n can-58bb get deployment notifier-canary\n   ```\n   Expected output:\n   ```\n   NAME                READY   UP-TO-DATE   AVAILABLE   AGE\n   notifier-canary     1/1     1            1           5m\n   ```\n2. Verify the `notifier` service is routing traffic to both stable and canary pods:\n   ```sh\n   kubectl -n can-58bb get pods -l app=notifier\n   ```\n   Expected output:\n   ```\n   NAME                                READY   STATUS    RESTARTS   AGE\n   notifier-canary-85d4745599-xxxxx   1/1     Running   0          1m\n   notifier-stable-7494cfc5c7-xxxxx   1/1     Running   0          5m\n   notifier-stable-7494cfc5c7-yyyyy   1/1     Running   0          5m\n   notifier-stable-7494cfc5c7-zzzzz   1/1     Running   0          5m\n   notifier-stable-7494cfc5c7-aaaaa   1/1     Running   0          5m\n   ```\n3. Verify the service selector includes both stable and canary pods:\n   ```sh\n   kubectl -n can-58bb get service notifier -o yaml\n   ```\n   Expected output should include:\n   ```\n   selector:\n     app: notifier\n   ```\n\n## Constraints and risks\n- **Constraints**:\n  - Do not delete either Deployment or the Service.\n  - Ensure exactly one pod from the canary release is serving the service.\n- **Risks**:\n  - Scaling up the canary deployment might introduce new issues or bugs.\n  - Updating the service selector might cause temporary disruption in service if not done correctly.\n  - Ensure that the canary pod is healthy and ready to serve traffic before updating the service selector.",
+ "tokens_in": 6627,
+ "tokens_out": 670,
+ "latency_s": 28.487572368234396
+}

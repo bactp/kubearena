@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sec-clusterrole-nodes-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11733,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe ServiceAccount `inventory-bot` in namespace `obs-58bb` exists, but it has no permissions assigned to it. To meet the requirements, a `ClusterRole` named `fleet-reader` must be created with specific permissions for `nodes` and `persistentvolumes`, and a `ClusterRoleBinding` must be created to link this role to the `inventory-bot` ServiceAccount.\n\n## Plan\n1. Create the `ClusterRole` `fleet-reader` with the required rules.\n2. Create the `ClusterRoleBinding` to bind the `fleet-reader` role to the `inventory-bot` ServiceAccount in the `obs-58bb` namespace.\n\n**Manifests:**\n\n```yaml\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: fleet-reader\nrules:\n- apiGroups: [\"\"]\n  resources: [\"nodes\"]\n  verbs: [\"get\", \"list\", \"watch\"]\n- apiGroups: [\"\"]\n  resources: [\"persistentvolumes\"]\n  verbs: [\"get\", \"list\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata:\n  name: inventory-bot-fleet-reader-binding\nsubjects:\n- kind: ServiceAccount\n  name: inventory-bot\n  namespace: obs-58bb\nroleRef:\n  kind: ClusterRole\n  name: fleet-reader\n  apiGroup: rbac.authorization.k8s.io\n```\n\n## Verification\nRun the following `auth can-i` commands to verify permissions:\n\n1. **Nodes (get, list, watch):**\n   - `kubectl auth can-i get nodes --as=system:serviceaccount:obs-58bb:inventory-bot` (Expected: yes)\n   - `kubectl auth can-i list nodes --as=system:serviceaccount:obs-58bb:inventory-bot` (Expected: yes)\n   - `kubectl auth can-i watch nodes --as=system:serviceaccount:obs-58bb:inventory-bot` (Expected: yes)\n\n2. **PersistentVolumes (get, list):**\n   - `kubectl auth can-i get pv --as=system:serviceaccount:obs-58bb:inventory-bot` (Expected: yes)\n   - `kubectl auth can-i list pv --as=system:serviceaccount:obs-58bb:inventory-bot` (Expected: yes)\n   - `kubectl auth can-i watch pv --as=system:serviceaccount:obs-58bb:inventory-bot` (Expected: no)\n\n3. **Negative tests:**\n   - `kubectl auth can-i create pods --as=system:serviceaccount:obs-58bb:inventory-bot` (Expected: no)\n   - `kubectl auth can-i get secrets --as=system:serviceaccount:obs-58bb:inventory-bot` (Expected: no)\n\n## Constraints and risks\n- **Least Privilege:** Only the specified verbs and resources are granted. No `watch` on PVs or any write access is allowed.\n- **Scope:** The permissions must be cluster-wide, necessitating a `ClusterRole` and `ClusterRoleBinding` rather than a `Role` and `RoleBinding`.\n- **Naming:** The `ClusterRole` must be named exactly `fleet-reader`.",
+ "tokens_in": 4469,
+ "tokens_out": 752,
+ "latency_s": 44.284632914699614
+}

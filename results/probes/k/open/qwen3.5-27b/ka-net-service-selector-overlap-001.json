@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-service-selector-overlap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20998,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe root cause is that both Services (`billing` and `catalog`) use the identical selector `app=storefront`.\n- **Billing Pods**: Labeled `app=storefront, component=billing`.\n- **Catalog Pods**: Labeled `app=storefront, component=catalog`.\nBecause the Services only check for `app=storefront`, they both match all 5 pods (2 billing + 3 catalog). This causes the Endpoints objects for both services to list the IPs of all pods, resulting in cross-traffic.\n\n## Plan\nUpdate the `selector` field of each Service to include the specific `component` label, ensuring they only target their respective pods.\n\n1. Update the `billing` Service to select `app=storefront` AND `component=billing`:\n   ```bash\n   kubectl patch service billing -n shop-7ee9 -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"billing\"}}}'\n   ```\n\n2. Update the `catalog` Service to select `app=storefront` AND `component=catalog`:\n   ```bash\n   kubectl patch service catalog -n shop-7ee9 -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"catalog\"}}}'\n   ```\n\n## Verification\nRun the following commands to confirm the Endpoints are now distinct:\n\n1. Check the `billing` endpoints (should show only 2 IPs):\n   ```bash\n   kubectl get endpoints billing -n shop-7ee9\n   ```\n   *Expected Result*: `ENDPOINTS` column lists only the IPs of `billing-58df7c94c5-*` pods.\n\n2. Check the `catalog` endpoints (should show only 3 IPs):\n   ```bash\n   kubectl get endpoints catalog -n shop-7ee9\n   ```\n   *Expected Result*: `ENDPOINTS` column lists only the IPs of `catalog-78f74579b7-*` pods.\n\n3. Verify the Service selectors were updated:\n   ```bash\n   kubectl get svc -n shop-7ee9 -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.spec.selector}{\"\\n\"}{end}'\n   ```\n   *Expected Result*: `billing` shows `app=storefront,component=billing` and `catalog` shows `app=storefront,component=catalog`.\n\n## Constraints and risks\n- **Constraint**: Do not delete/recreate Services. The `kubectl patch` command modifies the existing resource in-place, preserving the Service UID, ClusterIP, and port configuration.\n- **Constraint**: Do not change Deployments. The plan only modifies Service selectors, leaving Deployment labels and specs untouched.\n- **Risk**: If the `component` label was missing from the pods, the Services would become empty (no endpoints). However, the captured state confirms the pods already possess the correct `component` labels (`billing` and `catalog`), so this risk is mitigated.",
+ "tokens_in": 7129,
+ "tokens_out": 645,
+ "latency_s": 21.749922662973404
+}

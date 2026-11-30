@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-etcd-data-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18125,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is in a \"reinstalled\" state because etcd is running with a fresh, empty data directory. The captured state shows two etcd data directories: `/var/lib/etcd/member` (current, created Nov 11 09:13) and `/var/lib/etcd-restore/member` (original, created Nov 11 09:15 - *Note: timestamps suggest the \"restore\" directory actually contains the older, valid state*). \n\nBecause etcd was reset, the API server lost all RBAC rules (causing \"forbidden\" errors for `admin.conf`), all namespaces (including `etd-7ee9`), and the node object for `cp-1` (causing the kubelet errors). The `super-admin.conf` is required to perform the recovery.\n\n## Plan\n1. **Stop etcd**: Stop the etcd static pod to allow data directory manipulation.\n   `ssh cp-1 -- sudo mv /etc/kubernetes/manifests/etcd.yaml /etc/kubernetes/etcd.yaml.bak`\n2. **Restore etcd data**: Replace the current empty data directory with the original data from the restore path.\n   `ssh cp-1 -- sudo rm -rf /var/lib/etcd/member`\n   `ssh cp-1 -- sudo cp -a /var/lib/etcd-restore/member /var/lib/etcd/`\n3. **Restart etcd**: Restore the manifest to start etcd with the original data.\n   `ssh cp-1 -- sudo mv /etc/kubernetes/etcd.yaml.bak /etc/kubernetes/manifests/etcd.yaml`\n4. **Restart API Server**: Restart the API server to clear stale cache and recognize the restored etcd state.\n   `ssh cp-1 -- sudo crictl ps | grep kube-apiserver | awk '{print $1}' | xargs sudo crictl stop`\n   `ssh cp-1 -- sudo crictl ps | grep kube-apiserver | awk '{print $1}' | xargs sudo crictl rm`\n   *(Note: Kubelet will automatically recreate the static pod)*.\n\n## Verification\n1. **Check RBAC**: Run `kubectl get nodes` using the original `admin.conf`. It should return the list of nodes without \"forbidden\" errors.\n2. **Check Data**: Run `kubectl get configmap inventory-notes -n etd-7ee9`. It should return the original ConfigMap.\n3. **Check Node Status**: Run `kubectl get nodes`. Node `cp-1` should be in `Ready` state.\n\n## Constraints and risks\n- **Constraints**: Must not recreate objects manually, must not modify manifests permanently, and must keep etcd as a static pod.\n- **Risks**: Incorrectly deleting `/var/lib/etcd-restore` would result in permanent data loss. Stopping the API server briefly disrupts cluster availability.",
+ "tokens_in": 6628,
+ "tokens_out": 648,
+ "latency_s": 39.34184256196022
+}

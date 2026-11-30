@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-preview-swap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21742,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster has the `payroll` service pointing to the `blue` deployment and the `payroll-preview` service pointing to the `green` deployment. To promote the `green` deployment, we need to update the `payroll` service to point to the `green` deployment and the `payroll-preview` service to point to the `blue` deployment.\n\n## Plan\nTo achieve this, we will update the selectors of the `payroll` and `payroll-preview` services. We will patch the services with the new selectors.\n\n1. Update the `payroll` service to point to the `green` deployment:\n```bash\nkubectl patch svc payroll -n bgp-58bb -p '{\"spec\":{\"selector\":{\"slot\":\"green\"}}}'\n```\n2. Update the `payroll-preview` service to point to the `blue` deployment:\n```bash\nkubectl patch svc payroll-preview -n bgp-58bb -p '{\"spec\":{\"selector\":{\"slot\":\"blue\"}}}'\n```\n\n## Verification\nTo verify that the changes have been applied correctly, we can check the selectors of the services:\n```bash\nkubectl get svc payroll payroll-preview -n bgp-58bb -o wide\n```\nThis should show that the `payroll` service is now pointing to the `green` deployment and the `payroll-preview` service is pointing to the `blue` deployment.\n\n## Constraints and risks\nThe constraints of this task are:\n- The `payroll-blue` deployment must remain running with 3 ready replicas.\n- The `payroll` and `payroll-preview` services must not be deleted or re-created.\n- The `payroll-green` deployment must not be changed.\nThe risks of this task are:\n- If the updates to the services fail, the `payroll` and `payroll-preview` services may become unavailable.\n- If the updates to the services are not applied correctly, the wrong deployment may be exposed to traffic.",
+ "tokens_in": 6738,
+ "tokens_out": 409,
+ "latency_s": 28.13602335099131
+}

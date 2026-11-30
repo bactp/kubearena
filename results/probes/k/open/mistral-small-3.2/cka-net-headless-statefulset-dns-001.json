@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-headless-statefulset-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16049,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the Service `replicaset` is of type `ClusterIP`, which by default provides a single virtual IP that load-balances traffic across all pods. For StatefulSets, we need the Service to provide individual DNS records for each pod so that they can discover each other directly. The current configuration does not support this requirement.\n\n## Plan\nTo fix this, we need to change the Service type to `Headless`. A Headless Service does not provide a cluster IP and instead returns the individual pod IPs directly via DNS. Here are the steps:\n\n1. Edit the Service `replicaset` to change its type to `ClusterIP` and add the `clusterIP: None` field.\n2. Apply the changes to the Service.\n\nThe exact command to edit the Service is:\n```sh\nkubectl edit svc replicaset -n sts-7de9\n```\n\nChange the `type` field from `ClusterIP` to `ClusterIP` and add the `clusterIP: None` field under the `spec` section. The modified YAML should look like this:\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: replicaset\n  namespace: sts-7de9\nspec:\n  clusterIP: None\n  ports:\n  - port: 80\n    targetPort: 8354\n  selector:\n    app: replicaset\n```\n\n## Verification\nAfter making the changes, verify that the Service is correctly configured and that the DNS resolution works as expected. Run the following commands:\n\n1. Check the Service configuration:\n```sh\nkubectl get svc replicaset -n sts-7de9 -o yaml\n```\nThe output should show `clusterIP: None`.\n\n2. Check the DNS resolution for the Service:\n```sh\nkubectl run -it --rm --restart=Never dns-test --image=busybox:1.28 -- nslookup replicaset.sts-7de9.svc.cluster.local\n```\nThe output should list the IPs of both pods (`replicaset-0` and `replicaset-1`).\n\n## Constraints and risks\n- **Requirements**: The StatefulSet must remain unchanged. The per-pod names (`replicaset-0.replicaset...` and `replicaset-1.replicaset...`) must continue to resolve.\n- **Risks**: Changing the Service type to `Headless` might temporarily disrupt the service if there are dependencies on the virtual IP. However, since the StatefulSet is already running and the pods are stable, this risk is minimal. Ensure that the application can handle direct pod-to-pod communication.",
+ "tokens_in": 5845,
+ "tokens_out": 572,
+ "latency_s": 22.46534830611199
+}

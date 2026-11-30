@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-ingress-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19625,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`allow-clients` is the only ingress\u2011allowing policy for the `pricing` pods. It:\n\n* Allows traffic **only to port\u202f8346/TCP** \u2013 the Service that clients use is exposed on **port\u202f80**, so the allowed port does not match the request.  \n* Allows traffic **only from pods with `role=ui`**, while the legitimate callers are labelled `role=portal`.  \n\nBecause the namespace also has a `default\u2011deny\u2011ingress` policy, any traffic that does not satisfy the above rule is dropped, so portal pods cannot reach `pricing`.\n\n**## Plan**  \n\n1. **Remove the incorrect policy** (or patch it).  \n   ```bash\n   kubectl -n pol-7ee9 delete networkpolicy allow-clients\n   ```\n\n2. **Create a new policy that permits the intended clients** (`role=portal`) to the Service port (80) and, for safety, also the container port (8346) that the pod actually listens on.  \n   ```yaml\n   cat <<'EOF' | kubectl apply -f -\n   apiVersion: networking.k8s.io/v1\n   kind: NetworkPolicy\n   metadata:\n     name: allow-portal-to-pricing\n     namespace: pol-7ee9\n   spec:\n     podSelector:\n       matchLabels:\n         app: pricing          # target the pricing pods\n     policyTypes:\n     - Ingress\n     ingress:\n     - from:\n       - podSelector:\n           matchLabels:\n             role: portal      # only portal clients\n       ports:\n       - protocol: TCP\n         port: 80              # Service port used by clients\n       - protocol: TCP\n         port: 8346            # actual container port (optional safety)\n   EOF\n   ```\n\n   This keeps the namespace\u2011wide `default-deny-ingress` in place while explicitly allowing the required traffic.\n\n**## Verification**  \n\n1. **From a portal client** \u2013 expect a successful HTTP 200.  \n   ```bash\n   POD=$(kubectl -n pol-7ee9 get pod -l role=portal -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n pol-7ee9 exec \"$POD\" -- curl -s -o /dev/null -w \"%{http_code}\" http://pricing.pol-7ee9.svc.cluster.local\n   ```\n   *Result:* `200` (or any 2xx code) confirming the request reaches the pricing pod.\n\n2. **From a non\u2011portal pod (e.g., scanner)** \u2013 request should fail (connection refused / timeout).  \n   ```bash\n   POD=$(kubectl -n pol-7ee9 get pod -l role=scanner -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n pol-7ee9 exec \"$POD\" -- curl -s -o /dev/null -w \"%{http_code}\" http://pricing.pol-7ee9.svc.cluster.local || echo \"blocked\"\n   ```\n   *Result:* no 2xx code (typically `000` or a timeout), confirming the policy still blocks other pods.\n\n3. **Check that only the intended policy exists**:  \n   ```bash\n   kubectl -n pol-7ee9 get networkpolicy\n   ```\n   Should list `default-deny-ingress` and `allow-portal-to-pricing` only.\n\n**## Constraints and risks**  \n\n* **Do not remove** `default-deny-ingress`; it must stay to keep the namespace default\u2011deny posture.  \n* The new policy must **only match pods with `role=portal`**; any broader selector would violate the requirement that other pods (e.g., `role=scanner`) remain unable to reach `pricing`.  \n* Adding the extra port\u202f8346 is harmless (it only widens the allowed set to the actual container port) and does not expose the service to unintended sources because the source selector is still limited to `role=portal`.  \n* No changes are made to Deployments, Services, or other resources, so existing workloads remain untouched.  ",
+ "tokens_in": 5976,
+ "tokens_out": 1855,
+ "latency_s": 20.681319864466786
+}

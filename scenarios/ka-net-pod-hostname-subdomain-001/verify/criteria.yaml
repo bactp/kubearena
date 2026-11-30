@@ -1,0 +1,35 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-net-pod-hostname-subdomain-001
+criteria:
+  - id: dns_record
+    invariant: pod_name_resolves
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: net.dns, from: {namespace: "{{ns}}", labels: {app: client}}, name: "{{host}}.{{svc}}.{{ns}}.svc.cluster.local", expect: resolves}
+
+  - id: http_hostname
+    invariant: pod_name_serves
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: net.http, from: {namespace: "{{ns}}", labels: {app: client}}, url: "http://{{host}}.{{svc}}.{{ns}}.svc.cluster.local/hostname", expect: reachable, status: 200, body_regex: "^{{host}}$", timeout_seconds: 3, attempts: 3}
+
+  - id: service_identity
+    invariant: service_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{svc}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}
+
+  - id: db_containers
+    invariant: workloads_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: db, namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.replicas, .spec.template.spec.containers], baseline: post-setup}
+
+  - id: client_containers
+    invariant: workloads_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: client, namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.template.spec.containers], baseline: post-setup}

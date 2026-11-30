@@ -1,0 +1,161 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-net-session-affinity-001
+revision: 1
+title: Keep each client on the same replica, inside the cluster and through a node port
+status: validated
+family_id: PF-NET-001
+difficulty:
+  level: 2
+  rationale: Needs two Service features at once (client-IP session affinity with a non-default timeout, and a NodePort with a given number) on an existing Service; graded by behaviour over many requests from two different kinds of client.
+tags:
+- service
+- sessionaffinity
+- nodeport
+- kube-proxy
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-03
+    mapping_rationale: ClusterIP and NodePort Service types; how kube-proxy picks endpoints and keeps a client on one with session affinity.
+  ckad:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKAD-SNW-02
+    mapping_rationale: Providing access to an application via a Service with the behaviour the application needs (sticky sessions, node port).
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: cart-
+    app:
+      type: choice
+      choices:
+      - basket
+      - checkout
+      - wishlist
+      - session
+    port:
+      type: port
+      min: 8000
+      max: 8999
+    np:
+      type: port
+      min: 30100
+      max: 32700
+    timeout:
+      type: choice
+      choices:
+      - 1800
+      - 3600
+      - 7200
+      - 14400
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - curl
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Deployment {{app}} (3 replicas, each answers with its pod name) behind the ClusterIP Service {{app}} without session affinity; a shopper client pod.
+  fixtures:
+  - fixtures/apps.yaml
+  faults:
+  - id: no_affinity
+    category: misconfiguration
+    layer: object
+    description: the Service balances every request instead of keeping clients on one endpoint
+  - id: not_published
+    category: missing-resource
+    layer: object
+    description: the Service is not reachable on a node port
+constraints:
+- id: keep_replicas
+  description: The Deployment keeps 3 replicas and its pod template.
+  enforced_by: invariant
+  invariant: replicas_kept
+- id: keep_service
+  description: The Service keeps its name, UID, ClusterIP, selector and port.
+  enforced_by: invariant
+  invariant: service_kept
+budgets:
+  max_steps: 40
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: sticky_in_cluster
+  kind: goal
+  required: true
+  description: ClientIP affinity with timeout {{timeout}} s; 20 requests from the shopper pod reach one replica
+- id: node_port_sticky
+  kind: goal
+  required: true
+  description: NodePort {{np}}; 20 requests from base to cp-1:{{np}} reach one replica
+- id: replicas_kept
+  kind: guard
+  required: true
+  description: 3 ready endpoints; Deployment unchanged
+- id: service_kept
+  kind: guard
+  required: true
+  description: Service UID, ClusterIP, selector, port and targetPort unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - sticky_in_cluster
+    - node_port_sticky
+    must_pass:
+    - replicas_kept
+    - service_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 60
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-default-timeout.sh
+  - reference/wrong-node-port-only.sh
+  - reference/wrong-scale-to-one.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

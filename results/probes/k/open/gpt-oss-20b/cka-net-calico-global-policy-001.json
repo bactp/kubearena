@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-global-policy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18992,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster has a single **GlobalNetworkPolicy** named `isolate-guests`.  \nIts spec is:\n\n```yaml\nspec:\n  ingress:\n  - action: Deny\n    source:\n      namespaceSelector: kubernetes.io/metadata.name starts with 'shop-58bb'\n  - action: Allow\n  order: 10\n  selector: projectcalico.org/namespace == 'shop-58bb'\n  types: [Ingress]\n```\n\n* The selector matches **every** namespace whose name starts with `shop-58bb` \u2013 that includes `shop-58bb`, `shop-58bb-batch`, and `shop-58bb-guest`.  \n* Because the policy is evaluated in order, the first rule **denies** all ingress from those namespaces to any pod in `shop-58bb`.  \n* The second rule (`Allow`) is never reached for those packets, so all traffic from `frontend`, `reports`, and even `visitor` is blocked.  \n* The requirement is to block only pods in `shop-58bb-guest`, while allowing all other namespaces.\n\nThus the policy is too broad; it needs to be tightened to deny only the guest namespace.\n\n## Plan  \n1. **Patch the GlobalNetworkPolicy** to restrict the deny rule to the guest namespace only.  \n   ```bash\n   kubectl apply -f - <<'EOF'\n   apiVersion: crd.projectcalico.org/v1\n   kind: GlobalNetworkPolicy\n   metadata:\n     name: isolate-guests\n   spec:\n     ingress:\n     - action: Deny\n       source:\n         namespaceSelector: kubernetes.io/metadata.name == 'shop-58bb-guest'\n     - action: Allow\n     order: 10\n     selector: projectcalico.org/namespace == 'shop-58bb'\n     tier: default\n     types:\n     - Ingress\n   EOF\n   ```\n   *This replaces the existing spec while keeping the same name, UID, and other metadata.*\n\n2. **Verify the policy is applied** (see Verification section).\n\n## Verification  \n1. **Check the policy** to confirm the selector change:\n   ```bash\n   kubectl get globalnetworkpolicy isolate-guests -o yaml | grep -A5 'ingress'\n   ```\n   Expected output shows `namespaceSelector: kubernetes.io/metadata.name == 'shop-58bb-guest'`.\n\n2. **Test connectivity from allowed pods**:\n   ```bash\n   kubectl exec -n shop-58bb frontend-5c745cdd69-f7kz7 -- curl -s -o /dev/null -w \"%{http_code}\" http://reviews:80\n   kubectl exec -n shop-58bb-batch reports-679f9f547b-qdzcg -- curl -s -o /dev/null -w \"%{http_code}\" http://reviews:80\n   ```\n   Both should return `200`.\n\n3. **Test connectivity from the blocked pod**:\n   ```bash\n   kubectl exec -n shop-58bb-guest visitor-677f678dc5-v9wt9 -- curl -s -o /dev/null -w \"%{http_code}\" http://reviews:80\n   ```\n   This should time\u2011out or return a non\u2011200 status (e.g., `000`).\n\n4. **Optional**: Inspect Calico logs or `calicoctl` policy status to ensure no other rules interfere.\n\n## Constraints and risks  \n* **Do not delete or recreate** the GlobalNetworkPolicy; only patch it in place.  \n* **Do not modify** Deployments, Services, namespace labels, or the Calico DaemonSet.  \n* The patch must preserve the existing `selector`, `order`, `tier`, and `types` fields.  \n* After patching, the cluster should still allow all non\u2011guest namespaces to reach `reviews`, and the `visitor` pod must remain blocked. No other traffic should be unintentionally affected.",
+ "tokens_in": 5820,
+ "tokens_out": 1854,
+ "latency_s": 15.531662402674556
+}

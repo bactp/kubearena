@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-upgrade-reuse-values-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16607,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe Helm release **tallyman** was installed with a replica count of\u202f1 (see the Deployment spec).  The workload now needs three pods, but the Deployment has not been updated \u2013 it is still at `spec.replicas: 1`.  No other configuration has changed, and the chart on the workstation (`~/charts/pulse`) is the source of truth for the release.\n\n**## Plan**  \n\n1. **Inspect the current Helm values** (to be sure we keep everything else unchanged)  \n   ```bash\n   helm get values tallyman -n pkg-58bb > /tmp/tallyman-values.yaml\n   ```\n\n2. **Determine the chart\u2019s replica key** \u2013 most official charts use `replicaCount`.  \n   Verify quickly:  \n   ```bash\n   grep -i replicaCount -R ~/charts/pulse/values.yaml\n   ```\n   (If the key is different, note it; for this answer we assume `replicaCount`.)\n\n3. **Upgrade the release, re\u2011using the existing values and only overriding the replica count**  \n   ```bash\n   helm upgrade tallyman ~/charts/pulse \\\n        -n pkg-58bb \\\n        --reuse-values \\\n        --set replicaCount=3\n   ```\n   * `--reuse-values` keeps every setting that was supplied at install time.  \n   * `--set replicaCount=3` changes only the replica count, creating a new revision.\n\n4. **Wait for the rollout to finish** (optional but ensures readiness)  \n   ```bash\n   kubectl rollout status deployment/tallyman-pulse -n pkg-58bb --timeout=2m\n   ```\n\n**## Verification**  \n\n| Command | Expected output |\n|---------|-----------------|\n| `kubectl get deploy tallyman-pulse -n pkg-58bb -o jsonpath='{.spec.replicas}'` | `3` |\n| `kubectl get pods -n pkg-58bb -l app.kubernetes.io/instance=tallyman -o wide` | 3 pods, each `READY 1/1` and `STATUS Running` |\n| `helm history tallyman -n pkg-58bb` | A new revision number (e.g.,\u202f2) with status `deployed` |\n| `kubectl get rs -n pkg-58bb -l app.kubernetes.io/instance=tallyman` | New ReplicaSet with `replicas: 3` and `readyReplicas: 3` |\n\nIf all three pods become ready and the Helm history shows a new deployed revision, the task is complete.\n\n**## Constraints and Risks**  \n\n* **Do not uninstall** the release \u2013 we only run `helm upgrade`.  \n* **Do not edit the chart** \u2013 we use the chart as\u2011is from `~/charts/pulse`.  \n* **Preserve all existing values** \u2013 achieved with `--reuse-values`.  \n* **All pods must be ready** \u2013 ensured by waiting on the rollout status and verifying pod readiness.  \n* **Risk of wrong replica key** \u2013 mitigated by checking the chart\u2019s `values.yaml` first; if the key differs, replace `replicaCount` with the correct key in the `--set` flag.  \n\nFollowing the steps above satisfies the requirement: a new Helm revision is created, the replica count becomes\u202f3, and the release otherwise remains unchanged.",
+ "tokens_in": 5423,
+ "tokens_out": 1117,
+ "latency_s": 14.793134547770023
+}

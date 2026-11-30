@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-preview-swap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21742,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe two services are still bound to the original slots:  \n- `payroll` selects `slot=blue` (blue pods).  \n- `payroll\u2011preview` selects `slot=green` (green pods).  \n\nTo promote the new release we must swap the selectors so that  \n- `payroll` routes to green pods, and  \n- `payroll\u2011preview` routes to blue pods.  \n\nNo deployments or services may be deleted or recreated, and the blue deployment must stay at 3 ready replicas.\n\n## Plan  \n1. **Patch `payroll\u2011preview` first** so it immediately points to the blue pods, keeping traffic on the old release.  \n   ```bash\n   kubectl -n bgp-58bb patch svc payroll-preview \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"payroll\",\"slot\":\"blue\"}}}'\n   ```\n2. **Patch `payroll`** to point to the green pods.  \n   ```bash\n   kubectl -n bgp-58bb patch svc payroll \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"payroll\",\"slot\":\"green\"}}}'\n   ```\n\n*Why this order?*  \nPatching `payroll-preview` first guarantees that at no point both services are pointing to the same slot, preventing a brief period where the preview service would have no endpoints.\n\n## Verification  \n1. **Check endpoints** for each service \u2013 they should list the correct pods.  \n   ```bash\n   kubectl -n bgp-58bb get endpoints payroll -o yaml\n   kubectl -n bgp-58bb get endpoints payroll-preview -o yaml\n   ```\n   *Expected:*  \n   - `payroll` endpoints \u2192 green pods (`slot=green`).  \n   - `payroll-preview` endpoints \u2192 blue pods (`slot=blue`).\n\n2. **Confirm pod readiness** (unchanged).  \n   ```bash\n   kubectl -n bgp-58bb get pods -l app=payroll --show-labels\n   ```\n   All 6 pods should still be `Running` with `1/1` ready.\n\n3. **Ensure deployments unchanged**.  \n   ```bash\n   kubectl -n bgp-58bb get deployment payroll-blue,payroll-green -o yaml\n   ```\n   Replicas should remain 3, and no revision changes should appear.\n\n## Constraints and risks  \n- **Do not delete or recreate** any Service or Deployment.  \n- **Do not modify** the `payroll-blue` Deployment; it must stay at 3 ready replicas.  \n- **Do not alter** the green Deployment.  \n- The patch commands must preserve the existing `app=payroll` selector; otherwise the service would lose all endpoints.  \n- The order of patches is critical to avoid a moment where the preview service has no endpoints.",
+ "tokens_in": 6791,
+ "tokens_out": 1382,
+ "latency_s": 11.364284044131637
+}

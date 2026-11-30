@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-sto-pvc-mount-persist-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19686,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `scribe` Deployment mounts an **emptyDir** named `state` at `/var/lib/scribe`.  \nWhen a pod is replaced the emptyDir is lost, so the `boots.log` file disappears.  \nThe namespace already has a bound PVC `scribe-store` that contains a `journal` directory; the task requires that this directory be exposed to the pod as `/var/lib/scribe`.  \nNo other changes (image, command, claim) are allowed.\n\n## Plan  \n1. **Patch the Deployment** to replace the emptyDir with a PVC volume and add a `subPath: journal` so only that directory is visible.  \n   ```bash\n   kubectl patch deployment scribe -n state-58bb --type=merge -p '\n   {\n     \"spec\": {\n       \"template\": {\n         \"spec\": {\n           \"volumes\": [\n             {\n               \"name\": \"state\",\n               \"persistentVolumeClaim\": {\n                 \"claimName\": \"scribe-store\"\n               }\n             }\n           ],\n           \"containers\": [\n             {\n               \"name\": \"main\",\n               \"volumeMounts\": [\n                 {\n                   \"name\": \"state\",\n                   \"mountPath\": \"/var/lib/scribe\",\n                   \"subPath\": \"journal\"\n                 }\n               ]\n             }\n           ]\n         }\n       }\n     }\n   }'\n   ```\n2. **Verify the rollout** \u2013 the Deployment will create a new ReplicaSet and pod.  \n3. **Check that the log persists** across pod restarts.  \n\n## Verification  \n1. Confirm the Deployment spec now uses the PVC and subPath:  \n   ```bash\n   kubectl get deployment scribe -n state-58bb -o yaml | grep -A5 'volumes'\n   ```\n   Expected output shows `persistentVolumeClaim: claimName: scribe-store` and the container\u2019s `volumeMounts` include `subPath: journal`.\n\n2. Inspect the current pod\u2019s log file:  \n   ```bash\n   POD=$(kubectl get pod -n state-58bb -l app=scribe -o jsonpath='{.items[0].metadata.name}')\n   kubectl exec -n state-58bb $POD -- cat /var/lib/scribe/boots.log\n   ```\n   Should display the hostname\u2011timestamp entry.\n\n3. Delete the pod to trigger a replacement:  \n   ```bash\n   kubectl delete pod -n state-58bb $POD\n   ```\n   Wait for the new pod to be ready.\n\n4. Re\u2011check the log file:  \n   ```bash\n   NEWPOD=$(kubectl get pod -n state-58bb -l app=scribe -o jsonpath='{.items[0].metadata.name}')\n   kubectl exec -n state-58bb $NEWPOD -- cat /var/lib/scribe/boots.log\n   ```\n   The file should still contain the previous entry(s), proving persistence.\n\n## Constraints and risks  \n- **Do not delete or modify** the `scribe-store` PVC or its underlying PV.  \n- **Do not change** the container image or its command.  \n- Only the `journal` subdirectory of the PVC may be exposed; the rest of the claim must remain untouched.  \n- The patch must preserve all other Deployment fields (replicas, strategy, labels, etc.).  \n- The solution relies on Kubernetes\u2019 ability to create the `journal` subdirectory automatically; if it fails, the pod will not start, but this is the expected behavior for a missing subPath.",
+ "tokens_in": 6317,
+ "tokens_out": 1468,
+ "latency_s": 12.268980013206601
+}

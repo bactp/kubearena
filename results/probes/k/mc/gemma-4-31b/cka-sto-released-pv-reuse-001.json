@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-sto-released-pv-reuse-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18470,
+ "n_options": 4,
+ "correct": "D",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The `PersistentVolume` `records-vol` is currently in the `Released` phase. This happens because it was previously bound to a PVC, and when that PVC was deleted, the PV retained the `claimRef` of the old PVC. \n\nA `PersistentVolume` in the `Released` phase cannot be bound to a new `PersistentVolumeClaim` until its `claimRef` is removed. By patching the PV to set `spec.claimRef` to `null`, the PV returns to the `Available` phase. Once it is `Available`, the Kubernetes controller can bind the pending `records-claim` to it (since they share the same `storageClassName`, `accessModes`, and capacity).\n\n- **Script A** attempts to force the PVC to bind to the PV, but the PV is still in `Released` status and will reject the binding.\n- **Script B** changes the reclaim policy, which is forbidden by the constraints.\n- **Script C** deletes the volume, which is forbidden by the constraints.\n- **Script D** clears the `claimRef`, making the volume `Available` for the new claim.\n\nCorrect Script: D",
+ "tokens_in": 6433,
+ "tokens_out": 243,
+ "latency_s": 19.259058427996933,
+ "choice": "D",
+ "correct_choice": true
+}

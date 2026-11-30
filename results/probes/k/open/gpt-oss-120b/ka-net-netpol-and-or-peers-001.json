@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-and-or-peers-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19337,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe current `contracts\u2011ingress` policy has two separate `from` entries:\n\n```yaml\n- namespaceSelector: {env: prod}\n- podSelector: {role: api}\n```\n\nEach entry is evaluated **OR\u2011wise**.  \n* Any pod in a namespace labelled `env=prod` (regardless of its role) is allowed.  \n* Any pod anywhere with label `role=api` is allowed.  \n\nThus pods that should be blocked (e.g., `role=api` in other namespaces, or non\u2011api pods in `vault\u201158bb\u2011prod`) can still reach the `contracts` service.\n\n## Plan  \nReplace the two `from` entries with a **single** entry that contains **both** a `namespaceSelector` **and** a `podSelector`. Within one `from` element the selectors are AND\u2011ed, so only pods that satisfy *both* conditions will be permitted.\n\n```bash\n# 1. Create the corrected manifest (keep the same name/namespace)\ncat <<'EOF' > contracts-ingress.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: contracts-ingress\n  namespace: vault-58bb\nspec:\n  podSelector:\n    matchLabels:\n      app: contracts\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - namespaceSelector:\n        matchLabels:\n          env: prod\n      podSelector:\n        matchLabels:\n          role: api\n    ports:\n    - protocol: TCP\n      port: 8507\nEOF\n\n# 2. Apply the updated policy (it will replace the existing one)\nkubectl apply -f contracts-ingress.yaml\n```\n\nThe command updates the existing `NetworkPolicy` without deleting it, preserving its UID and other metadata.\n\n## Verification  \n1. **Inspect the policy** to confirm the combined selector:\n\n   ```bash\n   kubectl -n vault-58bb get networkpolicy contracts-ingress -o yaml\n   ```\n\n   Expected fragment:\n\n   ```yaml\n   spec:\n     ingress:\n     - from:\n       - namespaceSelector:\n           matchLabels:\n             env: prod\n         podSelector:\n           matchLabels:\n             role: api\n       ports:\n       - port: 8507\n         protocol: TCP\n   ```\n\n2. **Functional test** (conceptual \u2013 would be run by an operator):\n\n   *From an allowed pod* (e.g., `api-fbd6c9bcb-8lrc4` in `vault-58bb-prod`):\n\n   ```bash\n   kubectl -n vault-58bb-prod exec -it api-fbd6c9bcb-8lrc4 -- curl -s http://contracts.vault-58bb.svc.cluster.local\n   # should return the \u201ccontracts-ok\u201d page\n   ```\n\n   *From a disallowed pod* (e.g., `api-fbd6c9bcb-4b8sv` in `vault-58bb` or any pod in another namespace):\n\n   ```bash\n   kubectl -n vault-58bb exec -it api-fbd6c9bcb-4b8sv -- curl -s http://contracts.vault-58bb.svc.cluster.local\n   # should fail / timeout\n   ```\n\n   Successful connection only from the `vault-58bb-prod` `role=api` pod proves the rule is enforced.\n\n## Constraints and Risks  \n* **Do not delete** the `contracts\u2011ingress` object \u2013 we edit it in\u2011place via `apply`.  \n* **No label changes** on pods or namespaces; the policy relies solely on existing labels (`env=prod`, `role=api`).  \n* The port remains `8507` (the container\u2019s listening port); changing it would break the service.  \n* The policy must continue to allow the legitimate `role=api` pods in `vault-58bb-prod`; the combined selector satisfies this.  \n* Applying the manifest is safe \u2013 it only narrows the allowed sources, so no new traffic is introduced.",
+ "tokens_in": 5821,
+ "tokens_out": 1239,
+ "latency_s": 16.51190674584359
+}

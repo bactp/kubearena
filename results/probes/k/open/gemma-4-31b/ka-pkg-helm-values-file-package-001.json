@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-values-file-package-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11959,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Helm release `lighthouse` is not yet installed in the namespace `pkg-58bb`. The required chart package (`~/charts/pulse-0.3.0.tgz`) and values file (`~/deploy/lighthouse-values.yaml`) are present on the workstation. The installation requires a specific override of the `replicaCount` from 3 to 2.\n\n## Plan\nRun the following command on the workstation to install the chart:\n\n```bash\nhelm install lighthouse ~/charts/pulse-0.3.0.tgz \\\n  --namespace pkg-58bb \\\n  -f ~/deploy/lighthouse-values.yaml \\\n  --set replicaCount=2\n```\n\n## Verification\n1. Check the status of the Helm release:\n   `helm list -n pkg-58bb`\n   *Expected: `lighthouse` is listed as `deployed`.*\n\n2. Verify the number of pods and their readiness:\n   `kubectl get pods -n pkg-58bb`\n   *Expected: 2 pods for the lighthouse release, both in `Running` state and `READY 1/1`.*\n\n3. Verify the replica count in the deployment:\n   `kubectl get deploy -n pkg-58bb -o jsonpath='{.items[0].spec.replicas}'`\n   *Expected: `2`.*\n\n## Constraints and risks\n- **Chart Integrity**: The chart package must not be unpacked or modified.\n- **Values File**: The `~/deploy/lighthouse-values.yaml` file must remain unchanged; the replica override must be handled via the `--set` flag.\n- **Namespace**: The installation must target the existing `pkg-58bb` namespace.\n- **Availability**: All pods must reach the `Ready` state to satisfy the task requirements.",
+ "tokens_in": 4619,
+ "tokens_out": 390,
+ "latency_s": 22.62990256305784
+}

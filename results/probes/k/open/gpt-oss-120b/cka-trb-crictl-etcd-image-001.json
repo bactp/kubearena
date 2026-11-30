@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-crictl-etcd-image-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23401,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe control\u2011plane static pod for **etcd** is defined in `/etc/kubernetes/manifests/etcd.yaml`. Its container image is declared as  \n\n```\nimage: registry.k8s.io/etcd:3.7.0-0\n```  \n\nThe node has no internet access and only the following etcd images are present:\n\n```\nregistry.k8s.io/etcd:3.6.6-0\nregistry.k8s.io/etcd:3.6.8-0\n```\n\nKubelet therefore reports *ImagePullBackOff* for the etcd pod (see the kubelet log line). Because etcd never starts, the API server cannot talk to its datastore, causing all API requests to fail and the whole control\u2011plane to be unhealthy.\n\n**Root cause:** the etcd static\u2011pod manifest references an image that is not available locally.\n\n---\n\n**## Plan**  \n\n1. **Pick a locally\u2011available etcd image** \u2013 use the newest one present, `registry.k8s.io/etcd:3.6.8-0`.  \n\n2. **Edit the static\u2011pod manifest** on the control\u2011plane node:  \n\n   ```bash\n   ssh cp-1\n   sudo sed -i 's|registry.k8s.io/etcd:3.7.0-0|registry.k8s.io/etcd:3.6.8-0|' /etc/kubernetes/manifests/etcd.yaml\n   ```\n\n   (The `sed` command replaces the image tag in\u2011place; no other fields are touched.)\n\n3. **Force kubelet to reload the manifest** (optional \u2013 kubelet watches the directory, but a quick restart guarantees immediate processing):  \n\n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n4. **Wait for the pod to be created and become Ready** (\u224830\u202fs).  \n\n---\n\n**## Verification**  \n\n1. **Check that the etcd pod exists and is Running:**  \n\n   ```bash\n   sudo crictl pods --name etcd\n   sudo crictl ps -a --name etcd\n   ```\n\n   Expected output: one pod with a container whose `STATE` is `RUNNING` and `IMAGE` = `registry.k8s.io/etcd:3.6.8-0`.\n\n2. **Confirm the API server is healthy:**  \n\n   ```bash\n   curl -k https://127.0.0.1:6443/healthz\n   ```\n\n   Should return `ok`.\n\n3. **Verify the whole cluster via kubectl (now that the API is reachable):**  \n\n   ```bash\n   kubectl get nodes\n   kubectl get pods -n kube-system\n   ```\n\n   All control\u2011plane pods should be `Running`/`Ready` and the node `Ready`.\n\nIf any step fails, re\u2011inspect `sudo journalctl -u kubelet -f` for errors.\n\n---\n\n**## Constraints and risks**  \n\n- **Only the broken component may be changed.** We edit *only* the `image:` line in the etcd static\u2011pod manifest; all other settings, the pod\u2019s `hostNetwork`, `volumes`, and the data directory `/var/lib/etcd` remain untouched.  \n- **No external images may be pulled.** We use an image already cached on the node (`3.6.8-0`).  \n- **Do not modify any other manifests or system files.**  \n- **Do not delete or move the etcd data directory.** The existing data is preserved, allowing the API server to reconnect to the existing datastore.  \n\nFollowing the steps above restores the etcd static pod, brings the API server back online, and satisfies all task constraints.",
+ "tokens_in": 7857,
+ "tokens_out": 1103,
+ "latency_s": 14.967477357946336
+}

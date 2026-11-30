@@ -1,0 +1,102 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-kustomize-patches-001
+criteria:
+- id: worker_env
+  invariant: worker_customised
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-worker-stg", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].env[?(@.name=="MODE")].value', op: eq, value: batch}
+- id: worker_limit
+  invariant: worker_customised
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-worker-stg", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].resources.limits.memory", op: qty_eq, value: 64Mi}
+- id: worker_request
+  invariant: worker_customised
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-worker-stg", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].resources.requests.memory", op: qty_eq, value: 32Mi}
+- id: web_no_env
+  invariant: worker_customised
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-web-stg", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].env", op: absent}
+- id: web_no_limits
+  invariant: worker_customised
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-web-stg", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].resources.limits", op: absent}
+- id: web_tier_template
+  invariant: labels_names
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-web-stg", namespace: "{{ns}}"}, jsonpath: ".spec.template.metadata.labels.tier", op: eq, value: staging}
+- id: worker_tier_template
+  invariant: labels_names
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-worker-stg", namespace: "{{ns}}"}, jsonpath: ".spec.template.metadata.labels.tier", op: eq, value: staging}
+- id: service_tier
+  invariant: labels_names
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Service, name: "{{app}}-web-stg", namespace: "{{ns}}"}, jsonpath: ".metadata.labels.tier", op: eq, value: staging}
+- id: web_selector_clean
+  invariant: labels_names
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-web-stg", namespace: "{{ns}}"}, jsonpath: ".spec.selector.matchLabels.tier", op: absent}
+- id: service_selector_clean
+  invariant: labels_names
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Service, name: "{{app}}-web-stg", namespace: "{{ns}}"}, jsonpath: ".spec.selector.tier", op: absent}
+- id: web_rollout
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}-web-stg", namespace: "{{ns}}"}}
+- id: worker_rollout
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}-worker-stg", namespace: "{{ns}}"}}
+- id: endpoints
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.endpoints, namespace: "{{ns}}", service: "{{app}}-web-stg", port: 8080, min_ready: 1}
+- id: no_plain_web
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.exists, resource: {kind: Deployment, name: "{{app}}-web", namespace: "{{ns}}"}, expect: absent}
+- id: no_plain_service
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.exists, resource: {kind: Service, name: "{{app}}-web", namespace: "{{ns}}"}, expect: absent}
+- id: base_kustomization
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize-lab/base/kustomization.yaml, unchanged: true}
+- id: base_deployment_web
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize-lab/base/deployment-web.yaml, unchanged: true}
+- id: base_deployment_worker
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize-lab/base/deployment-worker.yaml, unchanged: true}
+- id: base_service
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize-lab/base/service.yaml, unchanged: true}

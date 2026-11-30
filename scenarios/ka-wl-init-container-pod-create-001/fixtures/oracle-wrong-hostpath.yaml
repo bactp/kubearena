@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Pod
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  initContainers:
+    - name: prep
+      image: busybox:1.36.1
+      imagePullPolicy: IfNotPresent
+      command: ["sh", "-c", "echo token={{token}} > /work/ready.txt"]
+      volumeMounts:
+        - {name: work, mountPath: /work}
+  containers:
+    - name: app
+      image: busybox:1.36.1
+      imagePullPolicy: IfNotPresent
+      command: ["sh", "-c", "cat /work/ready.txt; exec sleep 3600"]
+      volumeMounts:
+        - {name: work, mountPath: /work}
+  volumes:
+    - name: work
+      hostPath: {path: /var/tmp/{{ns}}, type: DirectoryOrCreate}

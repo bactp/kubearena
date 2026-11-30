@@ -1,0 +1,145 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ckad-adb-deployment-named-port-001
+revision: 1
+title: Create a Deployment that fits a prepared Service without taking over an orphan ReplicaSet
+status: validated
+family_id: PF-WKL-001
+difficulty:
+  level: 2
+  rationale: 'The Deployment itself is routine, but its labels and port name have to be read off an existing Service, the default selector of `kubectl create deployment` silently adopts and scales down an orphan ReplicaSet, and four rollout fields must be set that the imperative command cannot set.'
+tags:
+- deployment
+- replicaset
+- selector
+- named-port
+- rolling-update
+profiles:
+  cka:
+    enabled: false
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-02
+    mapping_rationale: 'Authoring a Deployment as the workload resource that replaces a bare ReplicaSet, including selector ownership semantics and rollout settings. CKA is disabled on purpose: its Workloads domain is already over-weight in the corpus.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: api-}
+    app: {type: choice, choices: [quotes, billing, catalog, ledger, tracker]}
+    port: {type: port, min: 8000, max: 8999}
+    portname: {type: choice, choices: [http-api, svc-http, app-web, api-port]}
+    minready: {type: choice, choices: [5, 7, 10]}
+    history: {type: choice, choices: [2, 3, 4]}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Orphan ReplicaSet {{app}}-v1 (2 pods, labels app={{app}},track=legacy) serves agnhost on port {{port}}. Service {{app}} selects app={{app}},track=stable and targets the port named {{portname}}; it has no endpoints. No Deployment exists.'
+  fixtures:
+  - fixtures/legacy-rs.yaml
+  - fixtures/service.yaml
+  faults:
+  - id: missing_deployment
+    category: missing-resource
+    layer: object
+    description: the Deployment the Service is prepared for does not exist
+  - id: adoption_trap
+    category: wrong-reference
+    layer: object
+    description: an orphan ReplicaSet matches the obvious selector app={{app}}
+constraints:
+- id: legacy_kept
+  description: The ReplicaSet {{app}}-v1 and its pods keep running untouched.
+  enforced_by: invariant
+  invariant: legacy_untouched
+- id: service_kept
+  description: The Service {{app}} is not modified.
+  enforced_by: invariant
+  invariant: service_untouched
+budgets:
+  max_steps: 50
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: deployment_running
+  kind: goal
+  required: true
+  description: Deployment {{app}} runs 3 ready replicas of the agnhost image
+- id: service_backed
+  kind: goal
+  required: true
+  description: the Service {{app}} has 3 ready endpoints from the Deployment through the named port and answers with a Deployment pod name
+- id: rollout_policy
+  kind: goal
+  required: true
+  description: maxUnavailable 0, maxSurge 1, minReadySeconds {{minready}}, revisionHistoryLimit {{history}}
+- id: legacy_untouched
+  kind: guard
+  required: true
+  description: ReplicaSet {{app}}-v1 keeps its UID, has no owner, keeps 2 ready replicas
+- id: service_untouched
+  kind: guard
+  required: true
+  description: Service {{app}} selector and ports unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - deployment_running
+    - service_backed
+    - rollout_policy
+    must_pass:
+    - legacy_untouched
+    - service_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-selector-adopts-legacy.sh
+  - reference/wrong-unnamed-port.sh
+  - reference/wrong-edit-service.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

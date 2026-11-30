@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-wl-hpa-behavior-repair-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16605,
+ "n_options": 4,
+ "correct": "D",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The task requires two modifications:\n1.  **Update the Deployment `search`**: It currently has no CPU request. The HPA relies on CPU requests to calculate utilization. Adding a CPU request (e.g., `100m`) makes the deployment eligible for autoscaling.\n2.  **Update the HPA `search-hpa`**: It needs a scale-down stabilization window of 120 seconds and a policy to remove at most 1 Pod per 60 seconds. This requires modifying the `behavior` section of the `HorizontalPodAutoscaler` spec.\n\nLooking at the candidate scripts:\n- **Script A**: Only updates the HPA, missing the Deployment CPU request.\n- **Script B**: Only updates the Deployment, missing the HPA behavior.\n- **Script C**: Updates the Deployment, but deletes and recreates the HPA. The task explicitly states: \"Repair the existing HPA in place; do not delete either object.\"\n- **Script D**: Updates the Deployment CPU request using `kubectl set resources` and updates the HPA in place using `kubectl replace` (assuming the provided YAML file contains the correct `behavior` configuration).\n\nScript D is the only one that fulfills all requirements, including the constraint not to delete the objects.\n\nFinal Answer: D",
+ "tokens_in": 6267,
+ "tokens_out": 275,
+ "latency_s": 21.409201227128506,
+ "choice": "D",
+ "correct_choice": true
+}

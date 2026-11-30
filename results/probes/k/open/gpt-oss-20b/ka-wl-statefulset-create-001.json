@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-statefulset-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12733,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace `stg-58bb` only contains the headless Service `eventlog`.  \nNo StatefulSet or Pods exist, so the Service has nothing to route to.  \nThe task requires a StatefulSet that creates three Pods, each with a unique 1\u202fGi volume, and that starts them sequentially (OrderedReady).  \nWithout a StatefulSet the Service will never resolve `eventlog\u2011N.eventlog.stg\u201158bb.svc.cluster.local`.  \n\n## Plan  \n1. **Create the StatefulSet manifest** (`eventlog-sts.yaml`):\n\n```yaml\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: eventlog\n  namespace: stg-58bb\nspec:\n  serviceName: eventlog          # uses the existing headless Service\n  replicas: 3\n  podManagementPolicy: OrderedReady\n  selector:\n    matchLabels:\n      app: eventlog\n  template:\n    metadata:\n      labels:\n        app: eventlog\n    spec:\n      containers:\n      - name: server\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\",\n          \"hostname > /data/id; mkdir -p /srv; hostname > /srv/index.html; exec httpd -f -p 8507 -h /srv\"]\n        volumeMounts:\n        - name: data\n          mountPath: /data\n      # No initContainers or sidecars needed\n  volumeClaimTemplates:\n  - metadata:\n      name: data\n    spec:\n      accessModes: [ReadWriteOnce]\n      storageClassName: default\n      resources:\n        requests:\n          storage: 1Gi\n```\n\n2. **Apply the manifest**:\n\n```bash\nkubectl apply -f eventlog-sts.yaml\n```\n\n3. **Wait for Pods to become Ready** (the StatefulSet will create them one at a time because of `OrderedReady`):\n\n```bash\nkubectl rollout status statefulset/eventlog -n stg-58bb\n```\n\n4. **Verify DNS resolution** (inside any pod or from a temporary busybox pod):\n\n```bash\nkubectl run -i --tty --rm --restart=Never busybox --image=busybox --namespace=stg-58bb -- sh\n# inside the busybox shell:\nnslookup eventlog-0.eventlog.stg-58bb.svc.cluster.local\nnslookup eventlog-1.eventlog.stg-58bb.svc.cluster.local\nnslookup eventlog-2.eventlog.stg-58bb.svc.cluster.local\n```\n\n5. **Check that each pod has its own volume**:\n\n```bash\nkubectl get pvc -n stg-58bb\nkubectl exec eventlog-0 -n stg-58bb -- cat /data/id\nkubectl exec eventlog-1 -n stg-58bb -- cat /data/id\nkubectl exec eventlog-2 -n stg-58bb -- cat /data/id\n```\n\n## Verification  \n- `kubectl get pods -n stg-58bb -o wide` shows three Pods (`eventlog-0`, `eventlog-1`, `eventlog-2`) with status `Ready`.\n- `kubectl get svc -n stg-58bb eventlog -o yaml` confirms `clusterIP: None` and selector `app=eventlog`.\n- `kubectl get pvc -n stg-58bb` lists three PVCs (`eventlog-0-data`, `eventlog-1-data`, `eventlog-2-data`) each bound to a 1\u202fGi volume.\n- DNS queries return the correct IPs for `eventlog-0.eventlog.stg-58bb.svc.cluster.local`, `eventlog-1...`, `eventlog-2...`.\n- `kubectl exec eventlog-0 -n stg-58bb -- cat /srv/index.html` shows the hostname, confirming the container command ran.\n\n## Constraints and risks  \n- **Do not modify the existing Service**; the StatefulSet must reference it via `serviceName: eventlog`.\n- Pods must be labeled `app=eventlog` so the Service can select them.\n- `podManagementPolicy: OrderedReady` guarantees sequential startup; omitting it could start Pods concurrently.\n- Each Pod must have its own PVC; using `volumeClaimTemplates` ensures this.\n- The container command must be exactly as specified; any syntax error will cause the Pod to fail.\n- The image `busybox:1.36.1` must contain `httpd`; if not, the container will exit immediately.\n- The default StorageClass (`standard`) must be available; otherwise PVCs will remain pending.\n- Ensure the StatefulSet name (`eventlog`) matches the Service name to avoid DNS resolution issues.",
+ "tokens_in": 4505,
+ "tokens_out": 3994,
+ "latency_s": 18.838975980877876
+}

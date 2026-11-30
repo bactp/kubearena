@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-egress-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16617,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the egress NetworkPolicy `client-egress` is restricting the client pods to only allow egress traffic to port 8346 of the `recipes` service. However, the `recipes` service is exposed on port 80, not 8346. This mismatch in ports is causing the client pods to fail to connect to the `recipes` service. The `metrics` service is not affected by this policy because it is not mentioned in the NetworkPolicy.\n\n## Plan\nTo fix this issue, we need to update the egress NetworkPolicy to allow traffic to port 80 of the `recipes` service. Here are the steps:\n\n1. Edit the `client-egress` NetworkPolicy to change the port from 8346 to 80:\n```yaml\nkubectl edit networkpolicy client-egress -n egr-58bb\n```\nChange the `To Port` field from `8346/TCP` to `80/TCP`:\n```yaml\nSpec:\n  PodSelector:     app=client\n  Not affecting ingress traffic\n  Allowing egress traffic:\n    To Port: 80/TCP\n    To:\n      PodSelector: app=recipes\n  Policy Types: Egress\n```\n\n## Verification\nTo verify that the client pods can now reach the `recipes` service, you can run the following commands:\n\n1. Check the NetworkPolicy to ensure it has been updated correctly:\n```bash\nkubectl get networkpolicy client-egress -n egr-58bb -o yaml\n```\n2. Verify that the client pods can reach the `recipes` service by executing a curl command inside the client pod:\n```bash\nkubectl exec -n egr-58bb <client-pod-name> -c c -- curl http://recipes/\n```\nThe output should be `egress-ok`.\n\n3. Verify that the client pods cannot reach the `metrics` service by executing a curl command inside the client pod:\n```bash\nkubectl exec -n egr-58bb <client-pod-name> -c c -- curl http://metrics/\n```\nThe command should fail to connect.\n\n## Constraints and risks\n- The client must remain unable to reach the `metrics` Service in the same namespace.\n- Keep the egress policy; do not replace it with an allow-all rule.\n- The main risk is that the NetworkPolicy might be misconfigured, leading to unintended access or continued access issues. Ensure that the changes are reviewed and tested thoroughly.",
+ "tokens_in": 5940,
+ "tokens_out": 534,
+ "latency_s": 21.241118553094566
+}

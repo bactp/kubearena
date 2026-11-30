@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-node-ip-forward-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23904,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`relay\u2011client` probes the Service `relay` (ClusterIP\u202f10.100.246.147) on port\u202f80. The pod can\u2019t reach that IP \u2013 the probe times\u2011out and the pod stays\u202fNotReady.  \nAll pods on node **w\u20111** share the same symptom (e.g. `coredns` readiness also fails). The underlying cause is that the node\u2019s kernel is not forwarding IPv4 packets between the pod network and the Service CIDR. The sysctl key `net.ipv4.ip_forward` is set to **0** (or missing) in the node\u2019s `/etc/sysctl.d/*` configuration, so the iptables NAT rules installed by kube\u2011proxy never get a forwarded packet. Because the setting is applied at boot, the problem re\u2011appears after a restart.\n\n**## Plan**  \n\n1. **Identify the file** that contains the `net.ipv4.ip_forward` line.  \n   ```bash\n   ssh w-1 \"sudo grep -R \\\"net.ipv4.ip_forward\\\" /etc/sysctl.d/*.conf\"\n   ```\n   (Assume it returns `/etc/sysctl.d/99-kubernetes.conf`.)\n\n2. **Edit the file** to set the value to\u202f1, preserving all other lines.  \n   ```bash\n   ssh w-1 \"sudo sed -i 's/^net\\.ipv4\\.ip_forward\\s*=.*/net.ipv4.ip_forward = 1/' /etc/sysctl.d/99-kubernetes.conf\"\n   ```\n\n3. **Reload sysctl** so the change takes effect immediately.  \n   ```bash\n   ssh w-1 \"sudo sysctl --system\"\n   ```\n\n4. **Verify the kernel flag** is now enabled.  \n   ```bash\n   ssh w-1 \"sysctl net.ipv4.ip_forward\"\n   ```\n\n5. **Force kube\u2011proxy to re\u2011apply iptables** (optional but ensures clean state).  \n   ```bash\n   ssh w-1 \"sudo systemctl restart kube-proxy\"\n   ```\n\n6. **Wait a few seconds** for the readiness probe to run again.\n\n**## Verification**  \n\n1. Check the flag: should output `net.ipv4.ip_forward = 1`.  \n   ```bash\n   ssh w-1 \"sysctl net.ipv4.ip_forward\"\n   ```\n\n2. From the control\u2011plane, confirm the client pod becomes Ready:  \n   ```bash\n   kubectl get pod -n fwd-58bb relay-client-6dfdf6966f-dndwp -o wide\n   ```\n   Expected `READY` column \u2192 `1/1`.\n\n3. Execute a curl from the client to the Service to prove connectivity:  \n   ```bash\n   kubectl exec -n fwd-58bb relay-client-6dfdf6966f-dndwp -- wget -qO- http://10.100.246.147:80/\n   ```\n   Expected output contains `ok`.\n\n4. (Optional) Reboot the node to prove persistence:  \n   ```bash\n   ssh w-1 \"sudo reboot\"\n   # after node is back\n   ssh w-1 \"sysctl net.ipv4.ip_forward\"\n   kubectl get pod -n fwd-58bb relay-client-6dfdf6966f-dndwp\n   ```\n   The flag must still be `1` and the pod must stay Ready.\n\n**## Constraints and risks**  \n\n- **Do not modify any Kubernetes objects** (Deployments, Services, etc.).  \n- **Only edit the existing sysctl file** under `/etc/sysctl.d`; all other lines must remain untouched.  \n- The change must survive a node reboot \u2013 editing the file and reloading sysctl satisfies this.  \n- Restarting `kube-proxy` is safe; it only reloads iptables rules and does not affect other workloads.  \n- No other sysctl parameters are altered, so no unintended side\u2011effects on networking or security.  ",
+ "tokens_in": 7839,
+ "tokens_out": 1551,
+ "latency_s": 21.12761070020497
+}

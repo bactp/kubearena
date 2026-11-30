@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-recreate-strategy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18086,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- The Deployment uses a *RollingUpdate* strategy with `maxSurge:1` and `maxUnavailable:1`.  \n- During a RollingUpdate a new pod can be created **before** an old pod has terminated, so two pods may run concurrently.  \n- Because each replica acquires an exclusive lock on start\u2011up, this overlap would cause lock contention and the update could fail.  \n\n**## Plan**  \n\n1. **Change the update strategy to \u201cRecreate\u201d** (or to RollingUpdate with `maxSurge:0` and `maxUnavailable:3`). This guarantees that **all existing pods are deleted before any new pod is started**.  \n   ```bash\n   kubectl -n lock-58bb patch deployment compactor \\\n     --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/strategy\",\"value\":{\"type\":\"Recreate\"}}]'\n   ```\n\n2. **Update the environment variable `MSG` to the new value `v3`** (the image stays the same).  \n   ```bash\n   kubectl -n lock-58bb set env deployment/compactor MSG=v3 --record\n   ```\n\n3. **Trigger a rollout** so the new pods are created with the updated env.  \n   ```bash\n   kubectl -n lock-58bb rollout restart deployment/compactor\n   ```\n\n4. **Wait for the rollout to finish** (the Deployment will delete the three old pods, then create three new ones).  \n   ```bash\n   kubectl -n lock-58bb rollout status deployment/compactor --watch\n   ```\n\n**## Verification**  \n\n| Check | Command | Expected result |\n|-------|---------|-----------------|\n| Deployment status | `kubectl -n lock-58bb get deployment compactor -o wide` | `READY` = `3/3`, `AVAILABLE` = `3`, `STRATEGY` = `Recreate` |\n| Pods count & readiness | `kubectl -n lock-58bb get pods -l app=compactor` | 3 pods, each `READY` = `1/1`, `STATUS` = `Running` |\n| Env value inside a pod | `kubectl -n lock-58bb exec pod/$(kubectl -n lock-58bb get pods -l app=compactor -o name | head -n1) -- cat /www/index.html` | Output `v3` |\n| Service response | `kubectl -n lock-58bb exec -it pod/$(kubectl -n lock-58bb get pods -l app=compactor -o name | head -n1) -- curl -s http://compactor:80` | HTTP 200 with body containing `v3` |\n| No overlapping pods during rollout (optional) | `kubectl -n lock-58bb get events --field-selector reason=SuccessfulCreate -w` while rollout runs | No \u201cCreated\u201d event for a new pod while any old pod is still `Running` (because Recreate deletes all first). |\n\n**## Constraints and Risks**  \n\n- **Do not delete the Deployment** \u2013 we only patch it.  \n- **Keep 3 replicas** \u2013 the Deployment spec still has `replicas: 3`.  \n- **Exclusive\u2011lock requirement** \u2013 satisfied by the `Recreate` strategy (no pod overlap).  \n- **Potential brief service outage** \u2013 `Recreate` removes all pods before new ones appear; this is acceptable because the task only requires the final state to serve `v3`.  \n- **No changes to other resources** (Service, ServiceAccount, etc.) \u2013 they remain untouched.  \n\nFollowing the steps above will result in the `compactor` Service returning the banner `v3` with three ready replicas, respecting all task constraints.",
+ "tokens_in": 5886,
+ "tokens_out": 1130,
+ "latency_s": 13.666443265974522
+}

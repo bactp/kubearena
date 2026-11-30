@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kubeadm-join-worker-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23073,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- `w-1` was reset with `kubeadm reset`; its Node object was deleted and the kubelet is still running with the old static\u2011pod manifests removed.  \n- The Deployment `inventory` uses a `nodeSelector: kubernetes.io/hostname: w-1`, so the pod can only run on a node that exists and carries that label.  \n- Because no Node object named `w-1` exists, the scheduler marks the pod **Pending** (taint\u2011free node not found).  \n- No bootstrap token is present in the cluster, so the worker cannot be re\u2011joined.\n\n**Root cause:** the worker node has never been re\u2011joined after the reset, and the cluster lacks a valid bootstrap token for it.\n\n---\n\n**## Plan**  \n\n1. **Create a fresh bootstrap token (expires in 1\u202fh).**  \n   ```bash\n   ssh cp-1 -- sudo kubeadm token create --ttl 1h\n   # \u2192 TOKEN=<token>\n   ```\n\n2. **Obtain the discovery\u2011token\u2011ca\u2011cert\u2011hash.**  \n   ```bash\n   ssh cp-1 -- sudo openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt \\\n       | sudo openssl rsa -pubin -outform der 2>/dev/null \\\n       | sudo openssl dgst -sha256 -hex | sed 's/^.* //'\n   # \u2192 HASH=sha256:<hash>\n   ```\n\n3. **Prepare the worker node (`w-1`).**  \n   ```bash\n   ssh w-1 -- sudo systemctl stop kubelet\n   ssh w-1 -- sudo kubeadm reset -f          # safety, removes leftover manifests\n   ssh w-1 -- sudo rm -rf /etc/kubernetes/manifests /var/lib/kubelet/*\n   ssh w-1 -- sudo systemctl restart containerd\n   ```\n\n4. **Join `w-1` to the cluster using the token (do **not** use admin credentials).**  \n   ```bash\n   ssh w-1 -- sudo kubeadm join 10.244.2.204:6443 \\\n       --token $TOKEN \\\n       --discovery-token-ca-cert-hash sha256:$HASH \\\n       --node-name w-1\n   ```\n\n   *`kubeadm join` will write the kubelet config, start the kubelet service and register the node as `w-1` (hostname label automatically added).*\n\n5. **Verify the node is Ready and the pod is scheduled.**  \n   ```bash\n   ssh cp-1 -- kubectl get nodes w-1 -o wide\n   ssh cp-1 -- kubectl get pod -n join-58bb -w\n   ```\n\n6. **(Optional) Clean up the token after the node is Ready.**  \n   ```bash\n   ssh cp-1 -- sudo kubeadm token delete $TOKEN\n   ```\n\n---\n\n**## Verification**  \n\n- `kubectl get nodes w-1` shows `STATUS=Ready` and the label `kubernetes.io/hostname=w-1`.  \n- `kubectl describe node w-1` shows no `NotReady` taints.  \n- In namespace `join-58bb` the pod `inventory-\u2026` changes from `Pending` to `Running` and its `NODE` column is `w-1`.  \n- `kubectl get events -n join-58bb` no longer contains \u201cFailedScheduling \u2026 untolerated taint(s)\u201d.  \n\nSuccessful verification confirms the worker is re\u2011joined and the deployment is satisfied.\n\n---\n\n**## Constraints and Risks**  \n\n- **Do not expose admin credentials** to the worker; only the short\u2011lived bootstrap token is used.  \n- **Do not restart or modify the control\u2011plane** (`cp-1`) \u2013 all actions are limited to token creation and read\u2011only queries.  \n- The token is limited to 1\u202fhour; the join must happen before it expires.  \n- Ensure `w-1` can reach the API server at `10.244.2.204:6443` (already true for the control\u2011plane).  \n- The steps must not delete any existing control\u2011plane manifests or certificates.  \n\nFollowing the plan respects all constraints and restores the desired state.",
+ "tokens_in": 7849,
+ "tokens_out": 1494,
+ "latency_s": 19.670792719349265
+}

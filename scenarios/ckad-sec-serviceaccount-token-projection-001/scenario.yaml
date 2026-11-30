@@ -1,0 +1,151 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ckad-sec-serviceaccount-token-projection-001
+revision: 2
+title: Run a workload under its own ServiceAccount (no automounted token) with a projected audience-bound token
+status: validated
+difficulty:
+  level: 2
+  rationale: Three parts must be combined correctly (SA with automount off, the pod using it, a projected token with audience and lifetime mounted where the app expects it); the common shortcuts (automount off on the pod only, default audience) look similar but fail.
+tags:
+- serviceaccount
+- projected-volume
+- token
+- automount
+profiles:
+  cka:
+    enabled: false
+  ckad:
+    enabled: true
+    domain: environment-config-security
+    primary_competency: CKAD-AEC-07
+    mapping_rationale: Creating a ServiceAccount, disabling the default token and projecting an audience-bound token.
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: sat-
+    app:
+      type: choice
+      choices:
+      - relay
+      - fetcher
+      - notifier
+      - syncer
+    sa:
+      type: choice
+      choices:
+      - runner-sa
+      - agent-sa
+      - worker-sa
+    aud:
+      type: choice
+      choices:
+      - vault
+      - billing-api
+      - audit-gateway
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Deployment {{app}} runs with the default ServiceAccount; its container prints projected=no and default=present.
+  faults:
+  - id: default_identity
+    category: misconfiguration
+    layer: object
+    description: default SA with auto-mounted token
+  - id: no_projected_token
+    category: missing-resource
+    layer: object
+    description: no projected token volume
+constraints:
+- id: same_workload
+  description: Keep the same Deployment, container image and command.
+  enforced_by: invariant
+  invariant: workload_preserved
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: identity
+  kind: goal
+  required: true
+  description: ServiceAccount {{sa}} exists with automounting disabled, and the Deployment runs as it
+- id: projected_token
+  kind: goal
+  required: true
+  description: The pod template projects a token with audience {{aud}} and 3600 s lifetime
+- id: behaviour
+  kind: goal
+  required: true
+  description: The running container reports projected=yes and default=none
+- id: rollout_done
+  kind: goal
+  required: true
+  description: The Deployment has finished rolling out
+- id: workload_preserved
+  kind: guard
+  required: true
+  description: Deployment UID, image and command unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 180
+  executes_on: runner
+  confirm:
+    must_fail:
+    - identity
+    - projected_token
+    - behaviour
+    must_pass:
+    - workload_preserved
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-default-mount.sh
+  - reference/wrong-audience.sh
+  - reference/wrong-automount-on-pod.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

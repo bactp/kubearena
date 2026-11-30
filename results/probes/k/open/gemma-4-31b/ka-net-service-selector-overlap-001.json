@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-service-selector-overlap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20998,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Services `billing` and `catalog` in namespace `shop-7ee9` both use the same selector: `app=storefront`. \n\nLooking at the pods:\n- `billing` pods have labels: `app=storefront, component=billing`\n- `catalog` pods have labels: `app=storefront, component=catalog`\n\nBecause the Service selectors are too broad, both Services target all pods that have the `app=storefront` label, regardless of their component. This causes traffic sent to the `billing` service to be load-balanced across both billing and catalog pods, and vice versa.\n\n## Plan\nUpdate the selectors of both Services to include the `component` label to ensure they only route to their respective pods.\n\n1. Update the `billing` service selector to `app=storefront, component=billing`.\n2. Update the `catalog` service selector to `app=storefront, component=catalog`.\n\n```bash\nkubectl patch svc billing -n shop-7ee9 -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"billing\"}}}'\nkubectl patch svc catalog -n shop-7ee9 -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"catalog\"}}}'\n```\n\n## Verification\nRun the following command to check the endpoints for each service:\n```bash\nkubectl get endpoints -n shop-7ee9\n```\n**Expected Result:**\n- The `billing` endpoints should only list the 2 IPs associated with billing pods.\n- The `catalog` endpoints should only list the 3 IPs associated with catalog pods.\n- The total number of endpoints across both services should be 5, rather than 10 (5+5).\n\n## Constraints and risks\n- **Constraints:** Services were not deleted/re-created, ports remain unchanged, and Deployments (labels/replicas) were not modified.\n- **Risks:** Incorrectly typing the selector labels could lead to a Service having no endpoints, causing a temporary outage for that specific component. Patching is used to minimize disruption.",
+ "tokens_in": 7255,
+ "tokens_out": 445,
+ "latency_s": 27.767150132916868
+}

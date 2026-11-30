@@ -1,0 +1,159 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-nodeport-addresses-001
+revision: 1
+title: A NodePort that answers inside the cluster but not on the node's address
+status: validated
+family_id: PF-NET-001
+difficulty:
+  level: 2
+  rationale: The Service, its endpoints and ClusterIP traffic are healthy; the candidate has to connect node-port reachability to kube-proxy's configuration, find nodePortAddresses, fix it in the ConfigMap and restart kube-proxy.
+tags:
+- service
+- nodeport
+- kube-proxy
+- nodeportaddresses
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-03
+    mapping_rationale: NodePort Service type; how kube-proxy decides on which node addresses node ports are served.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: edge-
+    app:
+      type: choice
+      choices:
+      - portal
+      - status
+      - signup
+      - docs
+    port:
+      type: port
+      min: 8000
+      max: 8999
+    np:
+      type: port
+      min: 30100
+      max: 32700
+    mgmt:
+      type: choice
+      choices:
+      - 198.51.100.0/24
+      - 203.0.113.0/24
+      - 192.0.2.0/24
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - curl
+  - ssh
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Deployment {{app}} (2 replicas) behind the NodePort Service {{app}} (node port {{np}}); a tester pod. The kube-proxy ConfigMap sets nodePortAddresses to {{mgmt}}, which contains no node address, and kube-proxy was restarted with it.
+  fixtures:
+  - fixtures/apps.yaml
+  faults:
+  - id: nodeport_addresses
+    category: misconfiguration
+    layer: network
+    description: kube-proxy nodePortAddresses excludes every node address
+constraints:
+- id: keep_component
+  description: The kube-proxy DaemonSet is not edited or deleted, and its ConfigMap is not deleted (restarting pods is allowed).
+  enforced_by: invariant
+  invariant: component_kept
+- id: keep_workloads
+  description: The Service and the Deployments are not changed.
+  enforced_by: invariant
+  invariant: workloads_kept
+budgets:
+  max_steps: 40
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: node_port_reachable
+  kind: goal
+  required: true
+  description: base gets the page from cp-1:{{np}} (three requests)
+- id: config_persistent
+  kind: goal
+  required: true
+  description: the kube-proxy ConfigMap no longer limits node ports to {{mgmt}}
+- id: in_cluster_works
+  kind: guard
+  required: true
+  description: the tester pod still reaches the Service; kube-proxy is rolled out
+- id: component_kept
+  kind: guard
+  required: true
+  description: kube-proxy DaemonSet pod spec and ConfigMap identity unchanged
+- id: workloads_kept
+  kind: guard
+  required: true
+  description: Deployment and Service unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - node_port_reachable
+    - config_persistent
+    must_pass:
+    - in_cluster_works
+    - component_kept
+    - workloads_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-restart-only.sh
+  - reference/wrong-host-port.sh
+  - reference/wrong-edit-daemonset.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

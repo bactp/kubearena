@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-trb-multi-workload-triage-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20221,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `reports` Deployment is stuck with two pods in **Pending**.  \n`kubectl describe` shows:\n\n```\nConditions:\n  PodScheduled   False \nEvents:\n  Warning  FailedScheduling  0/1 nodes are available: 1 node(s) didn't match Pod's node affinity/selector.\n```\n\nThe pod template contains `nodeSelector: disktype=ssd`.  \nThe only node in the cluster (`cp-1`) has no `disktype` label, so the scheduler cannot place the pods.  \nAll other applications are healthy, so the broken app is **reports**.\n\n## Plan  \n1. **Remove the nodeSelector from the reports Deployment** so the pods can be scheduled on any node.  \n   ```bash\n   kubectl patch deployment reports -n triage-4768 \\\n     -p '{\"spec\":{\"template\":{\"spec\":{\"nodeSelector\":{}}}}}'\n   ```\n   (Setting `nodeSelector` to an empty map removes the selector.)\n\n2. **Verify that the Deployment rolls out** and the two pods become Running.  \n   ```bash\n   kubectl rollout status deployment/reports -n triage-4768\n   ```\n\n3. **Confirm the service is reachable** and returns the expected content.  \n   ```bash\n   kubectl run -n triage-4768 -it --rm --restart=Never busybox \\\n     --image=busybox --command -- sh -c \"wget -qO- http://reports:80\"\n   ```\n\n## Verification  \n- `kubectl get pods -n triage-4768` should show both `reports-\u2026` pods with `READY 1/1` and `STATUS Running`.  \n- `kubectl get svc -n triage-4768 reports` should still show the ClusterIP.  \n- The `wget` command should output `reports-ok`.  \n- `kubectl get events -n triage-4768 | grep reports` should show no `FailedScheduling` events.\n\n## Constraints and risks  \n- **Do not delete or scale any Deployment**; keep all four at 2 replicas.  \n- **Do not modify nodes** (no adding labels).  \n- Only modify the `reports` Deployment\u2019s pod template.  \n- The patch leaves other fields untouched, so existing healthy pods remain unaffected.",
+ "tokens_in": 6329,
+ "tokens_out": 1226,
+ "latency_s": 9.994803788140416
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-oomkilled-limit-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22316,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `web` container runs  \n\n```\nsh -c \"x=$(head -c 40000000 /dev/zero | tr '\\000' a); mkdir -p /www; echo ok > /www/index.html; httpd -f -p 8346 -h /www\"\n```\n\n`head -c 40000000 /dev/zero | tr '\\000' a` produces **40\u202fMiB** of data and assigns it to the shell variable `x`.  \nThe variable is stored in RAM, so the container consumes ~40\u202fMiB of memory **in addition to** the 64\u202fMiB limit set in the pod spec.  \nKubelet kills the process with `OOMKilled` (Exit\u202f137), causing the CrashLoopBackOff.  \nThe memory limit is already below the 320\u202fMiB constraint, so the fix is to change the command so that the large data is written to disk (or removed) instead of being held in memory.\n\n## Plan  \n1. **Create a patched deployment manifest** that keeps the same image, limits, and replica count but replaces the command with one that writes the 40\u202fMiB file to disk instead of a shell variable.  \n2. **Apply the patch** (or replace the deployment) in the `mem-7ee9` namespace.  \n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: thumbnailer\n  namespace: mem-7ee9\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: thumbnailer\n  template:\n    metadata:\n      labels:\n        app: thumbnailer\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        imagePullPolicy: IfNotPresent\n        command:\n        - sh\n        - -c\n        - |\n          mkdir -p /www\n          echo ok > /www/index.html\n          # Write 40\u202fMiB of 'a' to a file without allocating it in RAM\n          dd if=/dev/zero bs=1M count=40 of=/www/largefile\n          httpd -f -p 8346 -h /www\n        resources:\n          limits:\n            memory: 64Mi\n          requests:\n            memory: 32Mi\n```\n\nApply it:\n\n```bash\nkubectl apply -f - <<'EOF'\n<the YAML above>\nEOF\n```\n\n(Alternatively, use `kubectl patch deployment thumbnailer -n mem-7ee9 --type=merge -p '{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"web\",\"command\":[\"sh\",\"-c\",\"mkdir -p /www; echo ok > /www/index.html; dd if=/dev/zero bs=1M count=40 of=/www/largefile; httpd -f -p 8346 -h /www\"]}]} }}}'`)\n\n3. Wait for the rollout to finish (`kubectl rollout status deployment/thumbnailer -n mem-7ee9`).\n\n## Verification  \n```bash\n# Pods should be ready and not restarting\nkubectl get pods -n mem-7ee9\n# Expected output: 2/2 ready, 0 restarts\n\n# Check container logs for no OOM\nkubectl logs -n mem-7ee9 thumbnailer-7bd9588fd6-llnfm -c web\nkubectl logs -n mem-7ee9 thumbnailer-7bd9588fd6-qwvzh -c web\n\n# Ensure no OOMKilled events\nkubectl get events -n mem-7ee9 --sort-by=.lastTimestamp | grep -i OOMKilled\n# Should return nothing\n\n# Confirm memory limit still <= 320Mi\nkubectl describe pod -n mem-7ee9 thumbnailer-7bd9588fd6-llnfm | grep -i memory\n# Should show limits: 64Mi\n```\n\n## Constraints and risks  \n- **Memory limit**: remains 64\u202fMiB (\u2264\u202f320\u202fMiB).  \n- **Replica count**: stays at 2.  \n- No other resources (services, network policies, etc.) are modified.  \n- The patch only changes the container command; all other spec fields (image, resources, labels) are preserved.  \n- The new command uses `dd` to write to disk, which is safe and does not increase RAM usage.",
+ "tokens_in": 7163,
+ "tokens_out": 1899,
+ "latency_s": 15.803318336606026
+}

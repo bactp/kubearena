@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-requests-qos-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15870,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `alerts-worker` pods are currently in the **BestEffort** QoS class because the Deployment's container specification lacks both `requests` and `limits`. \n\nTo achieve the **Guaranteed** QoS class, every container in the pod must have both CPU and memory limits and requests defined, and the requests must exactly equal the limits.\n\n## Plan\nI will patch the `alerts-worker` deployment in the `cap-58bb` namespace to set identical CPU and memory requests and limits for the `worker` container.\n\n```bash\nkubectl patch deployment alerts-worker -n cap-58bb --type='json' -p='[\n  {\n    \"op\": \"replace\",\n    \"path\": \"/spec/template/spec/containers/0/resources\",\n    \"value\": {\n      \"limits\": {\n        \"cpu\": \"100m\",\n        \"memory\": \"128Mi\"\n      },\n      \"requests\": {\n        \"cpu\": \"100m\",\n        \"memory\": \"128Mi\"\n      }\n    }\n  }\n]'\n```\n\n## Verification\n1. Wait for the rollout to complete:\n   `kubectl rollout status deployment/alerts-worker -n cap-58bb`\n2. Verify the QoS class of the new pods:\n   `kubectl -n cap-58bb get pods -l role=worker -o jsonpath={.items[*].status.qosClass}`\n   **Expected Result:** `Guaranteed Guaranteed`\n\n## Constraints and risks\n- **Constraints:** The replica count (2) and the image (`busybox:1.36.1`) remain unchanged. No node affinity or selectors are added.\n- **Risks:** Setting resources too low could cause OOMKills or CPU throttling; however, since the current state is `BestEffort` (no limits), any reasonable baseline (like 100m/128Mi) is a safe starting point for a `sleep` command. The rolling update will cause a brief pod replacement.",
+ "tokens_in": 5782,
+ "tokens_out": 450,
+ "latency_s": 26.55135869141668
+}

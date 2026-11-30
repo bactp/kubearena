@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-limitrange-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 14897,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe namespace **lim\u201158bb** has no `LimitRange` object, so containers that omit `resources` get *no* defaults. The `renderer` Deployment\u2019s pods were created without requests/limits, violating the team policy (default requests\u202f=\u202f50\u202fm/32\u202fMi, limits\u202f=\u202f200\u202fm/128\u202fMi, and a hard max\u2011limit of 500\u202fm CPU). Because defaults are only injected at pod creation, the already\u2011running pods will not pick up any defaults until they are recreated.\n\n**## Plan**  \n\n1. **Create a LimitRange** that supplies the required defaults and enforces the max\u2011CPU\u2011limit.  \n   ```yaml\n   # lim-58bb-limitrange.yaml\n   apiVersion: v1\n   kind: LimitRange\n   metadata:\n     name: renderer-defaults\n     namespace: lim-58bb\n   spec:\n     limits:\n     - default:\n         cpu: 200m\n         memory: 128Mi\n       defaultRequest:\n         cpu: 50m\n         memory: 32Mi\n       max:\n         cpu: 500m          # hard ceiling for any container\n       type: Container\n   ```\n\n2. **Apply the LimitRange**:  \n   ```bash\n   kubectl apply -f lim-58bb-limitrange.yaml\n   ```\n\n3. **Re\u2011create the pods so they pick up the defaults** (without touching the Deployment spec).  \n   ```bash\n   # Trigger a rolling restart; the Deployment will delete the old pods and create new ones.\n   kubectl rollout restart deployment/renderer -n lim-58bb\n   ```\n\n4. **Wait for the rollout to finish**:  \n   ```bash\n   kubectl rollout status deployment/renderer -n lim-58bb\n   ```\n\n**## Verification**  \n\n1. Confirm the LimitRange exists and shows the correct defaults:  \n   ```bash\n   kubectl get limitrange renderer-defaults -n lim-58bb -o yaml\n   ```\n   Output should contain `defaultRequest.cpu: 50m`, `default.cpu: 200m`, and `max.cpu: 500m`.\n\n2. Verify the newly\u2011created pods now have the injected resources:  \n   ```bash\n   kubectl get pods -n lim-58bb -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{range .spec.containers[*]}{.name}{\" reqCPU=\"}{.resources.requests.cpu}{\" limCPU=\"}{.resources.limits.cpu}{\"\\n\"}{end}{end}'\n   ```\n   Expected lines (for each pod/container):\n   ```\n   renderer\u2011dbc6c4c78\u2011xxxx main reqCPU=50m limCPU=200m\n   ```\n\n3. Ensure no container exceeds the max limit:  \n   ```bash\n   kubectl get pods -n lim-58bb -o jsonpath='{range .items[*].spec.containers[*]}{.resources.limits.cpu}{\"\\n\"}{end}' | grep -v '^200m$' && echo \"unexpected limit\"\n   ```\n   Should produce no output (i.e., all limits are exactly `200m` and therefore \u2264\u202f`500m`).\n\n**## Constraints and Risks**  \n\n- **Namespace\u2011only**: The `LimitRange` is scoped to `lim-58bb`; other namespaces remain untouched.  \n- **No changes to Deployment spec**: We only add a namespace\u2011level object and trigger a restart; the Deployment YAML stays unchanged, satisfying \u201cDo not put resources into the Deployment itself.\u201d  \n- **Minimal disruption**: A rolling restart of a 2\u2011replica Deployment causes at most a brief period with a single replica unavailable; acceptable for a non\u2011critical busybox workload.  \n- **Safety**: The max\u2011CPU limit (`500m`) is higher than the default limit (`200m`), so the policy will not reject the pods. No other resources (e.g., memory) have a hard ceiling, matching the policy statement.  \n\nAfter these steps the `renderer` pods will run with the required default requests/limits, and the namespace policy will enforce the CPU ceiling for any future containers that omit explicit resources.",
+ "tokens_in": 4884,
+ "tokens_out": 1181,
+ "latency_s": 16.189212006516755
+}

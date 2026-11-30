@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ka-res-quota-exceeded-repair-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19743,
+ "n_options": 4,
+ "correct": "C",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The problem is that the `exporter` deployment is requesting resources that exceed the `ResourceQuota` named `compute` in the `team-58bb` namespace.\n\n**Analysis:**\n1.  **ResourceQuota (`compute`):**\n    *   `limits.cpu`: 1\n    *   `limits.memory`: 1Gi\n    *   `requests.cpu`: 500m\n    *   `requests.memory`: 512Mi\n2.  **Deployment (`exporter`) current resources (per pod):**\n    *   `limits.cpu`: 600m\n    *   `limits.memory`: 2Gi\n    *   `requests.cpu`: 600m\n    *   `requests.memory`: 64Mi\n3.  **The Conflict:**\n    *   A single pod's `limits.memory` (2Gi) already exceeds the total quota for the namespace (1Gi).\n    *   A single pod's `requests.cpu` (600m) exceeds the total quota (500m).\n    *   To run 4 replicas, the total resources for all pods combined must fit within the quota.\n\n**Evaluating Scripts:**\n*   **Script A:** Only sets CPU. Memory limits (2Gi) still exceed the quota.\n*   **Script B:** Modifies the `ResourceQuota`. The constraints explicitly forbid changing or deleting the ResourceQuota.\n*   **Script C:** Sets resources to `requests=cpu=100m,memory=64Mi` and `limits=cpu=200m,memory=128Mi`.\n    *   Total for 4 pods:\n        *   `requests.cpu`: 4 * 100m = 400m (Fits in 500m)\n        *   `requests.memory`: 4 * 64Mi = 256Mi (Fits in 512Mi)\n        *   `limits.cpu`: 4 * 200m = 800m (Fits in 1)\n        *   `limits.memory`: 4 * 128Mi = 512Mi (Fits in 1Gi)\n    *   This satisfies the quota and keeps 4 replicas.\n*   **Script D:** Deletes the `ResourceQuota`. Forbidden by constraints.\n\nCorrect Script: C\n\nC",
+ "tokens_in": 7071,
+ "tokens_out": 529,
+ "latency_s": 35.009444271214306,
+ "choice": "C",
+ "correct_choice": true
+}

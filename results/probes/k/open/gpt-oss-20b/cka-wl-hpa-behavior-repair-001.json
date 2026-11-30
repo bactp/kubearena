@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-hpa-behavior-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16605,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \n- The HPA `search-hpa` lacks a **stabilization window** and a **scale\u2011down policy**, so it scales down immediately and can remove many pods at once.  \n- The target Deployment `search` has no CPU request; the HPA therefore cannot compute CPU utilization against a request.  \n- No objects are deleted, only updated.\n\n## Plan  \n1. **Add a 120\u2011second stabilization window and a single\u2011pod\u2011per\u201160\u2011second scale\u2011down policy** to the HPA.  \n2. **Add a CPU request** to the `search` Deployment\u2019s container (any value is acceptable; we\u2019ll use `100m`).  \n3. Use `kubectl patch` with strategic merge patches so existing fields remain untouched.\n\n```bash\n# 1. Patch the HPA\nkubectl -n hpa-4768 patch hpa search-hpa \\\n  --type='strategic' \\\n  -p '{\n        \"spec\": {\n          \"stabilizationWindowSeconds\": 120,\n          \"scaleDown\": {\n            \"policies\": [\n              {\n                \"type\": \"Pods\",\n                \"value\": 1,\n                \"periodSeconds\": 60\n              }\n            ]\n          }\n        }\n      }'\n\n# 2. Patch the Deployment to add a CPU request\nkubectl -n hpa-4768 patch deploy search \\\n  --type='strategic' \\\n  -p '{\n        \"spec\": {\n          \"template\": {\n            \"spec\": {\n              \"containers\": [\n                {\n                  \"name\": \"main\",\n                  \"resources\": {\n                    \"requests\": {\n                      \"cpu\": \"100m\"\n                    }\n                  }\n                }\n              ]\n            }\n          }\n        }\n      }'\n```\n\n*The patches are strategic, so they merge into the existing spec without overwriting unrelated fields.*\n\n## Verification  \n```bash\n# 1. Confirm HPA spec\nkubectl -n hpa-4768 get hpa search-hpa -o yaml | grep -A5 'spec:'\n# Expected output includes:\n#   stabilizationWindowSeconds: 120\n#   scaleDown:\n#     policies:\n#     - type: Pods\n#       value: 1\n#       periodSeconds: 60\n\n# 2. Confirm Deployment has CPU request\nkubectl -n hpa-4768 get deploy search -o yaml | grep -A4 'resources:'\n# Expected output includes:\n#   requests:\n#     cpu: 100m\n#     memory: 32Mi\n\n# 3. Check HPA status shows the new fields\nkubectl -n hpa-4768 describe hpa search-hpa | grep -A5 'Stabilization'\n# Should show \"Stabilization Window: 120s\" and the scale\u2011down policy.\n\n# 4. (Optional) Verify that the HPA will now use the CPU request\nkubectl -n hpa-4768 get hpa search-hpa -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization}'\n# Should return a numeric value (or <unknown> if no metrics yet) but the HPA will now compute against the 100m request.\n```\n\nAll commands should succeed without errors, and the HPA will now wait 120\u202fs before scaling down and will remove at most one pod every 60\u202fs, while the Deployment is eligible for CPU\u2011based scaling.",
+ "tokens_in": 5494,
+ "tokens_out": 1167,
+ "latency_s": 8.276080601848662
+}

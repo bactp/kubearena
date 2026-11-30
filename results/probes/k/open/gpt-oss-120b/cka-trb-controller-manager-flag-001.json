@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-controller-manager-flag-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23947,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe Deployment\u2019s ReplicaSet is created and the controller\u2011manager reports a scaling event, but no Pod objects ever appear.  \nThe kube\u2011controller\u2011manager static\u2011pod manifest on the control\u2011plane node contains an explicit `--controllers=` flag that **excludes the `replicaset` controller** (e.g. `--controllers=*,-replicaset,\u2026`).  \nWhen the replicaset controller is disabled the controller\u2011manager never creates Pods for Deployments, ReplicaSets, StatefulSets, etc. All other system components (static pods, scheduler, etc.) keep running, which is why the cluster otherwise looks healthy.\n\n**## Plan**  \n\n1. **Inspect the current manifest**  \n   ```bash\n   sudo cat /etc/kubernetes/manifests/kube-controller-manager.yaml\n   ```\n\n2. **Edit the manifest** \u2013 remove the `--controllers=` flag or make sure it includes the replicaset controller.  \n   Example edit (using `sed` for a non\u2011interactive change):  \n\n   ```bash\n   sudo sed -i \\\n     -e 's#--controllers=[^\"]*#--controllers=*#' \\\n     /etc/kubernetes/manifests/kube-controller-manager.yaml\n   ```\n\n   *If the flag is not present, no change is needed; otherwise the line will become `--controllers=*` which enables all default controllers, including `replicaset`.*\n\n3. **Force kubelet to reload the static pod** (the kubelet watches the manifest directory, but a quick restart guarantees the new pod is started):  \n\n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n   The kubelet will terminate the old controller\u2011manager pod and start a new one with the corrected arguments.  \n\n4. **Give the controller\u2011manager a moment to become Ready**  \n\n   ```bash\n   watch -n1 \"kubectl get pod -n kube-system -l component=kube-controller-manager\"\n   ```\n\n5. **Trigger the Deployment to reconcile** (optional \u2013 delete the existing ReplicaSet so a fresh one is created):  \n\n   ```bash\n   kubectl delete rs -n ctl-58bb inventory-7dc797d879\n   ```\n\n   The Deployment will create a new ReplicaSet and the replicaset controller will now create the two Pods.\n\n**## Verification**  \n\n1. Confirm the controller\u2011manager pod is running with the corrected flag:  \n\n   ```bash\n   kubectl -n kube-system get pod -l component=kube-controller-manager -o yaml | \\\n   grep -A2 \"command:\" | grep -- '--controllers='\n   ```\n\n   Output should show `--controllers=*` (or at least include `replicaset`).  \n\n2. Verify that the Deployment now has Pods:  \n\n   ```bash\n   kubectl -n ctl-58bb get pods -w\n   ```\n\n   Expected output (after a few seconds):\n\n   ```\n   NAME                                 READY   STATUS    RESTARTS   AGE\n   inventory-7dc797d879-xxxxxx          1/1     Running   0          30s\n   inventory-7dc797d879-yyyyyy          1/1     Running   0          30s\n   ```\n\n   Also `kubectl get deployment -n ctl-58bb` should show `AVAILABLE 2/2`.  \n\n3. Check that no new errors appear in the controller\u2011manager logs:  \n\n   ```bash\n   sudo journalctl -u kubelet -u kube-controller-manager -n 20 --no-pager\n   ```\n\n   No \u201creplicaset controller disabled\u201d messages should be present.\n\n**## Constraints and risks**  \n\n* **Static\u2011pod nature** \u2013 the controller\u2011manager must remain a static pod; only the manifest is edited, no new manifests or DaemonSets are created.  \n* **Do not alter other flags** \u2013 keep the existing certificates, bind\u2011address, etc., unchanged to avoid breaking API server communication.  \n* **Minimal disruption** \u2013 restarting kubelet briefly restarts all static pods (etcd, apiserver, scheduler, controller\u2011manager). In a single\u2011node control\u2011plane this causes a short API outage, but it is acceptable for the repair.  \n* **No manual Pod creation** \u2013 the solution relies on the Deployment/ReplicaSet mechanism, satisfying the requirement to let the Deployment create its Pods.  \n\nAfter the edit, the two `inventory` Pods should be running and the Deployment will report full availability.",
+ "tokens_in": 8133,
+ "tokens_out": 2304,
+ "latency_s": 25.725453085266054
+}

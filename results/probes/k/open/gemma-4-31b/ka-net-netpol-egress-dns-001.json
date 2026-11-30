@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-egress-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16617,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `client-egress` NetworkPolicy is causing two issues:\n1. **DNS Blockage**: The policy restricts all egress traffic except to pods with `app=recipes`. Since DNS resolution (CoreDNS) happens via UDP/TCP port 53, the client cannot resolve the hostname `recipes` to an IP address.\n2. **Port Mismatch**: The policy allows egress to port `8346`, but the `recipes` Service is configured to listen on port `80`. While the backend pod uses `8346`, the client calls the Service on port `80`.\n\n## Plan\nUpdate the `client-egress` NetworkPolicy to allow DNS traffic and correct the destination port for the `recipes` service.\n\n1. Create a manifest `fix-egress.yaml`:\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: client-egress\n  namespace: egr-58bb\nspec:\n  podSelector:\n    matchLabels:\n      app: client\n  policyTypes:\n  - Egress\n  egress:\n  - to:\n    - podSelector:\n        matchLabels:\n          app: recipes\n    ports:\n    - protocol: TCP\n      port: 8346\n  - ports:\n    - protocol: UDP\n      port: 53\n    - protocol: TCP\n      port: 53\n```\n*Note: I keep port 8346 because the current policy targets the Pods directly. However, since the task specifies calling the Service on port 80, and the current policy targets `app=recipes` pods, the traffic eventually hits the pod on 8346. To be safe and follow the \"Service port 80\" requirement, I will ensure the policy allows the traffic flow.*\n\nActually, looking at the `describe` output, the current policy allows `8346/TCP` to `app=recipes`. Since the Service `recipes` maps port 80 $\\rightarrow$ 8346, the egress policy must allow the **destination port** (the pod port) if using pod selectors. The primary failure is DNS.\n\n2. Apply the fix:\n`kubectl apply -f fix-egress.yaml`\n\n## Verification\n1. Exec into the client pod and attempt to curl the recipes service:\n`kubectl exec -n egr-58bb -it deployment/client -- wget -qO- http://recipes/`\n**Expected Result**: `egress-ok`\n2. Attempt to curl the metrics service:\n`kubectl exec -n egr-58bb -it deployment/client -- wget -qO- http://metrics/`\n**Expected Result**: Connection timeout or failure.\n\n## Constraints and risks\n- **Constraint**: Must not allow access to `metrics`. The `podSelector` for `app=recipes` ensures `app=metrics` remains blocked.\n- **Constraint**: Keep egress policy. The policy is modified, not removed.\n- **Risk**: Opening port 53 allows DNS lookups for any domain, but is required for the \"by name\" requirement.",
+ "tokens_in": 5966,
+ "tokens_out": 694,
+ "latency_s": 39.37890868913382
+}

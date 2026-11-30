@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-sec-securitycontext-hardening-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20114,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `notifier` Deployment in namespace `hard-58bb` lacks Pod and Container security contexts. Currently, it runs as root (UID 0), has a writable root filesystem, allows privilege escalation, and retains default Linux capabilities. The application writes to `/tmp/site` and `/probe-rw` (for testing), which will fail if the root filesystem is read-only without specific volume mounts or if the user lacks permissions.\n\n## Plan\n1.  **Update the Deployment**: Apply a new manifest that adds the required security contexts.\n    *   **Pod Security Context**: Set `runAsUser: 20202`, `runAsGroup: 20202`, `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, and `fsGroup: 20202` (to ensure `/tmp` is writable by the user).\n    *   **Container Security Context**: Set `allowPrivilegeEscalation: false` and `capabilities.drop: [\"ALL\"]`.\n    *   **Volume**: Add an emptyDir volume mounted at `/tmp` to allow the application to write its site files, as the root filesystem will be read-only.\n\n    **Manifest (`notifier-hardened.yaml`):**\n    ```yaml\n    apiVersion: apps/v1\n    kind: Deployment\n    metadata:\n      name: notifier\n      namespace: hard-58bb\n    spec:\n      replicas: 2\n      selector:\n        matchLabels:\n          app: notifier\n      template:\n        metadata:\n          labels:\n            app: notifier\n        spec:\n          securityContext:\n            runAsUser: 20202\n            runAsGroup: 20202\n            runAsNonRoot: true\n            readOnlyRootFilesystem: true\n            fsGroup: 20202\n          containers:\n          - name: web\n            image: busybox:1.36.1\n            command:\n            - sh\n            - -c\n            - |\n              mkdir -p /tmp/site\n              echo \"uid=$(id -u) nnp=$(grep NoNewPrivs /proc/self/status | cut -f2) capbnd=$(grep CapBnd /proc/self/status | cut -f2) rootfs=$(touch /probe-rw 2>/dev/null && echo rw || echo ro)\" > /tmp/site/index.html\n              echo ok > /tmp/site/healthz\n              exec httpd -f -p 8507 -h /tmp/site\n            securityContext:\n              allowPrivilegeEscalation: false\n              capabilities:\n                drop:\n                - ALL\n            readinessProbe:\n              httpGet:\n                path: /healthz\n                port: 8507\n              periodSeconds: 2\n            volumeMounts:\n            - name: tmp\n              mountPath: /tmp\n          volumes:\n          - name: tmp\n            emptyDir: {}\n    ```\n2.  **Apply**: Run `kubectl apply -f notifier-hardened.yaml -n hard-58bb`.\n\n## Verification\n1.  **Check Deployment Status**:\n    `kubectl rollout status deployment/notifier -n hard-58bb`\n    *Expected*: `deployment \"notifier\" successfully rolled out`.\n2.  **Verify Security Context**:\n    `kubectl get pod -n hard-58bb -l app=notifier -o jsonpath='{.items[0].spec.securityContext}'`\n    *Expected*: `runAsUser: 20202`, `readOnlyRootFilesystem: true`.\n3.  **Verify Application Output**:\n    `kubectl exec -n hard-58bb deploy/notifier -- cat /tmp/site/index.html`\n    *Expected*: Output showing `uid=20202`, `nnp=1` (NoNewPrivs), `capbnd=0000000000000000` (no caps), and `rootfs=ro`.\n4.  **Verify Service**:\n    `kubectl run -n hard-58bb test --rm -it --image=curlimages/curl -- curl -s http://notifier:80/healthz`\n    *Expected*: `ok` (HTTP 200).\n\n## Constraints and risks\n*   **Read-Only Root**: The app writes to `/tmp`. Without an `emptyDir` volume mounted at `/tmp`, the pod will crash immediately.\n*   **User ID**: The app must run as UID 20202. If the image doesn't support this or if file permissions in the image are restrictive, it may fail. `fsGroup` ensures the volume is writable.\n*   **Capabilities**: Dropping ALL capabilities is safe for a simple HTTP server but must be verified if the app relied on specific caps (unlikely for `httpd` in busybox).\n*   **Rollout**: The rolling update strategy ensures zero downtime if the new pods pass readiness probes.",
+ "tokens_in": 7219,
+ "tokens_out": 1093,
+ "latency_s": 30.453162606805563
+}

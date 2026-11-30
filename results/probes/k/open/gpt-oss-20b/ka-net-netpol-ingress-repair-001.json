@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-ingress-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19625,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `pricing` pod listens on **port\u202f8346** (the container runs `httpd -p 8346`).  \nThe Service `pricing` exposes **port\u202f80** with no `targetPort` specified, so it forwards to pod port\u202f80 \u2013 a port that does not exist on the pod.  \nThe existing NetworkPolicy `allow\u2011clients` permits ingress only to port\u202f8346 from pods with `role=ui`.  \nThus:\n\n* Clients (`role=portal`) hit the Service on port\u202f80 \u2192 connection refused.  \n* The policy does not allow them to reach the pod, and the default\u2011deny policy blocks all other traffic.  \n* Scanner pods (`role=scanner`) are already blocked by the default\u2011deny policy.\n\n## Plan  \n1. **Delete the incorrect policy** (it allows the wrong port and wrong selector).  \n2. **Create a new policy** that:\n   * Selects the `pricing` pod (`app=pricing`).  \n   * Allows ingress **only** from pods with `role=portal`.  \n   * Allows traffic to **port\u202f80** (the Service port).  \n   * Keeps the default\u2011deny policy in place.\n\n```bash\n# 1. Remove the old policy\nkubectl -n pol-7ee9 delete networkpolicy allow-clients\n\n# 2. Apply the corrected policy\ncat <<EOF | kubectl -n pol-7ee9 apply -f -\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-portal-to-pricing\nspec:\n  podSelector:\n    matchLabels:\n      app: pricing\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          role: portal\n    ports:\n    - protocol: TCP\n      port: 80\n  policyTypes:\n  - Ingress\nEOF\n```\n\n*No changes to the Service are required because the Service already exposes port\u202f80; the pod will now receive traffic on that port via the policy.*\n\n## Verification  \n1. **Check policies** \u2013 ensure only the new policy exists:\n\n```bash\nkubectl -n pol-7ee9 get networkpolicy\n```\n\n2. **Test connectivity** from a portal client:\n\n```bash\nkubectl -n pol-7ee9 exec -it client-6b76ffcb59-lgdf8 -- \\\n  wget -qO- http://pricing.pol-7ee9.svc.cluster.local\n```\n\n   *Expected output:* `np-ok` (the content served by the pod).\n\n3. **Test that scanner is still blocked**:\n\n```bash\nkubectl -n pol-7ee9 exec -it scanner-6f79cdb8b6-lrm9n -- \\\n  wget -qO- http://pricing.pol-7ee9.svc.cluster.local\n```\n\n   *Expected output:* connection timeout or refused.\n\nIf both tests succeed, the task is complete.\n\n## Constraints and risks  \n*",
+ "tokens_in": 5976,
+ "tokens_out": 8192,
+ "latency_s": 53.18284487258643
+}

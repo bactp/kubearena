@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: {{app}}}
+  template:
+    metadata:
+      labels: {app: {{app}}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      securityContext:
+        runAsUser: {{uid}}
+        runAsGroup: {{uid}}
+        runAsNonRoot: true
+      containers:
+        - name: app
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              while true; do
+                if cat /etc/creds/token > /dev/null 2>&1; then echo "READ ok"; else echo "READ denied"; fi
+                sleep 2
+              done
+          volumeMounts:
+            - {name: creds, mountPath: /etc/creds, readOnly: true}
+      volumes:
+        - name: creds
+          secret:
+            secretName: {{app}}-creds
+            defaultMode: 288

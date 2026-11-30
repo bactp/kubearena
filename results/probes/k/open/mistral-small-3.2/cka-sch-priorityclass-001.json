@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-priorityclass-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15621,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `reconciler` Deployment in the `prio-58bb` namespace lacks a PriorityClass, which is necessary to ensure its pods are scheduled with higher priority. The current cluster state shows no PriorityClass resources defined, and the Deployment does not specify any priority settings.\n\n## Plan\n1. Create a PriorityClass named `tier-one` with a value of `500000`:\n   ```yaml\n   apiVersion: scheduling.k8s.io/v1\n   kind: PriorityClass\n   metadata:\n     name: tier-one\n   value: 500000\n   globalDefault: false\n   description: \"This priority class should be used for business critical pods only.\"\n   ```\n2. Update the `reconciler` Deployment to use the `tier-one` PriorityClass by adding a `priorityClassName` field to the pod template spec:\n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: reconciler\n     namespace: prio-58bb\n   spec:\n     template:\n       spec:\n         priorityClassName: tier-one\n         containers:\n         - command:\n           - sh\n           - -c\n           - mkdir -p /tmp/w && echo ok > /tmp/w/index.html && exec httpd -f -p 8346 -h /tmp/w\n           image: busybox:1.36.1\n           imagePullPolicy: IfNotPresent\n           name: web\n           readinessProbe:\n             failureThreshold: 3\n             periodSeconds: 2\n             successThreshold: 1\n             tcpSocket:\n               port: 8346\n             timeoutSeconds: 1\n   ```\n\n## Verification\n1. Verify the PriorityClass has been created:\n   ```sh\n   kubectl get priorityclass tier-one\n   ```\n   Expected output:\n   ```\n   NAME        VALUE        GLOBAL-DEFAULT   AGE\n   tier-one    500000      False           1m\n   ```\n2. Verify the Deployment has been updated to use the `tier-one` PriorityClass:\n   ```sh\n   kubectl get deployment reconciler -n prio-58bb -o yaml\n   ```\n   Expected output should include:\n   ```yaml\n   spec:\n     template:\n       spec:\n         priorityClassName: tier-one\n   ```\n3. Verify the pods are using the `tier-one` PriorityClass:\n   ```sh\n   kubectl get pods -n prio-58bb -o wide\n   ```\n   Expected output should show the `tier-one` PriorityClass in the output.\n\n## Constraints and risks\n- The PriorityClass must not become the default priority for other pods in the cluster. This is ensured by setting `globalDefault: false`.\n- The `reconciler` Deployment must be updated to use the new PriorityClass without disrupting the running pods. This is achieved by updating the Deployment spec and allowing Kubernetes to handle the rolling update.\n- Ensure that the PriorityClass value `500000` is sufficiently high to ensure the pods are scheduled with the desired priority.",
+ "tokens_in": 5836,
+ "tokens_out": 676,
+ "latency_s": 28.113199095241725
+}

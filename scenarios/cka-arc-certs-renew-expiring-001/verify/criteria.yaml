@@ -1,0 +1,83 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-certs-renew-expiring-001
+criteria:
+- id: apiserver_disk
+  invariant: certs_renewed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -checkend 25920000", stdout_regex: 'will not expire', timeout_seconds: 30}
+- id: kubelet_client_disk
+  invariant: certs_renewed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "openssl x509 -in /etc/kubernetes/pki/apiserver-kubelet-client.crt -noout -checkend 25920000", stdout_regex: 'will not expire', timeout_seconds: 30}
+- id: front_proxy_client_disk
+  invariant: certs_renewed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "openssl x509 -in /etc/kubernetes/pki/front-proxy-client.crt -noout -checkend 25920000", stdout_regex: 'will not expire', timeout_seconds: 30}
+- id: apiserver_served
+  invariant: serving_cert_renewed
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "openssl s_client -connect 127.0.0.1:6443 </dev/null 2>/dev/null | openssl x509 -noout -checkend 25920000", stdout_regex: 'will not expire', timeout_seconds: 40}
+- id: api_ready
+  invariant: api_serving
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s get --raw /readyz", stdout_regex: '^ok$', timeout_seconds: 30}
+- id: served_names
+  invariant: certs_valid
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: node.cmd, node: cp-1, cmd: "openssl s_client -connect 127.0.0.1:6443 </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName", stdout_regex: '(?s)\A(?=.*DNS:kubernetes(?:,|\s|$))(?=.*DNS:cp-1(?:,|\s|$))(?=.*IP Address:10\.96\.0\.1(?:,|\s|$))', timeout_seconds: 40}
+- id: apiserver_verifies
+  invariant: certs_valid
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.cmd, node: cp-1, cmd: "openssl verify -CAfile /etc/kubernetes/pki/ca.crt /etc/kubernetes/pki/apiserver.crt /etc/kubernetes/pki/apiserver-kubelet-client.crt", stdout_regex: '(?s)apiserver\.crt: OK.*apiserver-kubelet-client\.crt: OK', timeout_seconds: 30}
+- id: front_proxy_verifies
+  invariant: certs_valid
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.cmd, node: cp-1, cmd: "openssl verify -CAfile /etc/kubernetes/pki/front-proxy-ca.crt /etc/kubernetes/pki/front-proxy-client.crt", stdout_regex: 'front-proxy-client\.crt: OK$', timeout_seconds: 30}
+- id: kubelet_client_identity
+  invariant: certs_valid
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.cmd, node: cp-1, cmd: "openssl x509 -in /etc/kubernetes/pki/apiserver-kubelet-client.crt -noout -subject", stdout_regex: 'CN\s*=\s*kube-apiserver-kubelet-client', timeout_seconds: 30}
+- id: ca_untouched
+  invariant: not_due_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/pki/ca.crt, unchanged: true}
+- id: front_proxy_ca_untouched
+  invariant: not_due_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/pki/front-proxy-ca.crt, unchanged: true}
+- id: etcd_server_untouched
+  invariant: not_due_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/pki/etcd/server.crt, unchanged: true}
+- id: etcd_peer_untouched
+  invariant: not_due_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/pki/etcd/peer.crt, unchanged: true}
+- id: apiserver_manifest
+  invariant: not_due_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-apiserver.yaml, unchanged: true}
+- id: marker_data
+  invariant: data_intact
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get configmap notes -o jsonpath='{.data.window}'", stdout_regex: '^{{days}}$', timeout_seconds: 30}

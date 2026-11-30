@@ -1,0 +1,47 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-sto-pvc-create-mount-001
+criteria:
+- id: claim_phase
+  invariant: claim_bound
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-data", namespace: "{{ns}}"}, jsonpath: '.status.phase', op: eq, value: Bound}
+- id: claim_size
+  invariant: claim_bound
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-data", namespace: "{{ns}}"}, jsonpath: '.spec.resources.requests.storage', op: qty_eq, value: 2Gi}
+- id: claim_mode
+  invariant: claim_bound
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-data", namespace: "{{ns}}"}, jsonpath: '.spec.accessModes[0]', op: eq, value: ReadWriteOnce}
+- id: volume_is_claim
+  invariant: claim_is_mounted
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.volumes[0].persistentVolumeClaim.claimName', op: eq, value: "{{app}}-data"}
+- id: mount_path
+  invariant: claim_is_mounted
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].volumeMounts[0].mountPath', op: eq, value: /data}
+- id: no_hostpath
+  invariant: claim_is_mounted
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.volumes[0].hostPath', op: absent}
+- id: rollout
+  invariant: claim_is_mounted
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+- id: persisted
+  invariant: data_survived_restart
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.logs, resource: {kind: Pod, selector: "app={{app}}", namespace: "{{ns}}"}, regex: "^boots=[2-9]$"}

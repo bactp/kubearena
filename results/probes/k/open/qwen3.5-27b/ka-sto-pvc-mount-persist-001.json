@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-sto-pvc-mount-persist-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19686,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `scribe` Deployment currently uses an `emptyDir` volume named `state`. `emptyDir` volumes are ephemeral; their data is tied to the Pod's lifecycle and is deleted when the Pod is terminated or replaced. This causes the `boots.log` file to disappear on every rollout. The task requires persisting this data using the existing `scribe-store` PersistentVolumeClaim (PVC), specifically mounting only the `journal` subdirectory to `/var/lib/scribe`.\n\n## Plan\n1.  Update the `scribe` Deployment to replace the `emptyDir` volume with a `persistentVolumeClaim` referencing `scribe-store`.\n2.  Configure the `volumeMount` to use `subPath: journal` so the container only sees that specific directory.\n3.  Apply the changes to trigger a rolling update.\n\n**Command:**\n```bash\nkubectl -n state-58bb patch deployment scribe --type=merge -p '{\"spec\":{\"template\":{\"spec\":{\"volumes\":[{\"name\":\"state\",\"persistentVolumeClaim\":{\"claimName\":\"scribe-store\"}}]}},\"template\":{\"spec\":{\"containers\":[{\"name\":\"main\",\"volumeMounts\":[{\"name\":\"state\",\"mountPath\":\"/var/lib/scribe\",\"subPath\":\"journal\"}]}]}}}}'\n```\n\n## Verification\n1.  **Check Deployment Status:** Ensure the rollout is complete.\n    ```bash\n    kubectl -n state-58bb rollout status deployment/scribe\n    ```\n    *Expected:* `deployment \"scribe\" successfully rolled out`.\n\n2.  **Verify Volume Mount:** Inspect the new Pod to confirm the PVC and subPath are applied.\n    ```bash\n    kubectl -n state-58bb get pod -l app=scribe -o jsonpath='{.spec.volumes[0].persistentVolumeClaim.claimName}' && echo \"\"\n    kubectl -n state-58bb get pod -l app=scribe -o jsonpath='{.spec.containers[0].volumeMounts[0].subPath}' && echo \"\"\n    ```\n    *Expected:* `scribe-store` and `journal`.\n\n3.  **Verify Persistence:** Force a pod restart and check if the log file persists.\n    ```bash\n    kubectl -n state-58bb delete pod -l app=scribe\n    # Wait for new pod to be Running\n    kubectl -n state-58bb exec -it deploy/scribe -- cat /var/lib/scribe/boots.log\n    ```\n    *Expected:* The file exists and contains the previous entry (plus a new one from the restart).\n\n## Constraints and risks\n-   **PVC Integrity:** The `scribe-store` PVC and its underlying PV (`scribe-pv`) must not be modified or deleted. The plan only references them.\n-   **SubPath Usage:** Using `subPath` is required to isolate the `journal` directory. If the `journal` directory does not exist on the PV, the container may fail to start or the mount might create it (depending on PV driver behavior), but the task implies it exists or should be the target.\n-   **Image/Command:** The container image (`busybox:1.36.1`) and command are preserved exactly as requested.\n-   **Volume Name:** The volume name remains `state` to match the existing `volumeMount` reference in the container spec.",
+ "tokens_in": 6917,
+ "tokens_out": 718,
+ "latency_s": 21.192701651714742
+}

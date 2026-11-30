@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-limitrange-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 14897,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `lim-58bb` lacks a `LimitRange` object. Consequently, the `renderer` pods are running without any CPU or memory requests or limits, violating the team policy. Additionally, there is no mechanism in place to enforce the maximum CPU limit of `500m` for containers in this namespace.\n\n## Plan\n1. Create a `LimitRange` manifest for the `lim-58bb` namespace.\n2. Define a `default` and `defaultRequest` for both CPU and memory to satisfy the default resource requirements.\n3. Define a `max` limit for CPU to ensure no container exceeds `500m`.\n4. Apply the manifest.\n5. Restart the `renderer` deployment to trigger the `LimitRange` admission controller, as existing pods are not updated retroactively.\n\n**Manifest (`limit-range.yaml`):**\n```yaml\napiVersion: v1\nkind: LimitRange\nmetadata:\n  name: resource-limits\n  namespace: lim-58bb\nspec:\n  limits:\n  - default:\n      cpu: \"200m\"\n      memory: \"128Mi\"\n    defaultRequest:\n      cpu: \"50m\"\n      memory: \"32Mi\"\n    max:\n      cpu: \"500m\"\n    type: Container\n```\n\n**Commands:**\n```bash\nkubectl apply -f limit-range.yaml\nkubectl rollout restart deployment renderer -n lim-58bb\n```\n\n## Verification\n1. Check that the `LimitRange` is created:\n   `kubectl get limitrange -n lim-58bb`\n2. Verify that the new pods have the default resources applied:\n   `kubectl get pods -n lim-58bb -o jsonpath='{.items[*].spec.containers[*].resources}'`\n   Expected output should show: `{\"limits\":{\"cpu\":\"200m\",\"memory\":\"128Mi\"},\"requests\":{\"cpu\":\"50m\",\"memory\":\"32Mi\"}}`\n3. Verify the deployment is healthy:\n   `kubectl get pods -n lim-58bb`\n\n## Constraints and risks\n- **Constraint:** Do not modify the Deployment manifest directly.\n- **Constraint:** The solution must be a namespace-level object.\n- **Risk:** Restarting the deployment causes a brief rolling update; however, since the current pods are `busybox` sleeping, there is no service disruption risk.\n- **Risk:** If other pods existed in the namespace, they would also be subject to these limits upon creation/restart.",
+ "tokens_in": 5329,
+ "tokens_out": 562,
+ "latency_s": 34.05551887024194
+}

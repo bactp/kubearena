@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-kubeadm-config-facts-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21597,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is functional but the `facts-58bb` namespace lacks the required `build-facts` ConfigMap. The necessary configuration values are stored in the control-plane node's local files (`/etc/kubernetes/manifests/etcd.yaml` and `/var/lib/kubelet/config.yaml`) and the `kube-apiserver` static pod manifest, which are not directly accessible via `kubectl` for the specific `etcdDataDir` and `kubernetesVersion` fields in the cluster config object. The `coredns` ConfigMap confirms the `dnsDomain` is `cluster.local`. The `kubelet` config confirms `cgroupDriver` is `systemd` and `clusterDNS` is `10.96.0.10`. The `serviceSubnet` and `podSubnet` are not explicitly visible in the provided `kubectl` output but are standard kubeadm defaults or defined in the `kube-apiserver` manifest; however, the `coredns` IP (`192.168.193.x`) and `calico` usage suggest a specific CNI configuration. Wait, looking closer at the `coredns` IP `192.168.193.129` and `calico-node` IP `10.244.1.118` (node IP), the service CIDR is likely `10.96.0.0/12` (standard) or derived from the `kube-apiserver` args. Actually, the `kubelet` config shows `clusterDNS: 10.96.0.10`, which strongly implies the service subnet is `10.96.0.0/12`. The pod subnet is likely `192.168.0.0/16` or similar based on Calico, but the `calico-node` pod IP is `10.244.1.118` which is the node IP, not a pod IP. The `calico-kube-controllers` has IP `192.168.193.130`. This suggests the pod CIDR is `192.168.0.0/16`. The `etcdDataDir` is in the `etcd.yaml` manifest.\n\n## Plan\n1. SSH to `cp-1` to read the static pod manifests and kubelet config.\n2. Extract `kubernetesVersion` from `/etc/kubernetes/manifests/kube-apiserver.yaml` (or `kubeadm config view` if available, but manifests are safer). Actually, `kubeadm config view` is the canonical source.\n3. Extract `etcdDataDir` from `/etc/kubernetes/manifests/etcd.yaml`.\n4. Extract `serviceSubnet` and `podSubnet` from `kubeadm config view` or the `kube-apiserver` args.\n5. Confirm `dnsDomain` from `coredns` ConfigMap (already seen: `cluster.local`).\n6. Confirm `kubeletClusterDNS` and `cgroupDriver` from `/var/lib/kubelet/config.yaml` (already seen: `10.96.0.10`, `systemd`).\n7. Create the ConfigMap `build-facts` in `facts-58bb` with the extracted values.\n\nCommands:\n```bash\nssh cp-1 -- sudo kubeadm config view --raw\n# Parse output for:\n# - kubernetesVersion\n# - networking.podSubnet\n# - networking.serviceSubnet\n# - networking.dnsDomain (if present, else default)\n# - etcd.localDataDir (if present)\n\n# If kubeadm config view is not available or restricted, read manifests:\nssh cp-1 -- sudo cat /etc/kubernetes/manifests/etcd.yaml | grep -A 1 \"data-dir\"\nssh cp-1 -- sudo cat /etc/kubernetes/manifests/kube-apiserver.yaml | grep \"service-cluster-ip-range\"\nssh cp-1 -- sudo cat /etc/kubernetes/manifests/kube-apiserver.yaml | grep \"pod-network-cidr\" # Might be in CNI config or kubeadm\n\n# Create ConfigMap\nkubectl create configmap build-facts -n facts-58bb \\\n  --from-literal=kubernetesVersion=<VERSION> \\\n  --from-literal=serviceSubnet=<CIDR> \\\n  --from-literal=podSubnet=<CIDR> \\\n  --from-literal=dnsDomain=cluster.local \\\n  --from-literal=etcdDataDir=<DIR> \\\n  --from-literal=kubeletClusterDNS=10.96.0.10 \\\n  --from-literal=cgroupDriver=systemd\n```\n\n## Verification\n```bash\nkubectl get configmap build-facts -n facts-58bb -o yaml\n```\nVerify the `data` section contains all 7 keys with the correct values matching the cluster state.\n\n## Constraints and risks\n- Must use actual cluster configuration, not defaults.\n- Must not modify existing cluster components.\n- The `facts-58bb` namespace already exists.\n- Risk: `kubeadm config view` might require specific permissions or might not be installed in the path, but `ssh cp-1` implies root access. If `kubeadm` is missing, parsing `etcd.yaml` and `kube-apiserver.yaml` is the fallback.\n- The `podSubnet` might be tricky if not in `kubeadm` config (e.g., if CNI was applied manually), but `calico` usually reads it from `kube-apiserver` args or `kubeadm`. The `calico-kube-controllers` IP `192.168.193.130` strongly suggests `192.168.0.0/16`.",
+ "tokens_in": 8780,
+ "tokens_out": 1297,
+ "latency_s": 40.99739142693579
+}

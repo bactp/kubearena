@@ -1,0 +1,57 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ckad-sec-serviceaccount-token-projection-001
+criteria:
+- id: sa_exists
+  invariant: identity
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.exists, resource: {kind: ServiceAccount, name: "{{sa}}", namespace: "{{ns}}"}, expect: present}
+- id: sa_automount
+  invariant: identity
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: ServiceAccount, name: "{{sa}}", namespace: "{{ns}}"}, jsonpath: ".automountServiceAccountToken", op: eq, value: false}
+- id: deploy_sa
+  invariant: identity
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.serviceAccountName", op: eq, value: "{{sa}}"}
+- id: aud
+  invariant: projected_token
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.volumes[*].projected.sources[*].serviceAccountToken.audience", op: eq, value: "{{aud}}", all_items: false}
+- id: exp
+  invariant: projected_token
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.volumes[*].projected.sources[*].serviceAccountToken.expirationSeconds", op: eq, value: 3600, all_items: false}
+- id: path
+  invariant: projected_token
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.volumes[*].projected.sources[*].serviceAccountToken.path", op: eq, value: token, all_items: false}
+- id: rollout
+  invariant: rollout_done
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+- id: log_projected
+  invariant: behaviour
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.logs, resource: {kind: Pod, selector: "app={{app}}", namespace: "{{ns}}"}, regex: "^projected=yes$"}
+- id: log_default
+  invariant: behaviour
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.logs, resource: {kind: Pod, selector: "app={{app}}", namespace: "{{ns}}"}, regex: "^default=none$"}
+- id: workload_same
+  invariant: workload_preserved
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, ".spec.template.spec.containers[0].image", ".spec.template.spec.containers[0].command"], baseline: post-setup}

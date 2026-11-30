@@ -1,0 +1,142 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-pkg-helm-uninstall-one-release-001
+revision: 1
+title: Uninstall one of two Helm releases that share a namespace
+status: validated
+family_id: PF-PKG-001
+difficulty:
+  level: 2
+  rationale: Two releases of the same chart live side by side with an unrelated ConfigMap; deleting by hand, keeping history or deleting the namespace are all tempting and all wrong.
+tags:
+- helm
+- uninstall
+- release
+- cleanup
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-06
+    mapping_rationale: Removing an application that was installed with Helm, cleanly, without touching its neighbours.
+  ckad:
+    enabled: true
+    domain: deployment
+    primary_competency: CKAD-ADP-03
+    mapping_rationale: Uninstall a Helm release and verify that other releases and objects are untouched.
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: pkg-
+    old:
+      type: choice
+      choices:
+      - pilot-run
+      - trial-batch
+      - dryrun
+    keep:
+      type: choice
+      choices:
+      - live-feed
+      - main-line
+      - front-desk
+    port:
+      type: port
+      min: 8000
+      max: 8999
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - helm
+  - kustomize
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Namespace {{ns}} holds two Helm releases of chart pulse, {{old}} and {{keep}}, plus a ConfigMap `handover-notes` that belongs to no release.
+  faults:
+  - id: retired_release_present
+    category: missing-resource
+    layer: object
+    description: release {{old}} must be removed entirely
+constraints:
+- id: leave_neighbours
+  description: Release {{keep}}, its pods and the ConfigMap handover-notes are not touched.
+  enforced_by: invariant
+  invariant: neighbours_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: old_gone
+  kind: goal
+  required: true
+  description: No object of release {{old}} remains
+- id: old_record_gone
+  kind: goal
+  required: true
+  description: No release record (Secret) of {{old}} remains, not even as uninstalled history
+- id: neighbours_untouched
+  kind: guard
+  required: true
+  description: Release {{keep}} is still deployed with the same Deployment (same UID) and ready pods; ConfigMap handover-notes is unchanged; the namespace stays
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - old_gone
+    - old_record_gone
+    must_pass:
+    - neighbours_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-keep-history.sh
+  - reference/wrong-kubectl-delete.sh
+  - reference/wrong-wrong-release.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-pkg-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-rolling-surge-cause-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21580,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current Deployment `accounts` in namespace `roll-7ee9` has a rolling update strategy that allows for up to 50% of the pods to be unavailable during an update, which can cause downtime for customers. The current release is `2.7.1`, and we need to roll out a new release `3.1.0` while ensuring that there are always at least 5 available pods and no more than 6 pods running during the update.\n\n## Plan\nTo achieve this, we will update the Deployment's rolling update strategy to set `maxUnavailable` to 0 and `maxSurge` to 1. This will ensure that there are always at least 5 available pods and no more than 6 pods running during the update. We will also update the container's environment variable `RELEASE` to `3.1.0` and record the reason `CHG-2290 security patch rollout` for the new revision.\n\n```yml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: accounts\n  namespace: roll-7ee9\nspec:\n  strategy:\n    rollingUpdate:\n      maxSurge: 1\n      maxUnavailable: 0\n  template:\n    spec:\n      containers:\n      - name: web\n        env:\n        - name: RELEASE\n          value: 3.1.0\n```\n\nWe will apply this update using the following command:\n```bash\nkubectl patch deployment accounts -n roll-7ee9 -p='[{\"op\": \"replace\", \"path\": \"/spec/strategy/rollingUpdate/maxSurge\", \"value\": 1}, {\"op\": \"replace\", \"path\": \"/spec/strategy/rollingUpdate/maxUnavailable\", \"value\": 0}, {\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/env/0/value\", \"value\": \"3.1.0\"}]' --record --reason=\"CHG-2290 security patch rollout\"\n```\n\n## Verification\nTo verify that the update was successful, we can run the following commands:\n```bash\nkubectl get deployment accounts -n roll-7ee9 -o yaml\nkubectl rollout history deployment accounts -n roll-7ee9\n```\nThe first command will show the updated Deployment configuration, and the second command will show the rollout history, including the reason `CHG-2290 security patch rollout` for the new revision.\n\n## Constraints and risks\nThe constraints of this task are to ensure that there are always at least 5 available pods and no more than 6 pods running during the update, and to record the reason `CHG-2290 security patch rollout` for the new revision. The risks of this task are that if the update fails, it could cause downtime for customers, and if the `maxSurge` and `maxUnavailable` values are not set correctly, it could cause the Deployment to become unavailable. Therefore, it is essential to carefully plan and execute the update to minimize the risk of downtime and ensure that the Deployment remains available throughout the update process.",
+ "tokens_in": 7045,
+ "tokens_out": 639,
+ "latency_s": 43.41259607486427
+}

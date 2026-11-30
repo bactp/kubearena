@@ -1,0 +1,5 @@
+After maintenance on the control-plane node `cp-1`, the cluster answers again, but it behaves as if it had been reinstalled: `kubectl` on `base` is refused with "forbidden" errors, and the namespace `{{ns}}` with its ConfigMap `{{app}}-notes`, which nobody deleted, cannot be found. No backup is available.
+
+Find out what happened and bring the cluster back to the state it had before the maintenance, with its original objects: the original ConfigMap is served again, the admin kubeconfig `/etc/kubernetes/admin.conf` is authorised again and node `cp-1` is Ready. Once etcd is repaired, the API server may still serve stale answers until its container is restarted (`crictl` can do that); that restart is part of the task and is not a change to its manifest. Work on the node (`ssh cp-1`, you have sudo there; `crictl` and `etcdctl` are installed, and `/etc/kubernetes/super-admin.conf` holds an emergency administrator kubeconfig).
+
+Do not recreate objects by hand, do not change the API server's manifest, and keep etcd a static pod with its other settings as they are.

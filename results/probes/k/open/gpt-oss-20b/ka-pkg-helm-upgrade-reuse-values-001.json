@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-upgrade-reuse-values-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16607,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `tallyman` release is a Helm deployment with a single replica (`replicas: 1`).  \nTraffic demands 3 replicas, but the current deployment has not been updated.  \nNo other resources (services, config\u2011maps, etc.) need changing, and the release must stay in the same namespace and chart.  \n\n## Plan  \n1. **Upgrade the release with the same chart, re\u2011using all existing values**  \n   ```bash\n   helm upgrade tallyman ~/charts/pulse \\\n     --namespace pkg-58bb \\\n     --reuse-values \\\n     --set replicaCount=3\n   ```  \n   *`replicaCount` is the common value key for the number of pods in most Helm charts; if the chart uses `replica` instead, replace the key accordingly.*\n\n2. **Verify the rollout completes**  \n   ```bash\n   kubectl rollout status deployment/tallyman-pulse -n pkg-58bb\n   ```\n\n3. **Check that three pods are running and ready**  \n   ```bash\n   kubectl get pods -n pkg-58bb -l app.kubernetes.io/instance=tallyman,app.kubernetes.io/name=pulse -o wide\n   ```\n\n4. **Confirm the deployment\u2019s replica count**  \n   ```bash\n   kubectl get deployment tallyman-pulse -n pkg-58bb -o jsonpath='{.spec.replicas}'\n   ```\n\n## Verification  \n- `kubectl rollout status` should output `deployment \"tallyman-pulse\" successfully rolled out`.  \n- `kubectl get pods` should list **3** pods with `READY` column `1/1`.  \n- The deployment\u2019s `spec.replicas` should be `3`.  \n- No other resources (services, config\u2011maps, etc.) should have changed.\n\n## Constraints and risks  \n- **Do not uninstall** the release or delete any resources.  \n- **Do not edit the chart**; only use `helm upgrade` with `--reuse-values`.  \n- Preserve all original settings; only the replica count changes.  \n- Ensure the upgrade does not roll back due to image pull or other errors.  \n- All pods must be in the `Running` state with `READY` `1/1` before concluding.",
+ "tokens_in": 5423,
+ "tokens_out": 995,
+ "latency_s": 8.54310023598373
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-cfg-downward-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18698,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe pod\u2019s `/etc/podinfo` directory is backed by an `emptyDir` volume, which is never populated. The Deployment never injects the pod\u2019s labels or namespace, so the HTTP server serves an empty directory. The fix is to replace the `emptyDir` with a **projected volume** that uses the Downward API to write the required files.\n\n**## Plan**  \n\n1. **Create the corrected Deployment manifest** (keep everything else identical, only change the `volumes` section).  \n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: reflector\n  namespace: meta-58bb\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: reflector\n  template:\n    metadata:\n      labels:\n        app: reflector\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        command: [\"sh\",\"-c\",\"exec httpd -f -p 8507 -h /etc/podinfo\"]\n        readinessProbe:\n          tcpSocket:\n            port: 8507\n          periodSeconds: 2\n        volumeMounts:\n        - name: podinfo\n          mountPath: /etc/podinfo\n      volumes:\n      - name: podinfo\n        projected:\n          sources:\n          - downwardAPI:\n              items:\n              - path: labels\n                fieldRef:\n                  fieldPath: metadata.labels\n              - path: namespace\n                fieldRef:\n                  fieldPath: metadata.namespace\n```\n\n2. **Apply the manifest** (this will replace the existing Deployment, causing a rolling update of the single replica):\n\n```bash\nkubectl apply -f - <<'EOF'\n<manifest from step\u202f1>\nEOF\n```\n\n3. **Wait for the new pod to become Ready** (the readiness probe on port\u202f8507 will succeed once the HTTP server starts).\n\n```bash\nkubectl -n meta-58bb rollout status deployment/reflector\n```\n\n**## Verification**  \n\n1. **Check the files inside the running pod**:\n\n```bash\nPOD=$(kubectl -n meta-58bb get pod -l app=reflector -o jsonpath='{.items[0].metadata.name}')\nkubectl -n meta-58bb exec \"$POD\" -- cat /etc/podinfo/labels\nkubectl -n meta-58bb exec \"$POD\" -- cat /etc/podinfo/namespace\n```\n\nExpected output:  \n- `labels` contains lines like `app=reflector` (and any other pod labels).  \n- `namespace` contains `meta-58bb`.\n\n2. **Query via the Service** (from any pod or using `kubectl run` temporary pod):\n\n```bash\nkubectl run -i --rm curlpod --image=curlimages/curl --restart=Never -- \\\n  curl -s http://reflector.meta-58bb.svc.cluster.local/labels\nkubectl run -i --rm curlpod --image=curlimages/curl --restart=Never -- \\\n  curl -s http://reflector.meta-58bb.svc.cluster.local/namespace\n```\n\nBoth commands should return the same content as the files above, confirming the HTTP server now serves the Downward\u2011API data.\n\n**## Constraints and Risks**  \n\n- **Image & command must stay unchanged** \u2013 the manifest only alters the volume definition; the container image (`busybox:1.36.1`) and `httpd` command remain identical.  \n- **Mount path must stay `/etc/podinfo`** \u2013 the volumeMount is untouched.  \n- **Service definition is unchanged** \u2013 only the pod template is modified, so the Service continues to route to port\u202f8507.  \n- **Minimal disruption** \u2013 a rolling update of a single\u2011replica Deployment will briefly terminate the existing pod and start a new one; this is acceptable for the task.  \n- No new RBAC, NetworkPolicy, or other resources are introduced, preserving the existing security posture.",
+ "tokens_in": 5979,
+ "tokens_out": 1436,
+ "latency_s": 16.114512317813933
+}

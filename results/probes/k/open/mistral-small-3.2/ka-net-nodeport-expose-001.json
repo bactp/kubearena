@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-nodeport-expose-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15597,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `pastebin` Deployment is running with 2 ready replicas, but there is no Service exposing it. The containers are listening on port 8346, as indicated by the readiness probe in the Deployment specification. To make the `pastebin` application accessible, a Service of type `NodePort` needs to be created. The Service will forward traffic from port 80 to port 8346 on the pods.\n\n## Plan\n1. Create a Service named `pastebin-public` in the `pub-7ee9` namespace with the following specifications:\n   - Type: `NodePort`\n   - Service port: 80\n   - Target port: 8346 (the port the containers listen on)\n   - Node port: 30454\n\nThe YAML manifest for the Service would look like this:\n\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: pastebin-public\n  namespace: pub-7ee9\nspec:\n  type: NodePort\n  selector:\n    app: pastebin\n  ports:\n    - port: 80\n      targetPort: 8346\n      nodePort: 30454\n```\n\nApply the manifest using the following command:\n```sh\nkubectl apply -f pastebin-public-service.yaml\n```\n\n## Verification\n1. Check that the Service `pastebin-public` has been created and is running:\n   ```sh\n   kubectl get svc pastebin-public -n pub-7ee9\n   ```\n   Expected output:\n   ```\n   NAME              TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)        AGE\n   pastebin-public   NodePort   10.96.123.45   <none>        80:30454/TCP   10s\n   ```\n\n2. Verify that the Service has endpoints:\n   ```sh\n   kubectl get endpoints pastebin-public -n pub-7ee9\n   ```\n   Expected output should show the IPs of the `pastebin` pods:\n   ```\n   NAME              ENDPOINTS                          AGE\n   pastebin-public   192.168.193.134:8346,192.168.193.135:8346   20s\n   ```\n\n3. Test HTTP access to the Service by curling the NodePort:\n   ```sh\n   curl http://<node-ip>:30454\n   ```\n   Expected output:\n   ```\n   exposed-ok\n   ```\n\n## Constraints and risks\n- **Constraints**:\n  - Do not modify the existing `pastebin` Deployment.\n  - The Service must be of type `NodePort`.\n  - The Service must use port 80 and forward to the port the containers listen on (8346).\n  - The node port must be 30454.\n  - The Service must have ready endpoints and answer HTTP requests.\n\n- **Risks**:\n  - Ensure that the selector in the Service matches the labels of the `pastebin` pods (i.e., `app: pastebin`).\n  - Verify that the node port 30454 is not already in use by another Service.\n  - Ensure that the `pastebin` pods are in the `Running` state and the containers are ready before creating the Service.",
+ "tokens_in": 5778,
+ "tokens_out": 746,
+ "latency_s": 31.89655404072255
+}

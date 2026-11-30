@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-kubelet-apiserver-port-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21396,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`kubelet` on **w\u20111** repeatedly fails to register because it tries to contact the API server at `https://10.244.2.143:8443`.  \nThe control\u2011plane pod `kube-apiserver-cp-1` (shown in `kubectl get pods -n kube-system`) runs on **cp\u20111** and, by default, listens on **port\u202f6443**, not 8443. The connection\u2011refused errors therefore come from an **incorrect API\u2011server endpoint in `/etc/kubernetes/kubelet.conf`**. As long as the kubelet cannot talk to the API server, the node stays `NotReady` and receives the automatic `node.kubernetes.io/not-ready:NoSchedule` taint, which blocks the `relay` pod.\n\n**Root cause:** wrong port (8443) in the kubelet client configuration.\n\n---\n\n**## Plan**  \n\n1. **Confirm the API server is reachable on the correct port**  \n   ```bash\n   ssh w-1 -- sudo curl -k https://10.244.2.143:6443/healthz\n   ```\n   Expected output: `ok`.\n\n2. **Fix the kubelet configuration** \u2013 replace the wrong port with the correct one.  \n   ```bash\n   ssh w-1 -- sudo sed -i 's/:8443/:6443/g' /etc/kubernetes/kubelet.conf\n   ```\n\n3. **Reload the systemd unit (if it reads the file directly) and restart kubelet**  \n   ```bash\n   ssh w-1 -- sudo systemctl daemon-reload\n   ssh w-1 -- sudo systemctl restart kubelet\n   ```\n\n4. **Verify the kubelet is now able to register** \u2013 watch the logs briefly.  \n   ```bash\n   ssh w-1 -- sudo journalctl -u kubelet -f --no-pager | head -n 20\n   ```\n\n5. **(Optional) Ensure the change survives a reboot** \u2013 the edited file is static; no further action needed.\n\n---\n\n**## Verification**  \n\n1. **Node status**  \n   ```bash\n   kubectl get nodes w-1 -o wide\n   ```\n   Expected: `STATUS` = `Ready`.\n\n2. **Node taints** (the not\u2011ready taint should disappear)  \n   ```bash\n   kubectl describe node w-1 | grep -i taint\n   ```\n   Expected: no `node.kubernetes.io/not-ready` taint.\n\n3. **Pod scheduling** \u2013 the `relay` pod should now be placed on w\u20111.  \n   ```bash\n   kubectl get pod -n kcp-7ee9 -o wide\n   ```\n   Expected: `relay-\u2026` shows `NODE` = `w-1` and `STATUS` = `Running`.\n\n4. **Kubelet logs** \u2013 no more \u201cUnable to register node\u201d errors.  \n\n---\n\n**## Constraints and risks**  \n\n- **Do not delete or re\u2011register the node** \u2013 we only edit the existing kubelet config.  \n- **Do not cordon or drain the node** \u2013 the node must stay part of the cluster.  \n- **Preserve kubelet credentials** \u2013 the file is edited in\u2011place; certificates and keys remain unchanged.  \n- **Port change must match the actual apiserver listener** \u2013 verified in step\u202f1; if the apiserver were using a non\u2011standard port, the fix would need that value.  \n- The fix is a simple file edit; it survives reboots because `/etc/kubernetes/kubelet.conf` is persisted.  \n\nAfter these steps, **w\u20111** will report `Ready`, the `relay` pod will schedule onto it, and the cluster will function normally.",
+ "tokens_in": 7321,
+ "tokens_out": 1664,
+ "latency_s": 22.49092811718583
+}

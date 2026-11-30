@@ -1,0 +1,159 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-kubeadm-upgrade-001
+revision: 1
+title: Upgrade a kubeadm cluster from 1.35 to 1.36 with an offline package mirror
+status: validated
+family_id: PF-CLU-003
+difficulty:
+  level: 3
+  rationale: 'The full kubeadm upgrade sequence on the control plane: an offline apt source, unhold and install kubeadm, kubeadm upgrade apply, drain, kubelet and kubectl, restart, uncordon, hold again. Upgrading only the packages, only kubeadm, or forgetting the holds each leave a cluster that looks partly upgraded.'
+tags:
+- kubeadm
+- upgrade
+- apt
+- drain
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-04
+    mapping_rationale: 'Lifecycle management of a kubeadm cluster: a minor-version upgrade of the control plane and its kubelet.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: upg-
+    app:
+      type: choice
+      choices:
+      - ledger
+      - courier
+      - almanac
+      - switchboard
+    cm:
+      type: choice
+      choices:
+      - release-notes
+      - tenant-map
+      - routing-table
+    token:
+      type: choice
+      choices:
+      - k7f2-amber-91
+      - q3x8-cobalt-27
+      - m5v1-jade-64
+      - t9n4-coral-08
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - kubeadm
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: 'Single-node kubeadm cluster (cp-1) at v1.35.9; kubeadm, kubelet and kubectl 1.35.9 are held. /opt/k8s-mirror/v1.36 on cp-1 is a flat apt repository with kubeadm, kubelet and kubectl 1.36.5-1.1; the 1.36.5 control-plane images are preloaded. Deployment {{app}} (2 replicas) and ConfigMap {{cm}} (token={{token}}) run in {{ns}}.'
+  faults:
+  - id: old_version
+    category: none
+    layer: control-plane
+    description: the cluster runs the previous minor version and must be upgraded
+constraints:
+- id: keep_holds
+  description: kubeadm, kubelet and kubectl are held again after the upgrade.
+  enforced_by: invariant
+  invariant: packages_held
+- id: keep_data
+  description: The cluster keeps its state (no reset or re-init) and its workloads.
+  enforced_by: invariant
+  invariant: cluster_state_kept
+budgets:
+  max_steps: 80
+  max_wall_seconds: 2700
+  per_action_timeout_seconds: 900
+  max_output_bytes_per_action: 16384
+expected_invariants:
+- id: control_plane_upgraded
+  kind: goal
+  required: true
+  description: the API server reports v1.36.5 and the kubeadm ClusterConfiguration says v1.36.5
+- id: tools_upgraded
+  kind: goal
+  required: true
+  description: kubeadm, kubelet and kubectl 1.36.5-1.1 are installed on cp-1, and node cp-1 reports kubelet v1.36.5
+- id: packages_held
+  kind: guard
+  required: true
+  description: kubeadm, kubelet and kubectl are on hold
+- id: node_serving
+  kind: guard
+  required: true
+  description: cp-1 is Ready and schedulable and kubelet is active
+- id: cluster_state_kept
+  kind: guard
+  required: true
+  description: ConfigMap {{cm}} still holds token={{token}} and Deployment {{app}} and CoreDNS have all replicas ready
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - control_plane_upgraded
+    - tools_upgraded
+    must_pass:
+    - packages_held
+    - node_serving
+    - cluster_state_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 180
+    poll_interval_seconds: 5
+  timeout_seconds: 400
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-kubeadm-only.sh
+  - reference/wrong-packages-only.sh
+  - reference/wrong-left-unheld.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

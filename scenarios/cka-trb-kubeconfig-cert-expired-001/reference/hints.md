@@ -1,0 +1,4 @@
+# Hints
+1. Pods without any scheduling event point at the scheduler itself, not at the pods: `kubectl -n kube-system get pods` and the scheduler's log on the node (`/var/log/pods/kube-system_kube-scheduler-*/kube-scheduler/*.log`, or `sudo crictl logs`) tell what it complains about.
+2. The log is about its credentials. `sudo kubeadm certs check-expiration` lists the certificates kubeadm manages, including the ones embedded in the kubeconfig files `admin.conf`, `controller-manager.conf` and `scheduler.conf`, with their expiry.
+3. `sudo kubeadm certs renew scheduler.conf` writes a fresh client certificate into the file. The running scheduler read the file at start, so it must be started again: remove its container with `sudo crictl rm -f <id>` (the kubelet recreates it) or move its manifest away and back.

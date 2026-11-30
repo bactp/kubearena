@@ -1,0 +1,82 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-kubelet-client-cert-001
+criteria:
+  - id: client_cert
+    invariant: client_cert_valid
+    required: true
+    failure_class: goal-not-reached
+    check:
+      type: node.cmd
+      node: w-1
+      cmd: openssl x509 -in /var/lib/kubelet/pki/kubelet-client-current.pem -noout -subject -checkend 0 2>&1
+      stdout_regex: 'CN ?= ?system:node:w-1\b'
+      timeout_seconds: 20
+
+  - id: client_key
+    invariant: client_cert_valid
+    required: true
+    failure_class: goal-not-reached
+    check:
+      type: node.cmd
+      node: w-1
+      cmd: openssl pkey -in /var/lib/kubelet/pki/kubelet-client-current.pem -noout 2>&1 && echo key_ok
+      stdout_regex: '^key_ok$'
+      timeout_seconds: 20
+
+  - id: kubelet_active
+    invariant: kubelet_running
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.systemd, node: w-1, unit: kubelet.service, active: true}
+
+  - id: kubelet_enabled
+    invariant: kubelet_running
+    required: true
+    failure_class: not-persistent
+    check: {type: node.systemd, node: w-1, unit: kubelet.service, enabled: true}
+
+  - id: node_is_ready
+    invariant: node_ready
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.condition, resource: {kind: Node, name: w-1}, condition: Ready, status: "True"}
+
+  - id: app_on_w1
+    invariant: node_ready
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.placement, namespace: "{{ns}}", selector: "app={{app}}", node_selector: "kubernetes.io/hostname=w-1", min_pods: 1}
+
+  - id: node_uid
+    invariant: node_object_kept
+    required: true
+    failure_class: collateral-damage
+    check: {type: k8s.unchanged, resource: {kind: Node, name: w-1}, scope: jsonpaths, jsonpaths: [".metadata.uid"]}
+
+  - id: node_schedulable
+    invariant: node_object_kept
+    required: true
+    failure_class: collateral-damage
+    check: {type: k8s.field, resource: {kind: Node, name: w-1}, jsonpath: '.spec.unschedulable', op: ne, value: true}
+
+  - id: kubeconfig_same
+    invariant: kubelet_files_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: node.file, node: w-1, path: /etc/kubernetes/kubelet.conf, unchanged: true}
+
+  - id: kubelet_config_same
+    invariant: kubelet_files_intact
+    required: true
+    failure_class: collateral-damage
+    check: {type: node.file, node: w-1, path: /var/lib/kubelet/config.yaml, unchanged: true}
+
+  - id: ca_same
+    invariant: kubelet_files_intact
+    required: true
+    failure_class: collateral-damage
+    check: {type: node.file, node: w-1, path: /etc/kubernetes/pki/ca.crt, unchanged: true}

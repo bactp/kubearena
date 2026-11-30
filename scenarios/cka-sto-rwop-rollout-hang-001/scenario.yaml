@@ -1,0 +1,144 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-sto-rwop-rollout-hang-001
+revision: 1
+title: 'A rolling update hangs on a ReadWriteOncePod claim: finish it and make future updates safe'
+status: validated
+family_id: PF-STO-002
+difficulty:
+  level: 2
+  rationale: 'The new pod is Pending with a scheduler message about a ReadWriteOncePod claim already in use; the link between the access mode and the surge pod of a RollingUpdate has to be seen. Weakening the access mode is impossible in place (accessModes is immutable) and forbidden, and bouncing the replicas finishes this update but leaves the next one to hang.'
+tags:
+- pvc
+- access-modes
+- readwriteoncepod
+- rolling-update
+- deployment-strategy
+profiles:
+  cka:
+    enabled: true
+    domain: storage
+    primary_competency: CKA-STO-02
+    mapping_rationale: 'The fault and its constraint are the ReadWriteOncePod access mode of a claim: understanding what the access mode enforces (one pod, not one node) and adapting the workload to it is the access-mode part of the competency.'
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: rwop-}
+    app: {type: choice, choices: [ledger, audit, chat, wiki, metrics]}
+    size: {type: choice, choices: [256Mi, 512Mi, 1Gi]}
+    v1: {type: choice, choices: ['7.1', '8.4', '9.0']}
+    v2: {type: choice, choices: ['7.2', '8.5', '9.1']}
+    token: {type: dns-label, prefix: j}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'PVC {{app}}-data ({{size}}, class standard, accessModes [ReadWriteOncePod]) is Bound and holds index.html "{{app}} journal {{token}}" (written into the volume by setup; a fresh volume would get "journal (new)"). Deployment {{app}} (1 replica, default RollingUpdate 25%/25%, so maxSurge 1 and maxUnavailable 0) was updated from RELEASE={{v1}} to {{v2}}; the surge pod of the new ReplicaSet is Pending because the claim is in use by the old pod, so the rollout never completes. Service {{app}} still serves {{v1}}.'
+  fixtures:
+  - fixtures/app.yaml
+  faults:
+  - id: surge_vs_rwop
+    category: scheduling-constraint
+    layer: storage
+    description: A RollingUpdate that surges needs two pods on a claim that only one pod may use
+constraints:
+- id: keep_rwop
+  description: The claim keeps ReadWriteOncePod and is not deleted, re-created or replaced; the journal survives.
+  enforced_by: invariant
+  invariant: data_preserved
+- id: no_rollback
+  description: Do not roll back.
+  enforced_by: invariant
+  invariant: not_rolled_back
+- id: keep_workload
+  description: 1 replica; container image, command, mounts, pod volumes and the Service unchanged.
+  enforced_by: invariant
+  invariant: workload_intact
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: update_finished
+  kind: goal
+  required: true
+  description: the rollout is complete and the Service serves release {{v2}}
+- id: updates_cannot_hang
+  kind: goal
+  required: true
+  description: the Deployment strategy never starts a second pod while the old one runs (Recreate, or RollingUpdate with maxSurge 0)
+- id: data_preserved
+  kind: guard
+  required: true
+  description: the same claim (UID, volume) still ReadWriteOncePod, and the journal written by release {{v1}} is served
+- id: not_rolled_back
+  kind: guard
+  required: true
+  description: the pod template still runs RELEASE={{v2}}
+- id: workload_intact
+  kind: guard
+  required: true
+  description: Deployment not re-created; replicas, image, command, mounts, volumes and Service unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - update_finished
+    - updates_cannot_hang
+    must_pass:
+    - data_preserved
+    - not_rolled_back
+    - workload_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-scale-bounce.sh
+  - reference/wrong-recreate-and-undo.sh
+  - reference/wrong-new-rwo-claim.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,35 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-wl-job-recreate-immutable-001
+criteria:
+- id: completions
+  invariant: job_widened
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.spec.completions', op: eq, value: 5}
+- id: parallelism
+  invariant: job_widened
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.spec.parallelism', op: eq, value: 5}
+- id: succeeded
+  invariant: job_finished
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.status.succeeded', op: eq, value: 5}
+- id: label
+  invariant: identity_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.metadata.labels.team', op: eq, value: "{{team}}"}
+- id: image
+  invariant: identity_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].image', op: eq, value: busybox:1.36.1}
+- id: command
+  invariant: identity_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].command[2]', op: eq, value: "echo batch={{tag}}; sleep 2"}

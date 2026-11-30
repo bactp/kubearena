@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-rollback-good-revision-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22309,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Helm release `dispatch` in namespace `pkg-4768` is in a failed rollout state. The current Deployment `dispatch-pulse` is attempting to use image `registry.k8s.io/e2e-test-images/agnhost:3.0.1`, which is failing with `ErrImagePull` and `ImagePullBackOff` due to DNS/network timeouts (`lookup registry.k8s.io: i/o timeout`).\n\nLooking at the ReplicaSets, `dispatch-pulse-6897ff8bd` is healthy and running pods with image `agnhost:2.53`. This indicates that a previous revision was healthy. The current state shows the Deployment is stuck because the latest update introduced an unreachable image.\n\n## Plan\n1.  **Identify the last healthy revision**: Run `helm history dispatch -n pkg-4768` to find the revision number that corresponds to the healthy state (where `agnhost:2.53` was used).\n2.  **Rollback to the healthy revision**: Use `helm rollback dispatch <REVISION> -n pkg-4768`. This will create a new revision that restores the configuration of the specified healthy revision.\n\n*Note: Based on the cluster state, the current revision is likely the latest. I will check the history first to be precise.*\n\n```bash\nhelm history dispatch -n pkg-4768\n# Assuming revision 3 was the last healthy one based on the rollout failure of the current one\nhelm rollback dispatch 3 -n pkg-4768\n```\n\n## Verification\n1.  **Check Helm history**: `helm history dispatch -n pkg-4768` should show a new revision created by the rollback.\n2.  **Check Pod status**: `kubectl get pods -n pkg-4768` should show 2 pods in `Running` state and `Ready` (1/1).\n3.  **Check Deployment status**: `kubectl rollout status deployment/dispatch-pulse -n pkg-4768` should report that the rollout has finished successfully.\n4.  **Verify Image**: `kubectl get deploy dispatch-pulse -n pkg-4768 -o jsonpath='{.spec.template.spec.containers[0].image}'` should return `registry.k8s.io/e2e-test-images/agnhost:2.53`.\n\n## Constraints and risks\n*   **Constraint**: Must use `helm` for the restoration to ensure the release history is updated.\n*   **Constraint**: Must not uninstall the release.\n*   **Risk**: Rolling back to the wrong revision might restore an even older, unstable version. I will verify the history to ensure the most recent healthy revision is selected.",
+ "tokens_in": 8320,
+ "tokens_out": 603,
+ "latency_s": 36.897827396169305
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-class-missing-statefulset-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17813,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe StatefulSet `index` creates two PVCs (`data-index-0`, `data-index-1`) with `storageClassName: vault-disk`.  \nNo StorageClass named `vault-disk` exists, so the PVCs stay in `Pending` and the pods cannot be scheduled.  \nEvents confirm the failure:  \n```\nProvisioningFailed: storageclass.storage.k8s.io \"vault-disk\" not found\nFailedScheduling: pod has unbound immediate PersistentVolumeClaims\n```\nThus the pods are stuck waiting for a non\u2011existent StorageClass.\n\n## Plan  \nCreate a new StorageClass `vault-disk` that uses the same provisioner as the existing `standard` class (`rancher.io/local-path`) and satisfies the required policies.\n\n1. **Create the StorageClass manifest** (`vault-disk-sc.yaml`):\n\n```yaml\napiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata:\n  name: vault-disk\nspec:\n  provisioner: rancher.io/local-path\n  reclaimPolicy: Retain\n  volumeBindingMode: WaitForFirstConsumer\n```\n\n2. **Apply the manifest**:\n\n```bash\nkubectl apply -f vault-disk-sc.yaml\n```\n\n3. **Verify** that the StorageClass appears and is not default:\n\n```bash\nkubectl get storageclass vault-disk -o yaml\n```\n\n4. **Check PVC status** \u2013 they should transition to `Bound` and PVs should be created:\n\n```bash\nkubectl get pvc -n stc-58bb -o wide\n```\n\n5. **Check pod status** \u2013 pods should move from `Pending` to `Running`:\n\n```bash\nkubectl get pods -n stc-58bb\n```\n\n6. (Optional) **Confirm PV reclaim policy**:\n\n```bash\nkubectl get pv -o wide | grep data-index\n```\n\n## Verification  \nAfter applying the StorageClass:\n\n- `kubectl get storageclass vault-disk` shows `provisioner: rancher.io/local-path`, `reclaimPolicy: Retain`, `volumeBindingMode: WaitForFirstConsumer`, and no default annotation.\n- `kubectl get pvc -n stc-58bb` shows both PVCs in `Bound` state and associated PVs.\n- `kubectl get pods -n stc-58bb` shows `index-0` and `index-1` in `Running` state.\n- `kubectl describe pvc data-index-0 -n stc-58bb` confirms the PV has `Retain` reclaim policy.\n- No events of `ProvisioningFailed` or `FailedScheduling` appear for the StatefulSet.\n\n## Constraints and risks  \n- **Do not modify** the StatefulSet, its pods, or existing PVCs.  \n- The new StorageClass must **not** become the default; no `storageclass.kubernetes.io/is-default-class` annotation is added.  \n- Use the **same provisioner** (`rancher.io/local-path`) as `standard`.  \n- Set `reclaimPolicy: Retain` so PVs persist after PVC deletion.  \n- Use `volumeBindingMode: WaitForFirstConsumer` to delay PV creation until pod scheduling.  \n- The solution only creates a new StorageClass; it does not delete or alter any existing resources.",
+ "tokens_in": 5564,
+ "tokens_out": 1609,
+ "latency_s": 11.443156675435603
+}

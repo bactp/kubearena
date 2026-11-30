@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-session-affinity-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19418,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `session` Service is a plain `ClusterIP` with `sessionAffinity: None`.  \n* Because the Service load\u2011balances each request across the three pods, the in\u2011memory cart stored on the first pod a client hits is lost when the next request is sent to a different pod.  \n* There is also no way to reach the Service from outside the cluster \u2013 only the internal ClusterIP (10.108.181.32) exists.\n\n**Root cause:** missing client\u2011IP\u2011based session affinity and missing external (node) port.\n\n---\n\n**## Plan**  \n\nPatch the existing Service (do **not** delete/re\u2011create) to:\n\n1. Enable client\u2011IP affinity for exactly **7200\u202fs**.  \n2. Change the Service type to **NodePort** and assign **nodePort: 31519** (within the default 30000\u201132767 range).  \n3. Keep the current name (`session`), selector, ports, and the allocated `clusterIP`.\n\n```bash\n# 1\u20113 in a single patch\nkubectl -n cart-7ee9 patch service session --type=merge -p '\n{\n  \"spec\": {\n    \"sessionAffinity\": \"ClientIP\",\n    \"sessionAffinityConfig\": {\n      \"clientIP\": {\n        \"timeoutSeconds\": 7200\n      }\n    },\n    \"type\": \"NodePort\",\n    \"ports\": [\n      {\n        \"name\": \"http\",\n        \"port\": 80,\n        \"targetPort\": 8346,\n        \"protocol\": \"TCP\",\n        \"nodePort\": 31519\n      }\n    ]\n  }\n}'\n```\n\n*The patch only updates fields; the Service\u2019s `clusterIP` remains unchanged.*\n\n---\n\n**## Verification**  \n\n1. **Inspect the Service definition**\n\n   ```bash\n   kubectl -n cart-7ee9 get svc session -o yaml\n   ```\n\n   Expected snippets:\n   ```yaml\n   spec:\n     type: NodePort\n     sessionAffinity: ClientIP\n     sessionAffinityConfig:\n       clientIP:\n         timeoutSeconds: 7200\n     ports:\n     - name: http\n       port: 80\n       targetPort: 8346\n       nodePort: 31519\n   ```\n\n2. **Check that the Service still has the original ClusterIP**\n\n   ```bash\n   kubectl -n cart-7ee9 get svc session -o jsonpath='{.spec.clusterIP}'\n   ```\n   Should output `10.108.181.32`.\n\n3. **Test external reachability**\n\n   From any workstation (or from the node itself for quick test):\n\n   ```bash\n   curl -s http://<node\u2011IP>:31519/\n   ```\n   The response should be the hostname of the pod (e.g., `session-865675d4fd-gsjh9`).  \n\n4. **Validate stickiness**\n\n   Run two consecutive curls from the same client IP:\n\n   ```bash\n   for i in {1..2}; do curl -s http://<node\u2011IP>:31519/; echo; done\n   ```\n\n   Both outputs must be identical (same hostname), confirming that the same pod handled both requests.  \n\n   Wait **>7200\u202fs** (or change the client IP) and repeat; a different pod may be selected, showing the timeout is respected.\n\n---\n\n**## Constraints and Risks**  \n\n| Requirement | How it is satisfied |\n|-------------|---------------------|\n| Keep 3 replicas | No change to Deployment. |\n| Keep Service name (`session`) | Patch modifies in\u2011place; name unchanged. |\n| Keep existing ClusterIP | Patch does not touch `clusterIP`; it persists. |\n| No deletion/re\u2011creation of Service | Using `kubectl patch` updates the object. |\n| Exact stickiness duration (7200\u202fs) | `sessionAffinityConfig.clientIP.timeoutSeconds` set to 7200. |\n| External access on node port 31519 with same stickiness | Service type changed to `NodePort` with `nodePort: 31519`; affinity applies to all Service traffic. |\n\n**Risks**  \n* Changing the Service type may momentarily disrupt in\u2011cluster traffic, but the ClusterIP remains functional, so most clients continue to work.  \n* Selecting a nodePort that collides with another Service would cause a conflict; 31519 is within the default range and not currently used (verified with `kubectl get svc -A -o wide`).  \n\nAll other resources (Deployments, Pods, etc.) remain untouched.",
+ "tokens_in": 5978,
+ "tokens_out": 1487,
+ "latency_s": 20.05739633925259
+}

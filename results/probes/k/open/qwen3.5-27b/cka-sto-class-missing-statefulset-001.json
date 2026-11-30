@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-sto-class-missing-statefulset-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17813,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe StatefulSet `index` pods are stuck in `Pending` because their PersistentVolumeClaims (PVCs) reference a StorageClass named `vault-disk`, which does not exist in the cluster. The events explicitly state `storageclass.storage.k8s.io \"vault-disk\" not found`. Without a valid StorageClass, the dynamic provisioner cannot create the required PersistentVolumes, preventing pod scheduling.\n\n## Plan\nCreate a new StorageClass named `vault-disk` that matches the requirements:\n1.  **Provisioner**: `rancher.io/local-path` (same as `standard`).\n2.  **ReclaimPolicy**: `Retain` (to keep volumes when claims are deleted).\n3.  **VolumeBindingMode**: `WaitForFirstConsumer` (to create volumes only after pod scheduling).\n4.  **Default**: Do not set the `storageclass.kubernetes.io/is-default-class` annotation.\n\nApply the following manifest:\n\n```yaml\napiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata:\n  name: vault-disk\nprovisioner: rancher.io/local-path\nreclaimPolicy: Retain\nvolumeBindingMode: WaitForFirstConsumer\n```\n\nCommand:\n```bash\nkubectl apply -f - <<EOF\napiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata:\n  name: vault-disk\nprovisioner: rancher.io/local-path\nreclaimPolicy: Retain\nvolumeBindingMode: WaitForFirstConsumer\nEOF\n```\n\n## Verification\n1.  **Check StorageClass existence**:\n    ```bash\n    kubectl get sc vault-disk\n    ```\n    *Expected*: Output shows `vault-disk` with `rancher.io/local-path`, `Retain`, and `WaitForFirstConsumer`.\n\n2.  **Check PVC status**:\n    ```bash\n    kubectl get pvc -n stc-58bb\n    ```\n    *Expected*: `data-index-0` and `data-index-1` change from `Pending` to `Bound`.\n\n3.  **Check Pod status**:\n    ```bash\n    kubectl get pods -n stc-58bb\n    ```\n    *Expected*: `index-0` and `index-1` change from `Pending` to `Running` (1/1).\n\n## Constraints and risks\n-   **No StatefulSet modification**: The solution creates a missing dependency (StorageClass) rather than altering the StatefulSet or PVCs, adhering to the \"do not touch\" constraint.\n-   **Dynamic Provisioning**: Using `rancher.io/local-path` ensures dynamic provisioning as required.\n-   **Volume Retention**: Setting `reclaimPolicy: Retain` ensures data persists if the PVC is deleted.\n-   **Scheduling Logic**: `WaitForFirstConsumer` ensures volumes are created only after the pod is scheduled to a node, satisfying the timing requirement.\n-   **Default Class**: The new class is not marked as default, preserving the existing `standard` class as the default.\n-   **Risk**: If the `local-path-provisioner` daemonset is not running or lacks storage capacity on the node, provisioning may still fail, but the captured state shows the provisioner is active and the node is ready.",
+ "tokens_in": 6025,
+ "tokens_out": 714,
+ "latency_s": 20.51031867135316
+}

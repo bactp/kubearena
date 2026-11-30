@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-sch-taint-toleration-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21286,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `forecast` Deployment pods are Pending because they lack a **toleration** for the node's taint.\nThe target node `w-1` has the label `dedicated=research` and the taint `dedicated=research:NoSchedule`.\nThe pods correctly have a `nodeSelector: dedicated=research`, which matches the node. However, the scheduler rejects the placement because the pods do not tolerate the `NoSchedule` taint on that node. The other two nodes (`cp-1`, `w-2`) are rejected because they do not match the node selector.\n\n## Plan\nAdd a toleration to the `forecast` Deployment spec to allow scheduling on the tainted node.\n\n```bash\nkubectl patch deployment forecast -n ded-58bb --type=json -p='[{\"op\": \"add\", \"path\": \"/spec/template/spec/tolerations\", \"value\": [{\"key\": \"dedicated\", \"operator\": \"Equal\", \"value\": \"research\", \"effect\": \"NoSchedule\"}]}]'\n```\n\n## Verification\n1. Check pod status to ensure they are no longer Pending:\n   ```bash\n   kubectl get pods -n ded-58bb\n   ```\n   *Expected:* Both pods show `Running` and are assigned to node `w-1`.\n\n2. Verify the toleration was applied:\n   ```bash\n   kubectl get deployment forecast -n ded-58bb -o jsonpath='{.spec.template.spec.tolerations}'\n   ```\n   *Expected:* Output includes the `dedicated=research:NoSchedule` toleration.\n\n3. Confirm the node taint remains intact (as required):\n   ```bash\n   kubectl describe node w-1 | grep Taints\n   ```\n   *Expected:* `dedicated=research:NoSchedule` is still present.\n\n## Constraints and risks\n- **Constraint:** The node's taint (`dedicated=research:NoSchedule`) must remain in place. The fix adds a toleration to the pod, not a removal of the taint.\n- **Constraint:** The pods must run *only* on the `research` node. The existing `nodeSelector` ensures this; adding the toleration does not change the selector logic.\n- **Risk:** If the toleration key or value is mistyped, pods will remain Pending. The command uses exact values from the node description (`key: dedicated`, `value: research`, `effect: NoSchedule`).",
+ "tokens_in": 6714,
+ "tokens_out": 528,
+ "latency_s": 16.26915635727346
+}

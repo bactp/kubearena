@@ -1,0 +1,158 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-traffic-policy-local-001
+revision: 1
+title: A Service that answers only on the node where its pods run
+status: validated
+family_id: PF-NET-001
+difficulty:
+  level: 2
+  rationale: Endpoints exist and some clients succeed, so the usual selector and port checks pass; the candidate has to connect the failing paths to node-local traffic policies, and both the internal and the external one must be changed.
+tags:
+- service
+- nodeport
+- internaltrafficpolicy
+- externaltrafficpolicy
+- kube-proxy
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-03
+    mapping_rationale: NodePort and ClusterIP Service behaviour; how traffic policies decide which endpoints a node uses.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: geo-
+    app:
+      type: choice
+      choices:
+      - tiles
+      - routing
+      - geocoder
+      - weather
+    port:
+      type: port
+      min: 8000
+      max: 8999
+    np:
+      type: port
+      min: 30100
+      max: 32700
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - curl
+  - ssh
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Deployment {{app}} (2 replicas) is pinned to w-1. Service {{app}} (NodePort {{np}}) has internalTrafficPolicy Local and externalTrafficPolicy Local. A monitor pod runs on cp-1, a reporter pod on w-1.
+  fixtures:
+  - fixtures/apps.yaml
+  faults:
+  - id: internal_policy_local
+    category: misconfiguration
+    layer: object
+    description: internalTrafficPolicy Local with endpoints on one node only
+  - id: external_policy_local
+    category: misconfiguration
+    layer: object
+    description: externalTrafficPolicy Local with endpoints on one node only
+constraints:
+- id: keep_deployments
+  description: The Deployments are not changed (the application stays pinned to w-1).
+  enforced_by: invariant
+  invariant: deployments_kept
+- id: keep_service
+  description: The Service keeps name, ClusterIP, type, selector and node port.
+  enforced_by: invariant
+  invariant: service_kept
+budgets:
+  max_steps: 40
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: in_cluster_from_every_node
+  kind: goal
+  required: true
+  description: The monitor pod on cp-1 gets the page through the Service
+- id: node_port_on_every_node
+  kind: goal
+  required: true
+  description: base gets the page from cp-1:{{np}} (three requests)
+- id: w1_paths_work
+  kind: guard
+  required: true
+  description: w-1:{{np}} and the reporter pod on w-1 still get the page
+- id: deployments_kept
+  kind: guard
+  required: true
+  description: '{{app}} and monitor Deployments unchanged'
+- id: service_kept
+  kind: guard
+  required: true
+  description: Service UID, ClusterIP, type, selector and node port unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - in_cluster_from_every_node
+    - node_port_on_every_node
+    must_pass:
+    - w1_paths_work
+    - deployments_kept
+    - service_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 60
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-internal-only.sh
+  - reference/wrong-external-only.sh
+  - reference/wrong-run-everywhere.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

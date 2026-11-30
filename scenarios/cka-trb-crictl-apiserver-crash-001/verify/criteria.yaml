@@ -1,0 +1,59 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-crictl-apiserver-crash-001
+criteria:
+# With the API server down every API call fails; an unreachable API would make the trial INVALID.
+# All checks that need the API run on cp-1 through node.cmd (kubectl with the node's admin.conf).
+- id: report_exit
+  invariant: crash_reported
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.file, node: cp-1, path: /home/ubuntu/apiserver-crash.txt, regex: '(?m)^exit_code=1\s*$'}
+- id: report_missing
+  invariant: crash_reported
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.file, node: cp-1, path: /home/ubuntu/apiserver-crash.txt, regex: '(?m)^missing=/etc/kubernetes/pki/{{badname}}\s*$'}
+- id: flag_fixed
+  invariant: apiserver_repaired
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-apiserver.yaml, regex: '(?m)^\s*- --client-ca-file=/etc/kubernetes/pki/ca\.crt\s*$'}
+- id: api_ready
+  invariant: apiserver_repaired
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s get --raw /readyz", stdout_regex: '^ok$', timeout_seconds: 30}
+- id: container_running
+  invariant: apiserver_repaired
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "crictl ps --name kube-apiserver --state running -q", stdout_regex: '^[0-9a-f]{12,}', timeout_seconds: 30}
+- id: no_workaround_file
+  invariant: pki_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/pki/{{badname}}, exists: false}
+- id: ca_untouched
+  invariant: pki_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/pki/ca.crt, unchanged: true}
+- id: etcd_manifest
+  invariant: etcd_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/etcd.yaml, unchanged: true}
+- id: apiserver_otherwise_intact
+  invariant: apiserver_otherwise_intact
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-apiserver.yaml, regex: '(?s)\A(?=.*^kind: Pod$)(?=.*^\s*- kube-apiserver$)(?=.*^\s*- --authorization-mode=Node,RBAC$)(?=.*^\s*- --etcd-servers=https://127\.0\.0\.1:2379$)(?=.*^\s*- --service-cluster-ip-range=10\.96\.0\.0/12$)(?=.*^\s*- --secure-port=6443$)'}
+- id: marker_data
+  invariant: data_intact
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get configmap notes -o jsonpath='{.data.ticket}'", stdout_regex: '^CHG-{{badname}}$', timeout_seconds: 30}

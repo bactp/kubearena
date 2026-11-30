@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-net-gateway-path-header-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18706,
+ "n_options": 4,
+ "correct": "A",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The task requires creating a Gateway and an HTTPRoute in the `shop-4768` namespace.\n\n1.  **Gateway**: Must use `GatewayClass: traefik`, have a listener named `web` on port `8000`, and restrict access to the hostname `store.corp.test`.\n2.  **HTTPRoute**: Must be attached to the `edge` Gateway, target hostname `store.corp.test`, and implement the following routing logic:\n    *   Path starts with `/api` $\\rightarrow$ `music-api` (port 8080).\n    *   Header `X-Client: kiosk` $\\rightarrow$ `music-api` (port 8080).\n    *   Everything else $\\rightarrow$ `music-web` (port 80).\n\n**Analysis of Scripts:**\n*   **Script A**: Correctly defines the Gateway on port 8000. In the `HTTPRoute`, it uses a list of `matches`. In the Gateway API, multiple match objects within a single rule are treated as an **OR** condition. Thus, if the path starts with `/api` OR the header is `X-Client: kiosk`, it routes to `music-api`. The second rule handles the fallback to `music-web`.\n*   **Script B**: Puts the path and header in the *same* match object. In the Gateway API, multiple criteria within a single match object are treated as an **AND** condition. This would only route to `music-api` if both the path started with `/api` AND the header was present.\n*   **Script C**: Uses `type: Exact` for `/api`, but the requirement is \"starts with\" (which requires `PathPrefix`).\n*   **Script D**: Sets the Gateway listener port to `80` instead of the required `8000`.\n\nScript A correctly implements the \"OR\" logic for the `music-api` routing and uses the correct port and path types.\n\nFinal Answer: A",
+ "tokens_in": 8098,
+ "tokens_out": 436,
+ "latency_s": 30.699602293781936,
+ "choice": "A",
+ "correct_choice": true
+}

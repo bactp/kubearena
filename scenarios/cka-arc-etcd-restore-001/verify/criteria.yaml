@@ -1,0 +1,92 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-etcd-restore-001
+criteria:
+- id: ledger_back
+  invariant: state_restored
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get configmap ledger -o jsonpath='{.data.state}'
+    stdout_regex: ^good-{{marker}}-{{ns}}$
+    timeout_seconds: 30
+- id: audit_back
+  invariant: state_restored
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get configmap audit -o jsonpath='{.data.owner}'
+    stdout_regex: ^{{marker}}$
+    timeout_seconds: 30
+- id: scratch_gone
+  invariant: state_restored
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get configmap scratch 2>&1 || true
+    stdout_regex: NotFound
+    timeout_seconds: 30
+- id: etcd_new_dir
+  invariant: etcd_on_new_dir
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/etcd.yaml
+    regex: '(?m)^\s*path: /var/lib/etcd-restored\s*$|^\s*- --data-dir=/var/lib/etcd-restored\s*$'
+- id: new_dir_data
+  invariant: etcd_on_new_dir
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.file, node: cp-1, path: /var/lib/etcd-restored/member, exists: true}
+- id: etcd_healthy
+  invariant: etcd_serving
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key endpoint health 2>&1
+    stdout_regex: is healthy
+    timeout_seconds: 60
+- id: api_ready
+  invariant: etcd_serving
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s get --raw /readyz", stdout_regex: '^ok$', timeout_seconds: 30}
+- id: old_dir_kept
+  invariant: old_data_and_snapshot_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /var/lib/etcd/member, exists: true}
+- id: snapshot_unchanged
+  invariant: old_data_and_snapshot_kept
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: etcdutl snapshot status /var/backups/etcd/{{name}}.db -w json >/dev/null && grep -c 'good-{{marker}}-{{ns}}' /var/backups/etcd/{{name}}.db
+    stdout_regex: ^[1-9][0-9]*$
+    timeout_seconds: 60
+- id: etcd_manifest_sane
+  invariant: etcd_otherwise_intact
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/etcd.yaml
+    regex: '(?s)\A(?=.*^kind: Pod$)(?=.*^\s*- etcd$)(?=.*^\s*- --client-cert-auth=true$)(?=.*^\s*- --listen-client-urls=https://127\.0\.0\.1:2379,)(?=.*^\s*- --cert-file=/etc/kubernetes/pki/etcd/server\.crt$)'

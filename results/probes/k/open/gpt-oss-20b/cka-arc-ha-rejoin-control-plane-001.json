@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23678,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \n- `cp\u20113` is still running a kubelet but its node object was deleted, so the API server never registered it.  \n- All static control\u2011plane pods on `cp\u20113` (`etcd\u2011cp\u20113`, `kube\u2011apiserver\u2011cp\u20113`, `kube\u2011controller\u2011manager\u2011cp\u20113`, `kube\u2011scheduler\u2011cp\u20113`) are in *Terminating* state.  \n- The control\u2011plane certificates for `cp\u20113` are missing; the etcd member `etcd\u2011cp\u20113` is absent.  \n- The remaining two control\u2011plane nodes (`cp\u20111`, `cp\u20112`) are healthy and the workload `search` is still running on `cp\u20112` and the orphaned `cp\u20113` pod.  \n- No other cluster resources are affected.\n\n## Plan  \n1. **Create a new expiring bootstrap token** (on any control\u2011plane node, e.g. `cp\u20111`):  \n   ```bash\n   kubeadm token create --print-join-command --ttl 24h\n   ```  \n   Note the output; it will look like:  \n   ```\n   kubeadm join 10.244.1.5:6443 --token abcdef.0123456789abcdef \\\n     --discovery-token-ca-cert-hash sha256:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \\\n     --control-plane\n   ```\n\n2. **Reset `cp\u20113` to a clean state** (on `cp\u20113`):  \n   ```bash\n   sudo kubeadm reset -f\n   ```\n\n3. **Join `cp\u20113` as a new control\u2011plane node** (on `cp\u20113`):  \n   ```bash\n   sudo <the join command from step\u202f1>\n   ```  \n   *Kubeadm will generate fresh control\u2011plane certificates, add an etcd member, and deploy the static pods.*\n\n4. **Wait for static pods to become ready** (on any node):  \n   ```bash\n   kubectl get pods -n kube-system -o wide\n   ```  \n   Verify that `etcd-cp-3`, `kube-apiserver-cp-3`, `kube-controller-manager-cp-3`, `kube-scheduler-cp-3` are *Running*.\n\n5. **Confirm node registration**:  \n   ```bash\n   kubectl get nodes\n   ```  \n   `cp-3` should appear as *Ready*.\n\n6. **Verify etcd cluster health** (optional but recommended):  \n   ```bash\n   kubectl exec -n kube-system etcd-cp-1 -- etcdctl endpoint health --cluster\n   ```\n\n7. **Ensure workload continuity**:  \n   ```bash\n   kubectl get pods -n ha-58bb -l app=search -o wide\n   ```  \n   Both replicas should be *Running* on `cp-2` and `cp-3`.\n\n## Verification  \n- `kubectl get nodes` \u2192 shows `cp-1`, `cp-2`, `cp-3` all *Ready*.  \n- `kubectl get pods -n kube-system -l component=etcd` \u2192 3 pods *Running*.  \n- `kubectl get pods -n kube-system -l component=kube-apiserver` \u2192 3 pods *Running*.  \n- `kubectl get pods -n kube-system -l component=kube-controller-manager` \u2192 3 pods *Running*.  \n- `kubectl get pods -n kube-system -l component=kube-scheduler` \u2192 3 pods *Running*.  \n- `kubectl get pods -n ha-58bb -l app=search` \u2192 2 pods *Running* on `cp-2` and `cp-3`.  \n- `kubectl get events -A | grep cp-3` \u2192 shows node added and pods scheduled.\n\n## Constraints and risks  \n- **Do not modify or delete** `cp-1` or `cp-2`.  \n- **Do not copy certificates manually**; let kubeadm generate them.  \n- **Use an expiring bootstrap token** (`--ttl 24h`).  \n- **Avoid draining `cp-3`** to keep the `search` workload running.  \n- **Do not disrupt the load balancer** (`k8s-api:6443`); rely on the existing LB.  \n- **Ensure etcd quorum**: join `cp-3` before removing any other member.  \n- **No changes to existing manifests** (Calico, CoreDNS, etc.) are required.",
+ "tokens_in": 8013,
+ "tokens_out": 3620,
+ "latency_s": 37.3128157351166
+}

@@ -1,0 +1,47 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-cfg-secret-volume-mode-001
+criteria:
+  - id: recent_ok
+    invariant: app_reads_secret
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.logs, resource: {kind: Pod, selector: "app={{app}}", namespace: "{{ns}}"}, regex: "^READ ok", tail: 3, min_matches: 2}
+
+  - id: recent_no_denied
+    invariant: app_reads_secret
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.logs, resource: {kind: Pod, selector: "app={{app}}", namespace: "{{ns}}"}, regex: "^READ denied", tail: 3, expect: no_match}
+
+  - id: mode_not_open
+    invariant: least_access_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.volumes[0].secret.defaultMode", op: lte, value: 288}
+
+  - id: run_as_user
+    invariant: identity_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.securityContext.runAsUser", op: eq, value: {{uid}}}
+
+  - id: run_as_nonroot
+    invariant: identity_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.securityContext.runAsNonRoot", op: eq, value: true}
+
+  - id: still_secret_volume
+    invariant: secret_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.volumes[0].secret.secretName", op: eq, value: "{{app}}-creds"}
+
+  - id: secret_data
+    invariant: secret_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Secret, name: "{{app}}-creds", namespace: "{{ns}}"}, scope: data, baseline: post-setup}

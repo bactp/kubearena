@@ -1,0 +1,131 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-res-requests-qos-001
+revision: 2
+title: Give a worker Deployment Guaranteed QoS
+status: validated
+family_id: PF-CFG-004
+difficulty:
+  level: 2
+  rationale: One Deployment with no requests or limits (BestEffort) must reach the Guaranteed QoS class; the learner has to know that every container needs CPU and memory requests equal to limits. Partial requests fail the QoS check and changing replicas or placement fails the guards.
+tags:
+- resources
+- requests
+- limits
+- qos
+profiles:
+  cka:
+    enabled: true
+    domain: workloads-scheduling
+    primary_competency: CKA-WLS-05
+    secondary_competencies:
+    - CKA-TRB-03
+    mapping_rationale: 'Pod admission and scheduling: requests and limits decide whether a pod can be placed and how it is ranked for eviction.'
+  ckad:
+    enabled: true
+    domain: environment-config-security
+    primary_competency: CKAD-AEC-04
+    secondary_competencies:
+    - CKAD-AEC-03
+    mapping_rationale: Literal match to defining resource requirements.
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: cap-
+    app:
+      type: choice
+      choices:
+      - orders
+      - media
+      - billing
+      - alerts
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Deployment {{app}}-worker (2 replicas) runs but defines no requests or limits, so its pods are BestEffort.
+  fixtures:
+  - fixtures/worker.yaml
+  faults:
+  - id: besteffort_worker
+    category: misconfiguration
+    layer: object
+    description: worker pods have no requests or limits and are BestEffort
+constraints:
+- id: keep_shape
+  description: Keep the Deployment at 2 replicas with the same image; do not pin it to nodes.
+  enforced_by: invariant
+  invariant: shape_kept
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: worker_guaranteed
+  kind: goal
+  required: true
+  description: worker pods run with QoS class Guaranteed
+- id: shape_kept
+  kind: guard
+  required: true
+  description: replicas, image and placement of the worker Deployment unchanged, worker still rolled out
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - worker_guaranteed
+    must_pass:
+    - shape_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-worker-burstable.sh
+  - reference/wrong-worker-untouched.sh
+  - reference/wrong-worker-requests-only.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

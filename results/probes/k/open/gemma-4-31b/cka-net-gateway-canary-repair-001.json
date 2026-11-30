@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-gateway-canary-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23273,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `HTTPRoute` in namespace `team-5687` is not being accepted by the `Gateway` in namespace `gateway-infra`. The `HTTPRoute` status shows `reason: NotAllowedByListeners`.\n\nThe root cause is the `allowedRoutes` configuration on the Gateway's listener:\n```yaml\nallowedRoutes:\n  namespaces:\n    from: Same\n```\nThis restricts the Gateway to only accept routes from its own namespace (`gateway-infra`). To allow the `profile` route from `team-5687` while adhering to the platform team's security rule, the Gateway must be updated to allow routes from namespaces with the label `gateway-access=shared`, and the `team-5687` namespace must be labeled accordingly.\n\n## Plan\n1. **Label the team namespace** to grant it access to the shared gateway:\n   ```bash\n   kubectl label namespace team-5687 gateway-access=shared\n   ```\n\n2. **Update the Gateway listener** to admit routes from namespaces with that specific label:\n   ```bash\n   kubectl patch gateway shared -n gateway-infra --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/listeners/0/allowedRoutes/namespaces/from\", \"value\": \"Selector\"}]'\n   kubectl patch gateway shared -n gateway-infra --type='json' -p='[{\"op\": \"add\", \"path\": \"/spec/listeners/0/allowedRoutes/namespaces/selector\", \"value\": {\"matchLabels\": {\"gateway-access\": \"shared\"}}}]'\n   ```\n\n## Verification\n1. **Check the HTTPRoute status**:\n   ```bash\n   kubectl get httproute profile -n team-5687 -o jsonpath='{.status.parents[0].conditions[?(@.type==\"Accepted\")].status}'\n   ```\n   Expected output: `True`\n\n2. **Test the connectivity**:\n   ```bash\n   curl -H 'Host: profile.svc.corp.test' http://cp-1:30080/\n   ```\n   Expected output: A successful response (200 OK) from either the stable or canary service.\n\n## Constraints and risks\n- **Constraints**: Must not modify the `HTTPRoute`, `Services`, or `Deployments`. Must not move the route to `gateway-infra`. Must not open the Gateway to all namespaces (`from: All`).\n- **Risks**: Modifying the Gateway listener affects all routes attached to it. However, since we are moving from `Same` to a `Selector`, only namespaces with the correct label will be admitted, maintaining the requested security posture.",
+ "tokens_in": 8263,
+ "tokens_out": 579,
+ "latency_s": 34.28453869186342
+}

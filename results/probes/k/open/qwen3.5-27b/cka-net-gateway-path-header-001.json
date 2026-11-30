@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-gateway-path-header-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18706,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster has the necessary backend Services (`music-web`, `music-api`) and the `traefik` GatewayClass installed. However, the namespace `shop-4768` is missing the required Gateway API resources: a `Gateway` object to expose the Traefik controller on port 8000, and an `HTTPRoute` to define the routing logic (path-based and header-based) to the backend services. Without these, traffic hitting the node port 30080 will not be routed to the applications.\n\n## Plan\n1. Create the `Gateway` resource `edge` in `shop-4768` referencing `traefik` GatewayClass, listening on port 8000, and restricting to `store.corp.test`.\n2. Create the `HTTPRoute` resource `music-routes` in `shop-4768` attached to the `edge` Gateway. It will define three rules:\n   - Rule 1: Match header `X-Client: kiosk` -> `music-api`.\n   - Rule 2: Match path prefix `/api` -> `music-api`.\n   - Rule 3: Match all (default) -> `music-web`.\n\n**Manifests to apply:**\n\n```yaml\napiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata:\n  name: edge\n  namespace: shop-4768\nspec:\n  gatewayClassName: traefik\n  listeners:\n  - name: web\n    protocol: HTTP\n    port: 8000\n    hostname: store.corp.test\n---\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: music-routes\n  namespace: shop-4768\nspec:\n  parentRefs:\n  - name: edge\n  hostnames:\n  - store.corp.test\n  rules:\n  - matches:\n    - headers:\n      - type: Exact\n        name: X-Client\n        value: kiosk\n    backendRefs:\n    - name: music-api\n      port: 8080\n  - matches:\n    - path:\n        type: PathPrefix\n        value: /api\n    backendRefs:\n    - name: music-api\n      port: 8080\n  - backendRefs:\n    - name: music-web\n      port: 80\n```\n\nApply with: `kubectl apply -f -` (piping the YAML above).\n\n## Verification\nRun the following commands from the workstation:\n\n1. **Check Gateway status:**\n   `kubectl get gateway edge -n shop-4768 -o jsonpath='{.status.listeners[0].conditions[?(@.type==\"Accepted\")].status}'`\n   *Expected:* `True`\n\n2. **Test API path routing:**\n   `curl -H 'Host: store.corp.test' http://cp-1:30080/api/orders/7`\n   *Expected:* Response from `music-api` (hostname or specific API content).\n\n3. **Test Header routing:**\n   `curl -H 'Host: store.corp.test' -H 'X-Client: kiosk' http://cp-1:30080/`\n   *Expected:* Response from `music-api`.\n\n4. **Test Default routing:**\n   `curl -H 'Host: store.corp.test' http://cp-1:30080/`\n   *Expected:* Response from `music-web`.\n\n## Constraints and risks\n- **Do not modify** existing Services or Deployments; only create Gateway and HTTPRoute.\n- The Gateway must use port **8000** (internal) which maps to node port **30080**.\n- Routing logic must strictly follow: Header `X-Client: kiosk` takes precedence or is evaluated alongside path; `/api` prefix goes to API; everything else to Web.\n- The `hostname` field in the Gateway listener and HTTPRoute must be `store.corp.test` to ensure the `Host` header check works.",
+ "tokens_in": 6513,
+ "tokens_out": 901,
+ "latency_s": 26.28101447597146
+}

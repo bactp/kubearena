@@ -1,0 +1,71 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ckad-deploy-bluegreen-preview-swap-001
+criteria:
+  - id: green_three_ready
+    invariant: green_ready
+    required: true
+    settle: true
+    failure_class: constraint-violation
+    check: {type: k8s.count, resource: {kind: Pod, selector: "app={{app}},slot=green", namespace: "{{ns}}"}, field_filter: ".status.containerStatuses[0].ready==true", op: eq, value: 3}
+
+  - id: prod_serves_green
+    invariant: production_on_green
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: net.http
+      from: {namespace: ka-probe}
+      url: "http://{{app}}.{{ns}}.svc.cluster.local/"
+      expect: reachable
+      status: 200
+      body_regex: '^green-{{v2}}\s*$'
+      attempts: 6
+      timeout_seconds: 3
+
+  - id: preview_serves_blue
+    invariant: preview_on_blue
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: net.http
+      from: {namespace: ka-probe}
+      url: "http://{{app}}-preview.{{ns}}.svc.cluster.local/"
+      expect: reachable
+      status: 200
+      body_regex: '^blue-{{v1}}\s*$'
+      attempts: 6
+      timeout_seconds: 3
+
+  - id: blue_three_ready
+    invariant: blue_kept
+    required: true
+    settle: true
+    failure_class: constraint-violation
+    check: {type: k8s.count, resource: {kind: Pod, selector: "app={{app}},slot=blue", namespace: "{{ns}}"}, field_filter: ".status.containerStatuses[0].ready==true", op: eq, value: 3}
+
+  - id: blue_unchanged
+    invariant: blue_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}-blue", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.replicas, .spec.template], baseline: post-setup}
+
+  - id: green_container_same
+    invariant: green_release_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}-green", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.replicas, .spec.template.metadata.labels, ".spec.template.spec.containers[0].image", ".spec.template.spec.containers[0].command", ".spec.template.spec.containers[0].env"], baseline: post-setup}
+
+  - id: prod_svc_same
+    invariant: services_preserved
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.clusterIP, .spec.ports], baseline: post-setup}
+
+  - id: preview_svc_same
+    invariant: services_preserved
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: "{{app}}-preview", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.clusterIP, .spec.ports], baseline: post-setup}

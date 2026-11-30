@@ -1,0 +1,124 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-sto-pvc-create-mount-001
+revision: 1
+title: Create a claim, mount it in a Deployment and prove data survives a pod restart
+status: validated
+family_id: PF-STO-004
+difficulty:
+  level: 2
+  rationale: 'The claim and the volume wiring both need a manifest; the persistence proof requires the pod to be replaced, which an emptyDir or an unused claim does not survive.'
+tags:
+- pvc
+- deployment
+- volume
+- persistence
+- manifest
+profiles:
+  cka:
+    enabled: true
+    domain: storage
+    primary_competency: CKA-STO-03
+    mapping_rationale: 'Creating a PersistentVolumeClaim from the default class and using it from a workload.'
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-04
+    mapping_rationale: 'Using a persistent volume from a Pod, and showing it outlives the Pod.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: pv-}
+    app: {type: choice, choices: [journal, tracker, uploads, notes]}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Namespace {{ns}} is empty; the cluster has a default StorageClass.'
+  faults:
+  - id: missing_storage
+    category: missing-resource
+    layer: storage
+    description: 'no claim and no workload'
+constraints:
+- id: no_host_storage
+  description: 'Use a PersistentVolumeClaim; hostPath and emptyDir do not count.'
+  enforced_by: invariant
+  invariant: claim_is_mounted
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: claim_bound
+  kind: goal
+  required: true
+  description: 'A 2Gi ReadWriteOnce claim {{app}}-data is Bound'
+- id: claim_is_mounted
+  kind: goal
+  required: true
+  description: 'Deployment {{app}} mounts the claim at /data and is ready'
+- id: data_survived_restart
+  kind: goal
+  required: true
+  description: 'The log of the replacement pod shows the file written by the first pod'
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - claim_bound
+    - claim_is_mounted
+    - data_survived_restart
+    must_pass:
+      []
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-emptydir.sh
+  - reference/wrong-hostpath.sh
+  - reference/wrong-no-restart.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

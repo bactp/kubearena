@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-hosts-records-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16174,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nCoreDNS is the only DNS service used by pods. Its current `Corefile` only forwards all queries (`forward . /etc/resolv.conf`) after handling the built\u2011in `kubernetes` plugin. There are no static entries for the two external machines, so pods cannot resolve `historian.corp.lan` or `badge.corp.lan`. Adding the entries via the `hosts` plugin (or `rewrite`) is the standard way to make arbitrary names resolvable for *all* pods without touching individual workloads.\n\n**## Plan**  \n\n1. **Create an updated CoreDNS ConfigMap** (add a `hosts` block before the `forward` block).  \n   ```yaml\n   apiVersion: v1\n   kind: ConfigMap\n   metadata:\n     name: coredns\n     namespace: kube-system\n   data:\n     Corefile: |\n       .:53 {\n           errors\n           health {\n              lameduck 5s\n           }\n           ready\n           kubernetes cluster.local in-addr.arpa ip6.arpa {\n              pods insecure\n              fallthrough in-addr.arpa ip6.arpa\n              ttl 30\n           }\n           # ---- static entries for external machines ----\n           hosts {\n               10.106.7.10 historian.corp.lan\n               10.106.7.20 badge.corp.lan\n               fallthrough\n           }\n           # ------------------------------------------------\n           prometheus :9153\n           forward . /etc/resolv.conf {\n              max_concurrent 1000\n           }\n           cache 30 {\n              disable success cluster.local\n              disable denial cluster.local\n           }\n           loop\n           reload\n           loadbalance\n       }\n   ```\n\n   Apply it:  \n   ```bash\n   kubectl apply -f - <<'EOF'\n   <the manifest above>\n   EOF\n   ```\n\n2. **Force CoreDNS pods to reload the new configuration** (a rolling restart is safest).  \n   ```bash\n   kubectl rollout restart deployment coredns -n kube-system\n   ```\n\n   *Optional*: watch rollout status:  \n   ```bash\n   kubectl rollout status deployment coredns -n kube-system\n   ```\n\n3. **Confirm the ConfigMap was updated** (debug step).  \n   ```bash\n   kubectl -n kube-system get configmap coredns -o yaml | grep -A5 \"hosts {\"\n   ```\n\n**## Verification**  \n\n1. **Test from a running pod** (e.g., the existing `scanner` pod).  \n   ```bash\n   kubectl exec -n plant-7ee9 -ti pod/scanner-64bb4fb857-n7gm5 -- sh -c \"nslookup historian.corp.lan && nslookup badge.corp.lan && nslookup kubernetes.default.svc.cluster.local\"\n   ```\n   Expected output snippets:  \n   ```\n   Name:   historian.corp.lan\n   Address: 10.106.7.10\n\n   Name:   badge.corp.lan\n   Address: 10.106.7.20\n\n   Name:   kubernetes.default.svc.cluster.local\n   Address: 10.96.0.1   # (or whatever the cluster IP is)\n   ```\n\n2. **Check that unrelated names still forward** (e.g., `google.com`).  \n   ```bash\n   kubectl exec -n plant-7ee9 pod/scanner-64bb4fb857-n7gm5 -- nslookup google.com\n   ```\n   Should return an external IP, confirming the forwarder is intact.\n\n3. **Ensure CoreDNS pods are healthy**.  \n   ```bash\n   kubectl -n kube-system get pods -l k8s-app=kube-dns\n   ```\n   All pods should be `READY 1/1` and `STATUS Running`.\n\n**## Constraints and Risks**  \n\n- **Do not modify any workload** (no `/etc/hosts` changes, no pod restarts other than CoreDNS).  \n- **Preserve existing DNS behavior**: the `fallthrough` directive inside the `hosts` block guarantees that queries not matched here continue to the `kubernetes` plugin and then the `forward` plugin, keeping `kubernetes.default.svc.cluster.local`, service names, and external lookups functional.  \n- **Avoid CoreDNS downtime**: the ConfigMap edit is atomic; a rolling restart of the Deployment ensures at least one CoreDNS replica remains serving.  \n- **Syntax correctness**: a malformed `Corefile` would cause CoreDNS pods to crash\u2011loop. The manifest above follows the official plugin order (`hosts` before `forward`).  \n- **Future pods** automatically inherit the new DNS entries because they use the cluster\u2019s DNS service.  \n\nWith these steps, every pod\u2014current and future\u2014will resolve `historian.corp.lan` \u2192 `10.106.7.10` and `badge.corp.lan` \u2192 `10.106.7.20` while all other DNS functionality remains unchanged.",
+ "tokens_in": 5268,
+ "tokens_out": 1435,
+ "latency_s": 18.550465335138142
+}

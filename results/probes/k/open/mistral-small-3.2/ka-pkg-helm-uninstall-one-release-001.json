@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-uninstall-one-release-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19227,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `pkg-58bb` contains two Helm releases, `trial-batch` and `main-line`, both deployed from the same chart. The `trial-batch` release is no longer needed and must be completely removed, including its Deployment, Service, and all Helm release history. The `main-line` release, its pods, and the ConfigMap `handover-notes` must remain untouched, and the namespace must stay intact.\n\n## Plan\n1. **Uninstall the Helm release**: Use the `helm uninstall` command to remove the `trial-batch` release. This will delete the associated Kubernetes resources and remove the release from Helm's history.\n   ```sh\n   helm uninstall trial-batch -n pkg-58bb\n   ```\n2. **Purge the release history**: Use the `helm purge` command to ensure that no history of the `trial-batch` release remains in Helm.\n   ```sh\n   helm purge trial-batch -n pkg-58bb\n   ```\n\n## Verification\n1. **Check Helm releases**: Verify that the `trial-batch` release is no longer listed in Helm.\n   ```sh\n   helm list -n pkg-58bb\n   ```\n   Expected output should not include `trial-batch`.\n2. **Check Kubernetes resources**: Verify that the Deployment and Service associated with `trial-batch` have been removed.\n   ```sh\n   kubectl get all -n pkg-58bb\n   ```\n   Expected output should not include any resources labeled with `app.kubernetes.io/instance=trial-batch`.\n3. **Check ConfigMap and namespace**: Verify that the `handover-notes` ConfigMap and the namespace `pkg-58bb` are still present and untouched.\n   ```sh\n   kubectl get configmap handover-notes -n pkg-58bb\n   kubectl get ns pkg-58bb\n   ```\n   Expected output should show the ConfigMap and the namespace as existing and unchanged.\n\n## Constraints and risks\n- **Do not affect `main-line` release**: Ensure that the `main-line` release, its pods, and the associated Service remain untouched.\n- **Do not delete the namespace**: The namespace `pkg-58bb` must stay intact.\n- **Do not delete the `handover-notes` ConfigMap**: This ConfigMap must remain in the namespace.\n- **Risk of accidental deletion**: Ensure that the commands are targeted correctly to avoid deleting the wrong resources. Double-check the namespace and release names before executing the commands.",
+ "tokens_in": 6569,
+ "tokens_out": 545,
+ "latency_s": 22.433269283734262
+}

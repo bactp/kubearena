@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-wffc-nodename-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21809,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe PVC `snapshots-data` uses the default StorageClass **standard** whose `volumeBindingMode` is **WaitForFirstConsumer**.  \nThe Deployment pins its pod to a node with the field `nodeName: cp-1`. When a pod is created with an explicit `nodeName`, the scheduler is bypassed, so the PVC controller never sees a *scheduled* consumer and therefore does not trigger the local\u2011path provisioner. The PVC stays in **Pending** and the pod remains in **ContainerCreating** \u2192 the Service has no endpoints.\n\n**## Plan**  \n\n1. **Remove the hard\u2011coded `nodeName`** from the pod template.  \n2. **Add a node selector** that forces the pod to be scheduled on `cp-1` while still going through the scheduler (required for WaitForFirstConsumer).  \n3. Let the Deployment roll out a new ReplicaSet; the PVC will be recognized as a first consumer, the local\u2011path provisioner will create a PV, the PVC will become **Bound**, and the pod will start.\n\n```bash\n# 1\u20112. Patch the Deployment in one atomic JSON\u2011Patch operation\nkubectl -n wfc-58bb patch deployment snapshots \\\n  --type=json -p='[\n    {\"op\":\"remove\",\"path\":\"/spec/template/spec/nodeName\"},\n    {\"op\":\"add\",\"path\":\"/spec/template/spec/nodeSelector\",\"value\":{\"kubernetes.io/hostname\":\"cp-1\"}}\n  ]'\n\n# 3. Wait for the rollout to finish\nkubectl -n wfc-58bb rollout status deployment snapshots\n```\n\n**## Verification**  \n\n```bash\n# PVC should be bound\nkubectl -n wfc-58bb get pvc snapshots-data -o wide\n\n# Pod should be Running and attached to the node cp-1\nkubectl -n wfc-58bb get pod -l app=snapshots -o wide\n\n# Service should have an endpoint (the pod IP)\nkubectl -n wfc-58bb get endpoints snapshots\n\n# Optional: curl the service via the cluster IP to see the page\nkubectl -n wfc-58bb exec -ti $(kubectl -n wfc-58bb get pod -l app=snapshots -o jsonpath='{.items[0].metadata.name}') -- curl -s http://10.100.2.171\n```\n\nExpected results:  \n\n* `snapshots-data` shows **Bound** with a provisioned PV.  \n* The pod `snapshots-\u2026` shows **Running**, `NODE` column = `cp-1`.  \n* `ENDPOINTS` for service `snapshots` lists the pod IP.  \n* The curl returns the string `snapshots store ready` (or the generated index.html).\n\n**## Constraints and risks**  \n\n* **Do not create PVs manually** \u2013 we rely on the dynamic provisioner.  \n* **Do not edit the PVC** \u2013 the patch only touches the Deployment.  \n* **Do not modify container image, command, volume mounts, or the Service** \u2013 unchanged.  \n* The only change is removing `nodeName` and adding a `nodeSelector`, which still guarantees the pod runs exclusively on `cp-1` while allowing the scheduler to trigger provisioning.  \n* Rolling update may briefly terminate the existing pod; this is acceptable because the application is a single replica and no external traffic is required during the fix.",
+ "tokens_in": 6804,
+ "tokens_out": 1741,
+ "latency_s": 23.155754260718822
+}

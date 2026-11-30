@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-egress-dns-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16617,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the egress NetworkPolicy `client-egress` which only allows traffic to port 8346/TCP, but the `recipes` Service is exposed on port 80/TCP. The `client` pods are unable to reach the `recipes` Service by name because the NetworkPolicy does not permit egress traffic to the correct port.\n\n## Plan\nTo fix this, we need to update the `client-egress` NetworkPolicy to allow egress traffic to port 80/TCP, which is the port used by the `recipes` Service. We can do this by updating the `ports` field in the NetworkPolicy to include port 80.\n\n```yml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: client-egress\nspec:\n  podSelector:\n    matchLabels:\n      app: client\n  egress:\n  - to:\n    - podSelector:\n        matchLabels:\n          app: recipes\n    ports:\n    - 80\n  policyTypes:\n  - Egress\n```\n\n## Verification\nAfter updating the NetworkPolicy, we can verify that the `client` pods can reach the `recipes` Service by name by running a command from within a `client` pod. For example, we can use `curl` to test the connection:\n\n```bash\nkubectl exec -it <client-pod-name> -- curl http://recipes\n```\n\nThis should return the contents of the `recipes` Service's index.html file, indicating that the connection was successful.\n\n## Constraints and risks\nThe task requires that the `client` pods remain unable to reach the `metrics` Service, so we must ensure that the updated NetworkPolicy does not allow egress traffic to the `metrics` Service. We must also avoid replacing the existing NetworkPolicy with an allow-all rule, as this would compromise the security of the cluster. By updating the `client-egress` NetworkPolicy to allow egress traffic to port 80/TCP, we can ensure that the `client` pods can reach the `recipes` Service by name while maintaining the existing security constraints.",
+ "tokens_in": 5178,
+ "tokens_out": 444,
+ "latency_s": 28.083650279790163
+}

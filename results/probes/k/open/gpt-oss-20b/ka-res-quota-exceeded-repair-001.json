@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-quota-exceeded-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19743,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Deployment `exporter` requests **limits.memory=2\u202fGi** and **requests.cpu=600\u202fm** per pod.  \nThe namespace `team\u201158bb` has a `ResourceQuota` named `compute` that allows only **limits.memory=1\u202fGi** and **requests.cpu=500\u202fm** in total.  \nWith 4 replicas the quota is exceeded (8\u202fGi vs 1\u202fGi, 2.4\u202fW vs 0.5\u202fW), so the ReplicaSet cannot create any pods \u2013 all creation attempts fail with *\u201cexceeded quota\u201d* events.  \n\n## Plan  \n1. **Reduce per\u2011pod resources** so that the total stays within the quota.  \n   * Set `limits.memory` to **250\u202fMi** (4\u202f\u00d7\u202f250\u202fMi\u202f=\u202f1\u202fGi).  \n   * Set `requests.cpu` to **125\u202fm** (4\u202f\u00d7\u202f125\u202fm\u202f=\u202f500\u202fm).  \n   * Keep `limits.cpu` at 600\u202fm and `requests.memory` at 64\u202fMi (unchanged).  \n2. Patch the existing Deployment to apply the new resource limits/requests.  \n\n```bash\nkubectl -n team-58bb patch deployment exporter \\\n  --type=json \\\n  -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/resources\",\"value\":{\"limits\":{\"cpu\":\"600m\",\"memory\":\"250Mi\"},\"requests\":{\"cpu\":\"125m\",\"memory\":\"64Mi\"}}}]'\n```\n\n3. Verify that the ReplicaSet now creates pods and that no quota\u2011exceeded events appear.\n\n## Verification  \n```bash\n# 1. Check deployment spec\nkubectl -n team-58bb describe deployment exporter | grep -A4 \"Resources\"\n\n# 2. Ensure no FailedCreate events\nkubectl -n team-58bb get events | grep -i failedcreate\n# (should return nothing)\n\n# 3. Wait for pods to be running\nkubectl -n team-58bb get pods -w\n# All 4 pods should reach STATUS=Running\n\n# 4. Confirm quota usage\nkubectl -n team-58bb describe resourcequota compute\n# limits.memory used should be 1Gi, requests.cpu used 500m\n```\n\n## Constraints and risks  \n* **Do not modify or delete** the `compute` ResourceQuota.  \n* Keep the Deployment at **4 replicas** \u2013 only resource values are changed.  \n* The patch must not introduce syntax errors; a wrong JSON path would leave the Deployment unchanged.  \n* After patching, the ReplicaSet will delete the old pods and create new ones; ensure the node has sufficient capacity for the new limits (250\u202fMi memory per pod).  \n* No other resources (services, network policies, etc.) are affected.",
+ "tokens_in": 6245,
+ "tokens_out": 1546,
+ "latency_s": 12.784533884376287
+}

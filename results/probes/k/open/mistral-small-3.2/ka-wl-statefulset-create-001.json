@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-statefulset-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12733,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `stg-58bb` currently has a headless Service named `eventlog` that selects pods with the label `app=eventlog`. However, there are no StatefulSets, Deployments, or other workloads creating pods with this label. The task requires creating a StatefulSet named `eventlog` with specific configurations to ensure it integrates correctly with the existing Service.\n\n## Plan\n1. **Create the StatefulSet Manifest**: Write a manifest for the StatefulSet `eventlog` in the namespace `stg-58bb` with the following specifications:\n   - 3 replicas.\n   - Pods must be started one at a time, in order, with each pod being Ready before the next is created.\n   - Pods must carry the label `app=eventlog`.\n   - One container named `server` with the image `busybox:1.36.1` running the specified command.\n   - Each pod must own a separate 1Gi ReadWriteOnce volume named `data` mounted at `/data`.\n\n2. **Apply the Manifest**: Use `kubectl apply -f` to create the StatefulSet in the cluster.\n\nHere is the manifest for the StatefulSet:\n\n```yaml\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: eventlog\n  namespace: stg-58bb\nspec:\n  serviceName: eventlog\n  replicas: 3\n  selector:\n    matchLabels:\n      app: eventlog\n  template:\n    metadata:\n      labels:\n        app: eventlog\n    spec:\n      containers:\n      - name: server\n        image: busybox:1.36.1\n        command:\n        - sh\n        - -c\n        - 'hostname > /data/id; mkdir -p /srv; hostname > /srv/index.html; exec httpd -f -p 8507 -h /srv'\n        ports:\n        - containerPort: 8507\n          name: http\n        volumeMounts:\n        - name: data\n          mountPath: /data\n  volumeClaimTemplates:\n  - metadata:\n      name: data\n    spec:\n      accessModes: [ \"ReadWriteOnce\" ]\n      resources:\n        requests:\n          storage: 1Gi\n```\n\n## Verification\n1. **Check StatefulSet Creation**: Verify that the StatefulSet has been created and is running:\n   ```sh\n   kubectl get statefulset -n stg-58bb\n   ```\n   Expected output should show the `eventlog` StatefulSet with 3 desired replicas.\n\n2. **Check Pods**: Verify that the pods are created and in the Ready state:\n   ```sh\n   kubectl get pods -n stg-58bb\n   ```\n   Expected output should show three pods named `eventlog-0`, `eventlog-1`, and `eventlog-2` with status `Running`.\n\n3. **Check DNS Resolution**: Verify that each pod is resolvable as `eventlog-N.eventlog.stg-58bb.svc.cluster.local`:\n   ```sh\n   kubectl run -it --rm --restart=Never dns-test --image=busybox:1.36.1 -- nslookup eventlog-0.eventlog.stg-58bb.svc.cluster.local\n   kubectl run -it --rm --restart=Never dns-test --image=busybox:1.36.1 -- nslookup eventlog-1.eventlog.stg-58bb.svc.cluster.local\n   kubectl run -it --rm --restart=Never dns-test --image=busybox:1.36.1 -- nslookup eventlog-2.eventlog.stg-58bb.svc.cluster.local\n   ```\n   Expected output should show the respective IP addresses of the pods.\n\n## Constraints and Risks\n- **Do Not Modify the Service**: The existing headless Service `eventlog` must not be modified. The StatefulSet must integrate with this Service.\n- **Orderly Pod Creation**: Pods must be created one at a time, in order, and each must be Ready before the next is created. This is ensured by the `serviceName` field in the StatefulSet specification.\n- **Volume Claims**: Each pod must have its own 1Gi ReadWriteOnce volume named `data`. This is handled by the `volumeClaimTemplates` in the StatefulSet specification.\n- **Label Consistency**: Pods must carry the label `app=eventlog` to be selected by the Service. This is specified in the pod template metadata.",
+ "tokens_in": 5061,
+ "tokens_out": 979,
+ "latency_s": 34.49987032637
+}

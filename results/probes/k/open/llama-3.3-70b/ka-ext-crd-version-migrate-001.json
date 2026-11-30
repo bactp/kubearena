@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-ext-crd-version-migrate-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13842,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe CustomResourceDefinition (CRD) for `tickets.nimbus.kubearena.example` has two versions: `v1alpha1` and `v1`. Currently, `v1alpha1` is the storage version and is being served, while `v1` is also being served but is not the storage version. The task requires that `v1` becomes the storage version and remains served, while `v1alpha1` is no longer served and is not the storage version. The root cause of the issue is the need to update the CRD to reflect the changes in the versioning of the custom resource.\n\n## Plan\nTo update the CRD, we will patch the existing CRD with the new version information. The ordered steps are:\n1. Create a patch file (`patch.yaml`) with the updated version information:\n```yml\nspec:\n  versions:\n  - name: v1alpha1\n    schema:\n      openAPIV3Schema:\n        properties:\n          spec:\n            properties:\n              title:\n                type: string\n            type: object\n        type: object\n    served: false\n    storage: false\n  - name: v1\n    schema:\n      openAPIV3Schema:\n        properties:\n          spec:\n            properties:\n              priority:\n                type: integer\n              title:\n                type: string\n            type: object\n        type: object\n    served: true\n    storage: true\n```\n2. Apply the patch to the CRD using the following command:\n```bash\nkubectl patch crd tickets.nimbus.kubearena.example -p \"$(cat patch.yaml)\"\n```\n\n## Verification\nTo verify that the task is complete, we can run the following command:\n```bash\nkubectl get crd tickets.nimbus.kubearena.example -o yaml\n```\nThe output should show that `v1` is now the storage version and is being served, while `v1alpha1` is no longer served and is not the storage version. Additionally, we can check that the five existing Tickets in namespace `ops-58bb` are still present:\n```bash\nkubectl get tickets -n ops-58bb\n```\n\n## Constraints and risks\nThe requirements of the task are to update the CRD without deleting and re-creating it. The main risk is that the patch operation may fail or cause unintended changes to the CRD, which could affect the existing Tickets in the `ops-58bb` namespace. To mitigate this risk, it is essential to carefully review the patch file and test the patch operation in a non-production environment before applying it to the production cluster.",
+ "tokens_in": 4628,
+ "tokens_out": 543,
+ "latency_s": 33.383542065508664
+}

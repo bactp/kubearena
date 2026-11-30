@@ -1,0 +1,4 @@
+# Hints
+1. A mirror pod is named `<pod>-<node>`: `{{name}}-cp-1` means the kubelet of `cp-1` found a manifest for it. Which directory a kubelet reads is not always `/etc/kubernetes/manifests`: it is `staticPodPath` in the file given by the kubelet's `--config` flag (`ps -ef | grep kubelet`, usually `/var/lib/kubelet/config.yaml`).
+2. On `w-1` the kubelet watches a different directory than the one the agent manifest was copied to. Compare `staticPodPath` with where `{{name}}.yaml` actually is; `ls` that directory to see the other static pods running there.
+3. Move `{{name}}.yaml` into `w-1`'s static pod directory, and remove the stray copy from `/etc/kubernetes/manifests` on `cp-1` (deleting the mirror pod with kubectl is not enough: the kubelet recreates it). The kubelets pick the changes up by themselves.

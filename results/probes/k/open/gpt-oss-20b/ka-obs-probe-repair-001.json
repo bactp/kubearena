@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-obs-probe-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23224,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe pods run `httpd` on port\u202f8253 and expose two files:  \n* `/healthz` \u2013 written by the init command (`echo ok > /tmp/w/healthz`)  \n* `/index.html` \u2013 written as `up`.  \n\nThe readiness probe is configured to hit **/ready** (`path: /ready`).  \nSince the container never serves that path, the probe returns 404, so the pod never becomes Ready and the Service has no ready endpoints.  \nThe liveness probe (tcp\u2011socket on 8253) is fine.\n\n## Plan  \n1. **Patch the Deployment** to change the readiness probe path from `/ready` to `/healthz`.  \n   ```bash\n   kubectl -n hc-58bb patch deployment sitemap \\\n     --type=json \\\n     -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/readinessProbe/httpGet/path\",\"value\":\"/healthz\"}]'\n   ```\n   *This keeps the existing liveness probe and all other settings unchanged.*\n\n2. **Verify the rollout** (optional but recommended).  \n   ```bash\n   kubectl -n hc-58bb rollout status deployment/sitemap\n   ```\n\n## Verification  \n1. Check pod status \u2013 both should be Ready.  \n   ```bash\n   kubectl -n hc-58bb get pods\n   ```\n   Expected output:  \n   ```\n   NAME                        READY   STATUS    RESTARTS   AGE\n   sitemap-98bb7d5fd-f78fs     1/1     Running   0          <time>\n   sitemap-98bb7d5fd-s8q95     1/1     Running   0          <time>\n   ```\n\n2. Confirm Service endpoints.  \n   ```bash\n   kubectl -n hc-58bb get endpoints sitemap\n   ```\n   Expected output:  \n   ```\n   NAME      ENDPOINTS\n   sitemap   192.168.193.141:8253,192.168.193.142:8253\n   ```\n\n3. (Optional) Test the readiness URL.  \n   ```bash\n   kubectl -n hc-58bb exec -it $(kubectl -n hc-58bb get pod -l app=sitemap -o jsonpath='{.items[0].metadata.name}') -- curl -s http://localhost:8253/healthz\n   ```\n   Should return `ok`.\n\n## Constraints and risks  \n* Must preserve both readiness and liveness probes.  \n* Do not alter the Service, Deployment replicas, or image.  \n* The patch only changes the readiness probe path; no downtime beyond the brief pod restart.  \n* No other resources (network policies, ConfigMaps, etc.) are affected.",
+ "tokens_in": 7338,
+ "tokens_out": 835,
+ "latency_s": 7.1386814676225185
+}

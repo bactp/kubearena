@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-image-modify-save-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16480,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe current `orbit` Deployment pulls `base:5000/orbit:1.8.4`.  \n* The image runs as root and has no `MODE` environment variable.  \n* The task requires a new image that defaults to UID\u202f1500 and `MODE=batch`, but the tag `1.8.4` must stay unchanged because other teams still deploy that tag.  \n* The Deployment must not set `securityContext` or `env`; the defaults must come from the image.  \n* The registry is a plain\u2011HTTP local registry on `base:5000`; no internet is available.\n\n## Plan  \n1. **Pull the original image on the workstation**  \n   ```bash\n   podman pull base:5000/orbit:1.8.4\n   ```\n\n2. **Create a minimal Dockerfile that inherits the original image**  \n   ```bash\n   cat > Dockerfile <<'EOF'\n   FROM base:5000/orbit:1.8.4\n   USER 1500\n   ENV MODE=batch\n   EOF\n   ```\n\n3. **Build the hardened image**  \n   ```bash\n   podman build -t base:5000/orbit:hardened-1 -f Dockerfile .\n   ```\n\n4. **Push the new image to the local registry**  \n   ```bash\n   podman push base:5000/orbit:hardened-1\n   ```\n\n5. **Export the image to a tar archive**  \n   ```bash\n   podman save -o /home/ubuntu/export/orbit-hardened-1.tar base:5000/orbit:hardened-1\n   ```\n\n6. **Update the Deployment to use the new image**  \n   ```bash\n   kubectl set image deployment/orbit web=base:5000/orbit:hardened-1 -n imgmod-5687\n   ```\n\n7. **Wait for the rolling update to finish**  \n   ```bash\n   kubectl rollout status deployment/orbit -n imgmod-5687\n   ```\n\n## Verification  \n1. **Check that pods are running the new image**  \n   ```bash\n   kubectl get pods -n imgmod-5687 -o wide\n   # image column should show base:5000/orbit:hardened-1\n   ```\n\n2. **Verify the container defaults**  \n   ```bash\n   POD=$(kubectl get pod -n imgmod-5687 -l app=orbit -o jsonpath='{.items[0].metadata.name}')\n   kubectl exec -n imgmod-5687 $POD -- printenv MODE\n   # \u2192 batch\n   kubectl exec -n imgmod-5687 $POD -- id -u\n   # \u2192 1500\n   ```\n\n3. **Test the service response**  \n   ```bash\n   kubectl exec -n imgmod-5687 $POD -- curl -s http://orbit.imgmod-5687.svc.cluster.local/\n   # \u2192 orbit mode=batch uid=1500\n   ```\n\n4. **Confirm the export file exists**  \n   ```bash\n   ls -l /home/ubuntu/export/orbit-hardened-1.tar\n   ```\n\n5. **Ensure the original tag is untouched**  \n   ```bash\n   podman images | grep orbit | grep 1.8.4\n   # should still list base:5000/orbit:1.8.4\n   ```\n\n## Constraints and risks  \n* **Do not delete or modify** `base:5000/orbit:1.8.4`; other teams depend on it.  \n* The Deployment must **not** set `securityContext` or `env`; rely on image defaults.  \n* The registry is plain HTTP; ensure podman is configured for insecure access.  \n* No external network is available; all actions must use the local registry and podman.  \n* Use a rolling update to avoid downtime; verify pods before the old ones are terminated.",
+ "tokens_in": 5622,
+ "tokens_out": 2770,
+ "latency_s": 19.404498155228794
+}

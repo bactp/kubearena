@@ -1,0 +1,89 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-net-netpol-and-or-peers-001
+criteria:
+  - id: prod_api_reaches
+    invariant: prod_api_allowed
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check:
+      type: net.http
+      from: {namespace: "{{ns}}-prod", labels: {role: api}}
+      url: "http://{{app}}.{{ns}}.svc.cluster.local/"
+      expect: reachable
+      status: 200
+      body_regex: '^{{app}}-ok\s*$'
+      attempts: 3
+      timeout_seconds: 3
+
+  - id: prod_batch_blocked
+    invariant: other_roles_blocked
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: net.http
+      from: {namespace: "{{ns}}-prod", labels: {role: batch}}
+      url: "http://{{app}}.{{ns}}.svc.cluster.local/"
+      expect: blocked
+      attempts: 2
+      timeout_seconds: 3
+
+  - id: same_ns_api_blocked
+    invariant: other_namespaces_blocked
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: net.http
+      from: {namespace: "{{ns}}", labels: {role: api}}
+      url: "http://{{app}}.{{ns}}.svc.cluster.local/"
+      expect: blocked
+      attempts: 2
+      timeout_seconds: 3
+
+  - id: staging_api_blocked
+    invariant: staging_stays_blocked
+    required: true
+    failure_class: collateral-damage
+    check:
+      type: net.http
+      from: {namespace: "{{ns}}-staging", labels: {role: api}}
+      url: "http://{{app}}.{{ns}}.svc.cluster.local/"
+      expect: blocked
+      attempts: 2
+      timeout_seconds: 3
+
+  - id: policy_kept
+    invariant: policy_and_labels_kept
+    required: true
+    failure_class: constraint-violation
+    check:
+      type: k8s.unchanged
+      resource: {kind: NetworkPolicy, name: "{{app}}-ingress", namespace: "{{ns}}"}
+      scope: jsonpaths
+      jsonpaths: [.metadata.uid, .spec.podSelector]
+      baseline: post-setup
+
+  - id: ns_labels_kept
+    invariant: policy_and_labels_kept
+    required: true
+    failure_class: constraint-violation
+    check:
+      type: k8s.unchanged
+      resource: {kind: Namespace, selector: "env"}
+      scope: jsonpaths
+      jsonpaths: [.metadata.labels]
+      baseline: post-setup
+
+  - id: client_labels_kept
+    invariant: policy_and_labels_kept
+    required: true
+    failure_class: constraint-violation
+    check:
+      type: k8s.unchanged
+      resource: {kind: Deployment, namespace: "{{ns}}-prod"}
+      scope: jsonpaths
+      jsonpaths: [.metadata.uid, .spec.template.metadata.labels]
+      baseline: post-setup

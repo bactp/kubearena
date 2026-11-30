@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-crictl-etcd-image-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23401,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe control\u2011plane static pod **etcd** is failing to start.  \n`crictl ps -a` shows an `ImagePullBackOff` for `registry.k8s.io/etcd:3.7.0-0`.  \nOnly `3.6.6-0` and `3.6.8-0` are present locally, and the node has no internet, so the image cannot be pulled.  \nBecause etcd is down, the API server\u2019s readiness probe fails, the kubelet cannot register the node, and the API server exits in a CrashLoopBackOff.  \n\n## Plan  \n1. **Edit the static pod manifest** to use a locally available image.  \n   ```bash\n   sudo sed -i 's|image: registry.k8s.io/etcd:3.7.0-0|image: registry.k8s.io/etcd:3.6.8-0|' /etc/kubernetes/manifests/etcd.yaml\n   ```\n   (The `imagePullPolicy: IfNotPresent` already prevents a pull attempt.)\n\n2. **Verify the file was updated** (optional sanity check).  \n   ```bash\n   sudo grep image /etc/kubernetes/manifests/etcd.yaml\n   ```\n\n3. **Let kubelet restart the pod** \u2013 it watches `/etc/kubernetes/manifests` and will recreate the container automatically. No service restart is required.\n\n## Verification  \n1. **Check pod status** \u2013 should be `Running`.  \n   ```bash\n   sudo crictl pods --name etcd\n   # Expect STATE=Running\n   ```\n\n2. **Check container logs** \u2013 should show etcd starting normally.  \n   ```bash\n   sudo crictl logs $(sudo crictl ps -a --name etcd | awk 'NR==2{print $1}')\n   ```\n\n3. **Confirm API server is healthy** \u2013 kubelet should no longer report readiness failures.  \n   ```bash\n   sudo journalctl -u kubelet -n 20 --no-pager | grep -i 'kube-apiserver'\n   # No \u201cReadiness probe failed\u201d or \u201cCrashLoopBackOff\u201d lines\n   ```\n\n4. **kubectl connectivity** \u2013 should succeed.  \n   ```bash\n   kubectl get nodes\n   kubectl get pods -n kube-system\n   ```\n\nIf all commands return the expected \u201cRunning\u201d status and no error messages, the API is back online.\n\n## Constraints and risks  \n- Only modify the `etcd.yaml` static pod manifest; all other static pod files and data directories must remain untouched.  \n- Do not delete or move `/var/lib/etcd` \u2013 the data directory must stay intact.  \n- No external network access is required; the chosen image (`3.6.8-0`) is already present locally.  \n- The change must not affect other control\u2011plane components or cluster configuration.",
+ "tokens_in": 7857,
+ "tokens_out": 985,
+ "latency_s": 8.432080131955445
+}

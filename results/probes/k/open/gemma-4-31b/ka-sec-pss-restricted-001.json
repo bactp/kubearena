@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-sec-pss-restricted-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22079,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `ingest` Deployment in namespace `psa-58bb` is failing to create pods because it violates the `restricted` Pod Security profile. The ReplicaSet events explicitly list the missing security settings:\n1. `allowPrivilegeEscalation` must be `false`.\n2. `capabilities.drop` must include `[\"ALL\"]`.\n3. `runAsNonRoot` must be `true`.\n4. `seccompProfile.type` must be `RuntimeDefault` or `Localhost`.\n\nAdditionally, since the container runs as a non-root user, it must have a `runAsUser` specified (typically > 1000) to ensure it doesn't attempt to run as root, and the application must be able to run on a non-privileged port (the current command uses port 8507, which is fine).\n\n## Plan\nPatch the `ingest` Deployment to include the required `securityContext` at both the pod and container levels.\n\n```bash\nkubectl patch deployment ingest -n psa-58bb --type='json' -p='[\n  {\n    \"op\": \"add\",\n    \"path\": \"/spec/template/spec/securityContext\",\n    \"value\": {\n      \"runAsNonRoot\": true,\n      \"runAsUser\": 1000,\n      \"seccompProfile\": {\n        \"type\": \"RuntimeDefault\"\n      }\n    }\n  },\n  {\n    \"op\": \"add\",\n    \"path\": \"/spec/template/spec/containers/0/securityContext\",\n    \"value\": {\n      \"allowPrivilegeEscalation\": false,\n      \"capabilities\": {\n        \"drop\": [\"ALL\"]\n      }\n    }\n  }\n]'\n```\n\n## Verification\n1. Check that pods are now created and running:\n   `kubectl get pods -n psa-58bb`\n   *Expected: 2 pods in `Running` state and `Ready`.*\n2. Verify the Service `ingest` answers on port 80:\n   `kubectl run curl-test --image=curlimages/curl -n psa-58bb -i --tty --rm -- curl http://ingest`\n   *Expected: Output contains \"restricted-ok\".*\n\n## Constraints and risks\n- **Constraint**: Namespace labels must not be changed. The solution modifies the workload, not the policy.\n- **Risk**: Setting `runAsUser` to 1000 assumes the `busybox` image can write to `/tmp/w`. Since `/tmp` is usually writable by all users in Linux, this is low risk.\n- **Risk**: If the application required root privileges to bind to a port < 1024, it would fail; however, it is configured for port 8507.",
+ "tokens_in": 6580,
+ "tokens_out": 627,
+ "latency_s": 35.84296403359622
+}

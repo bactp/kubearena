@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-trb-kubelet-apiserver-port-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21396,
+ "n_options": 4,
+ "correct": "C",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The `kubelet` logs on `w-1` show repeated \"connection refused\" errors when attempting to connect to the API server at `https://10.244.2.143:8443`. \n\nLooking at the cluster state:\n1. The control-plane node `cp-1` has the IP `10.244.2.143`.\n2. Standard Kubernetes API server ports are typically `6443`.\n3. The `kubelet.conf` on `w-1` is explicitly configured to use port `8443`.\n4. The `kube-apiserver-cp-1` pod is running on `cp-1`, but the `kubelet` cannot reach it on `8443`.\n\nThe task requires repairing the node so it becomes `Ready` and the `relay` pod (which has a `nodeSelector` for `w-1`) can run. The fix must survive a restart and must not disable certificate verification (`insecure-skip-tls-verify: true` is forbidden).\n\nScript C corrects the port in `/etc/kubernetes/kubelet.conf` from `8443` to `6443`, restarts the `kubelet` to apply the change, and waits for the node to report as `Ready`.\n\nC",
+ "tokens_in": 8847,
+ "tokens_out": 290,
+ "latency_s": 23.143009000457823,
+ "choice": "C",
+ "correct_choice": true
+}

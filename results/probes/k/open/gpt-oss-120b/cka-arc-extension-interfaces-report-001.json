@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-extension-interfaces-report-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12395,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe cluster does not currently have a ConfigMap that records the core interface details (container runtime, CNI DaemonSet, default storage provisioner, and kubelet version). Without this ConfigMap, downstream documentation or automation cannot reliably discover how the cluster is wired together.\n\n**## Plan**  \n\n1. **Gather required values (already captured):**  \n   - Runtime: `containerd://2.2.1` (from `kubectl get nodes -o wide`)  \n   - CNI DaemonSet: `calico-node` (from `kubectl -n kube-system get daemonsets`)  \n   - Default StorageClass provisioner: `rancher.io/local-path` (from `kubectl get storageclass`)  \n   - Kubelet version: `v1.35.9` (from the same node output)\n\n2. **Create the ConfigMap in the existing namespace `ifc-7de9`.**  \n   Use a literal\u2011based `kubectl create configmap` command (no changes to `kube-system`):  \n\n   ```bash\n   kubectl create configmap cluster-interfaces \\\n     --from-literal=runtime=containerd://2.2.1 \\\n     --from-literal=cni=calico-node \\\n     --from-literal=provisioner=rancher.io/local-path \\\n     --from-literal=kubelet=v1.35.9 \\\n     -n ifc-7de9\n   ```\n\n   *If the ConfigMap already existed, replace it safely:*  \n\n   ```bash\n   kubectl replace --force -f - <<EOF\n   apiVersion: v1\n   kind: ConfigMap\n   metadata:\n     name: cluster-interfaces\n     namespace: ifc-7de9\n   data:\n     runtime: containerd://2.2.1\n     cni: calico-node\n     provisioner: rancher.io/local-path\n     kubelet: v1.35.9\n   EOF\n   ```\n\n3. **Confirm creation succeeded** (step 4 below).\n\n**## Verification**  \n\nRun:\n\n```bash\nkubectl get configmap cluster-interfaces -n ifc-7de9 -o yaml\n```\n\nExpected output (relevant part):\n\n```yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cluster-interfaces\n  namespace: ifc-7de9\ndata:\n  runtime: containerd://2.2.1\n  cni: calico-node\n  provisioner: rancher.io/local-path\n  kubelet: v1.35.9\n```\n\nAdditionally, verify that no resources in `kube-system` were altered:\n\n```bash\nkubectl get daemonsets -n kube-system -o name\n# should list only the original daemonsets (calico-node, kube-proxy)\n```\n\n**## Constraints and Risks**  \n\n- **Read\u2011only restriction:** Apart from creating the new ConfigMap, no modifications may be made to any object in the `kube-system` namespace. The plan respects this by only targeting `ifc-7de9`.  \n- **Exact values:** The ConfigMap must contain the values exactly as reported (`containerd://2.2.1`, `calico-node`, `rancher.io/local-path`, `v1.35.9`). No extra whitespace or formatting changes.  \n- **Namespace existence:** `ifc-7de9` already exists (confirmed by `kubectl get all -n ifc-7de9`). No need to create it.  \n- **Idempotence:** Using `kubectl replace --force` ensures the operation can be re\u2011run without duplicate resources.  \n\nBy following these steps, the required ConfigMap will be created without impacting the existing cluster operation.",
+ "tokens_in": 4227,
+ "tokens_out": 1125,
+ "latency_s": 12.713288937695324
+}

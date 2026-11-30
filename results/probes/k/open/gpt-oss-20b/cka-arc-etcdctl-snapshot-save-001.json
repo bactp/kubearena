@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcdctl-snapshot-save-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21877,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster is healthy and the etcd static pod is running on `cp\u20111`.  \nNo backup exists yet, and the task requires a **live snapshot** that must contain the\n`ledger` ConfigMap in namespace `snap\u20117ee9`.  \nThe only risk is to avoid touching the etcd manifest or data directory, which would\naffect the cluster\u2019s health.  \n\n## Plan  \n1. **Create backup directory**  \n   ```bash\n   ssh cp-1 -- sudo mkdir -p /var/backups/etcd\n   ```\n\n2. **Verify etcd is reachable**  \n   ```bash\n   ssh cp-1 -- sudo etcdctl \\\n     --endpoints=https://127.0.0.1:2379 \\\n     --cacert=/etc/kubernetes/pki/ca.crt \\\n     --cert=/etc/kubernetes/pki/apiserver-etcd-client.crt \\\n     --key=/etc/kubernetes/pki/apiserver-etcd-client.key \\\n     endpoint health\n   ```\n\n3. **Take the snapshot**  \n   ```bash\n   ssh cp-1 -- sudo etcdctl \\\n     --endpoints=https://127.0.0.1:2379 \\\n     --cacert=/etc/kubernetes/pki/ca.crt \\\n     --cert=/etc/kubernetes/pki/apiserver-etcd-client.crt \\\n     --key=/etc/kubernetes/pki/apiserver-etcd-client.key \\\n     snapshot save /var/backups/etcd/weekly-2.db\n   ```\n\n4. **Confirm the file was created**  \n   ```bash\n   ssh cp-1 -- sudo ls -l /var/backups/etcd/weekly-2.db\n   ```\n\n5. **Verify the snapshot contains the required ConfigMap**  \n   ```bash\n   ssh cp-1 -- sudo etcdctl \\\n     --endpoints=https://127.0.0.1:2379 \\\n     --cacert=/etc/kubernetes/pki/ca.crt \\\n     --cert=/etc/kubernetes/pki/apiserver-etcd-client.crt \\\n     --key=/etc/kubernetes/pki/apiserver-etcd-client.key \\\n     get /registry/configmaps/snap-7ee9/ledger\n   ```\n\n   The output should show the `ledger` data (e.g., `state: entry-elm-snap-7ee9`).\n\n## Verification  \n- `ls -l /var/backups/etcd/weekly-2.db` shows a non\u2011zero file size.  \n- `etcdctl get /registry/configmaps/snap-7ee9/ledger` returns the ConfigMap data.  \n- `etcdctl endpoint health` reports `healthy`.  \n- `kubectl get pods -n kube-system etcd-cp-1` remains `Running` with no restarts.\n\n## Constraints and risks  \n- **Do not modify** the etcd static pod manifest (`/etc/kubernetes/manifests/etcd.yaml`) or its data directory.  \n- The snapshot must be taken **while the cluster is live**; no downtime is allowed.  \n- Use only the existing `etcdctl`/`etcdutl` binaries; no additional packages.  \n- Ensure the backup directory exists and is writable by root.  \n- The snapshot file must be named exactly `/var/backups/etcd/weekly-2.db`.",
+ "tokens_in": 7717,
+ "tokens_out": 1302,
+ "latency_s": 18.1098506283015
+}

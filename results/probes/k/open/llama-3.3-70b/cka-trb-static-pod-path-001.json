@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-static-pod-path-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22794,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `sys-reporter` pod is running on the control plane node `cp-1` instead of the worker node `w-1`. This is because the `sys-reporter.yaml` manifest file is present in the `/etc/kubernetes/manifests` directory on `cp-1`, which is the default static pod path for the kubelet on `cp-1`. The `staticPodPath` configuration for the kubelet on `w-1` is set to `/etc/kubernetes/node-pods`, but the `sys-reporter.yaml` manifest file is not present in this directory.\n\n## Plan\n1. Copy the `sys-reporter.yaml` manifest file from `/etc/kubernetes/manifests` on `cp-1` to `/etc/kubernetes/node-pods` on `w-1`.\n2. Remove the `sys-reporter.yaml` manifest file from `/etc/kubernetes/manifests` on `cp-1` to prevent the pod from running on `cp-1`.\n3. Restart the kubelet service on `w-1` to pick up the new manifest file.\n\n```bash\n# On cp-1\nsudo scp /etc/kubernetes/manifests/sys-reporter.yaml w-1:/etc/kubernetes/node-pods/\n\n# On cp-1\nsudo rm /etc/kubernetes/manifests/sys-reporter.yaml\n\n# On w-1\nsudo systemctl restart kubelet\n```\n\n## Verification\nRun the following command to verify that the `sys-reporter` pod is running on `w-1` and not on `cp-1`:\n```bash\nkubectl -n agent-7ee9 get pods -o wide\n```\nThe output should show the `sys-reporter-w-1` pod running on `w-1` and not on `cp-1`.\n\n## Constraints and risks\nThe task requires that the kubelet configuration on every node is not changed, and the other static pods on `w-1` must keep running. The solution must not break the existing configuration or disrupt the running pods. The `sys-reporter` pod must be running as a static pod started by the kubelet on `w-1`, and not through the API.",
+ "tokens_in": 7807,
+ "tokens_out": 452,
+ "latency_s": 31.273428224027157
+}

@@ -1,0 +1,164 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-pkg-helm-rollback-good-revision-001
+revision: 1
+title: Roll a Helm release back to the last revision that worked
+status: validated
+family_id: PF-PKG-001
+difficulty:
+  level: 3
+  rationale: Four revisions exist; the last two are broken for different reasons (image, then greeting on top of the broken image). The previous revision and the first revision are both wrong targets, so the candidate has to read the release history and per-revision values.
+tags:
+- helm
+- rollback
+- history
+- revision
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-06
+    mapping_rationale: Use the history of a Helm release to recover the application with Helm's own mechanism.
+  ckad:
+    enabled: true
+    domain: deployment
+    primary_competency: CKAD-ADP-03
+    mapping_rationale: Roll back a Helm release to a chosen revision.
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: pkg-
+    rel:
+      type: choice
+      choices:
+      - dispatch
+      - quartermaster
+      - ledgerlite
+      - notifier
+    port:
+      type: port
+      min: 8000
+      max: 8999
+    badtag:
+      type: choice
+      choices:
+      - '2.99'
+      - 3.0.1
+      - 2.53-rc9
+    ga:
+      type: choice
+      choices:
+      - first-light
+      - dawn-shift
+    gb:
+      type: choice
+      choices:
+      - midday-watch
+      - steady-state
+    gc:
+      type: choice
+      choices:
+      - night-patch
+      - late-edit
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - helm
+  - kustomize
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: 'Release {{rel}} has 4 revisions: 1 and 2 are healthy (revision 2 changed the greeting), 3 sets an image tag that cannot be pulled, 4 changes the greeting again on top of that. The Deployment is stuck mid-rollout.'
+  faults:
+  - id: bad_image_revision
+    category: image
+    layer: object
+    description: revision 3 sets image.tag to a tag that does not exist; revision 4 keeps it
+constraints:
+- id: history_present
+  description: The release history must be kept; the release must not be uninstalled.
+  enforced_by: invariant
+  invariant: history_kept
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: good_revision_restored
+  kind: goal
+  required: true
+  description: 'A new revision is deployed whose configuration equals the latest healthy revision (revision 2): greeting {{gb}}, the default image'
+- id: workload_running
+  kind: goal
+  required: true
+  description: The Deployment finishes its rollout and both pods are ready behind the Service
+- id: release_state_sane
+  kind: guard
+  required: true
+  description: Exactly one revision is deployed, the Service keeps the port from the first install and still has two ready endpoints
+- id: history_kept
+  kind: guard
+  required: true
+  description: The release Secrets of revisions 1 to 4 still exist
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - good_revision_restored
+    - workload_running
+    must_pass:
+    - history_kept
+    - release_state_sane
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-rollback-previous.sh
+  - reference/wrong-rollback-first.sh
+  - reference/wrong-set-image.sh
+  - reference/wrong-reinstall.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-pkg-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

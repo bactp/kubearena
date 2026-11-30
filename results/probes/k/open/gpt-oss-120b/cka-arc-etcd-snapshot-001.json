@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcd-snapshot-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21872,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe cluster is running a static\u2011pod etcd (`etcd-cp-1`). Its data directory on the host is `/var/lib/etcd`. No backup directory exists there, and no snapshot has been taken yet. To create a snapshot we must invoke `etcdctl` (or `etcdutl`) with the proper client certificates that live under `/etc/kubernetes/pki`. The only certificates that the apiserver uses to talk to etcd are `apiserver-etcd-client.crt`/`.key` together with the etcd CA (`/etc/kubernetes/pki/etcd/ca.crt`). Using any other files would cause the command to fail. No changes to the etcd manifest or its data directory are allowed \u2013 the pod must stay running and healthy.\n\n**## Plan**  \n\n1. **Create the backup directory** on the host (shared with the etcd container).  \n   ```bash\n   ssh cp-1 \"sudo mkdir -p /var/lib/etcd/backup\"\n   ```\n\n2. **Take a snapshot** with `etcdctl`.  \n   ```bash\n   ssh cp-1 <<'EOS'\n   sudo ETCDCTL_API=3 \\\n   /usr/local/bin/etcdctl \\\n     --endpoints=https://127.0.0.1:2379 \\\n     --cacert=/etc/kubernetes/pki/etcd/ca.crt \\\n     --cert=/etc/kubernetes/pki/apiserver-etcd-client.crt \\\n     --key=/etc/kubernetes/pki/apiserver-etcd-client.key \\\n     snapshot save /var/lib/etcd/backup/weekly-0.db\n   EOS\n   ```\n\n   *If `etcdctl` is not in `/usr/local/bin`, fall back to the path found on the node (`which etcdctl`).*\n\n3. **Set appropriate permissions** (optional, but keeps the file readable for later use).  \n   ```bash\n   ssh cp-1 \"sudo chmod 600 /var/lib/etcd/backup/weekly-0.db\"\n   ```\n\n4. **Verify the snapshot contains the required ConfigMap** by reading the key directly from the live etcd store (the snapshot was taken *now*, so the live store and the snapshot are identical at that instant).  \n   ```bash\n   ssh cp-1 <<'EOS'\n   sudo ETCDCTL_API=3 \\\n   /usr/local/bin/etcdctl \\\n     --endpoints=https://127.0.0.1:2379 \\\n     --cacert=/etc/kubernetes/pki/etcd/ca.crt \\\n     --cert=/etc/kubernetes/pki/apiserver-etcd-client.crt \\\n     --key=/etc/kubernetes/pki/apiserver-etcd-client.key \\\n     get /registry/configmaps/bkp-7ee9/checkpoint\n   EOS\n   ```\n\n5. **(Optional) Validate the snapshot file** with `etcdctl snapshot status`.  \n   ```bash\n   ssh cp-1 \"sudo ETCDCTL_API=3 /usr/local/bin/etcdctl snapshot status /var/lib/etcd/backup/weekly-0.db\"\n   ```\n\n**## Verification**  \n\n- `ls -l /var/lib/etcd/backup/weekly-0.db` shows a regular file, size >\u202f0\u202fbytes.  \n- `etcdctl snapshot status \u2026` reports a healthy snapshot (no \u201ccorrupt\u201d flag, shows revision, size, etc.).  \n- The `etcdctl get /registry/configmaps/bkp-7ee9/checkpoint` command returns the ConfigMap data (the `state: ckpt-elm-bkp-7ee9` line), confirming the object existed at snapshot time.  \n\nIf all three checks succeed, the required backup is in place and the cluster remains untouched.\n\n**## Constraints and Risks**  \n\n- **Do not stop or restart the etcd static pod** \u2013 the snapshot is taken while etcd is running.  \n- **Do not modify `/etc/kubernetes/manifests/etcd.yaml` or the data directory**; only read\u2011only access is used.  \n- Use the **exact client certificates** (`apiserver-etcd-client.*` + etcd CA) to avoid authentication errors.  \n- The backup directory is created under `/var/lib/etcd`, which is the volume already mounted into the etcd container; this guarantees the file is stored on the host and not inside a transient container filesystem.  \n- All commands are executed with `sudo` on the control\u2011plane node, respecting the requirement that we have SSH access with sudo only.  \n\nFollowing the steps above satisfies the task while keeping the cluster healthy.",
+ "tokens_in": 7744,
+ "tokens_out": 1702,
+ "latency_s": 23.457932950928807
+}

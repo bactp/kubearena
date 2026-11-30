@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-max-pods-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23413,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the node `w-1` has a limit of 6 pods, and the Deployment `crunchers` is trying to run 6 pods on this node. The node's capacity and allocatable resources show that it can only handle 6 pods, and all pods are already allocated. The events show that some pods are failing to schedule due to \"Too many pods\" on the node.\n\n## Plan\n1. SSH into the node `w-1`.\n2. Check the current pod limit configuration in the kubelet configuration file, typically located at `/var/lib/kubelet/config.yaml`.\n3. Identify the parameter that limits the number of pods, which is likely `max-pods`.\n4. Edit the kubelet configuration file to increase the `max-pods` limit. For example, change it to 12.\n5. Restart the kubelet service to apply the changes.\n\nCommands:\n```bash\nssh w-1\nsudo nano /var/lib/kubelet/config.yaml\n# Change the max-pods value to 12\nsudo systemctl restart kubelet\n```\n\n## Verification\n1. Check the status of the pods in the `cap-58bb` namespace to ensure all 6 replicas of the `crunchers` Deployment are running.\n2. Verify that the kubelet service is active and running.\n\nCommands:\n```bash\nkubectl -n cap-58bb get pods\nssh w-1 -- sudo systemctl is-active kubelet\n```\n\nExpected output:\n```\nNAME                        READY   STATUS    RESTARTS   AGE\ncrunchers-7dcdbb47f-5b7rz   1/1     Running   0          10s\ncrunchers-7dcdbb47f-5lq2g   1/1     Running   0          10s\ncrunchers-7dcdbb47f-97rg9   1/1     Running   0          10s\ncrunchers-7dcdbb47f-fvmrc   1/1     Running   0          10s\ncrunchers-7dcdbb47f-gclqz   1/1     Running   0          10s\ncrunchers-7dcdbb47f-m57mp   1/1     Running   0          10s\nactive\n```\n\n## Constraints and risks\n- Do not scale the Deployment down.\n- Do not edit the Deployment.\n- Do not change anything else in the kubelet's configuration.\n- Ensure that increasing the pod limit does not cause resource contention on the node.\n- Restarting the kubelet service may cause a brief disruption in the node's ability to schedule new pods.",
+ "tokens_in": 8540,
+ "tokens_out": 606,
+ "latency_s": 24.793370936065912
+}

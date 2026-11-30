@@ -1,0 +1,37 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-apiserver-flag-001
+# With the API server down every API call fails, and an unreachable API would make the trial INVALID. All checks
+# that need the API therefore run on cp-1 through node.cmd (kubectl with the node's admin.conf): a dead API is a FAIL.
+criteria:
+  - id: etcd_flag
+    invariant: etcd_flag_fixed
+    required: true
+    failure_class: goal-not-reached
+    check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-apiserver.yaml, regex: '^\s*- --etcd-servers=https://127\.0\.0\.1:2379\s*$'}
+
+  - id: api_ready
+    invariant: api_serving
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s get --raw /readyz", stdout_regex: '^ok$', timeout_seconds: 30}
+
+  - id: etcd_manifest
+    invariant: etcd_untouched
+    required: true
+    failure_class: collateral-damage
+    check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/etcd.yaml, unchanged: true}
+
+  - id: apiserver_manifest
+    invariant: apiserver_otherwise_intact
+    required: true
+    failure_class: collateral-damage
+    check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-apiserver.yaml, regex: '(?s)\A(?=.*^kind: Pod$)(?=.*^\s*- kube-apiserver$)(?=.*^\s*- --authorization-mode=Node,RBAC$)(?=.*^\s*- --client-ca-file=/etc/kubernetes/pki/ca\.crt$)(?=.*^\s*- --service-cluster-ip-range=10\.96\.0\.0/12$)(?=.*^\s*- --secure-port=6443$)'}
+
+  - id: marker_data
+    invariant: data_intact
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s -n {{ns}} get configmap {{app}}-notes -o jsonpath='{.data.ticket}'", stdout_regex: '^CHG-{{badport}}$', timeout_seconds: 30}

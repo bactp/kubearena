@@ -1,0 +1,150 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-logs-previous-crash-001
+revision: 1
+title: 'An app restarted once and now runs in safe mode: the reason is only in the previous container log'
+status: validated
+family_id: PF-OBS-002
+difficulty:
+  level: 2
+  rationale: The pod is Running and Ready and the current log only says it runs in safe mode; the rejected setting and the accepted range are printed by the container instance that crashed, which only `kubectl logs --previous` shows. A config change alone is not picked up by the running pod.
+tags:
+- logs
+- previous-container
+- configmap
+- restart
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-04
+    mapping_rationale: Reading the output stream of a terminated container instance to find the cause of a failure.
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: prv-
+    app:
+      type: choice
+      choices:
+      - indexer
+      - batcher
+      - exporter
+      - reconciler
+    max:
+      type: choice
+      choices:
+      - 250
+      - 320
+      - 480
+      - 640
+      - 750
+    bad:
+      type: choice
+      choices:
+      - unlimited
+      - auto
+      - '-1'
+      - max
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Deployment {{app}} (1 replica) reads MAX_BATCH from ConfigMap {{app}}-settings (value '{{bad}}'). The first container instance rejected it ('FATAL ... must be a whole number from 1 to {{max}}'), left a marker in an emptyDir and exited; the restarted instance found the marker and serves 'mode=safe'. The pod is Running, Ready, restartCount 1. Service {{app}} serves the page.
+  faults:
+  - id: bad_setting
+    category: misconfiguration
+    layer: object
+    description: MAX_BATCH in ConfigMap {{app}}-settings is not accepted by the application
+constraints:
+- id: keep_pod_spec
+  description: The Deployment's pod spec (command, env, volumes, probes) stays as it is.
+  enforced_by: invariant
+  invariant: pod_spec_untouched
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: setting_fixed
+  kind: goal
+  required: true
+  description: ConfigMap {{app}}-settings has MAX_BATCH={{max}}, the largest value the app accepts
+- id: normal_mode
+  kind: goal
+  required: true
+  description: Service {{app}} answers 'mode=normal max_batch={{max}}'
+- id: pods_stable
+  kind: goal
+  required: true
+  description: the Deployment's current pod is Ready and has not restarted
+- id: other_settings_kept
+  kind: guard
+  required: true
+  description: the other key of ConfigMap {{app}}-settings (LOG_LEVEL=info) is unchanged
+- id: pod_spec_untouched
+  kind: guard
+  required: true
+  description: the Deployment's pod spec and the Service are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - setting_fixed
+    - normal_mode
+    - pods_stable
+    must_pass:
+    - other_settings_kept
+    - pod_spec_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-no-restart.sh
+  - reference/wrong-lower-value.sh
+  - reference/wrong-skip-check.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

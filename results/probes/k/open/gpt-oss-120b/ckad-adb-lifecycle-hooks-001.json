@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-lifecycle-hooks-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19823,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe current `welcome` Deployment runs `busybox httpd` correctly, but:  \n\n1. **No environment variables** \u2013 the page cannot be built because `BANNER` and `POD_NAME` are missing.  \n2. **No lifecycle hooks** \u2013 nothing creates `/srv/www/index.html`; the container therefore returns 404.  \n3. **Insufficient shutdown time** \u2013 `terminationGracePeriodSeconds` is 30\u202fs, but the requirement is a total of 45\u202fs (15\u202fs pause in a `preStop` hook plus the remaining time for the container to exit).  \n\nAll three items must be added without touching the existing command/args or the `emptyDir` volume.\n\n---\n\n**## Plan**  \n\n1. **Create an updated Deployment manifest** (keep the same name, namespace, selector, replicas, command/args, and volume).  \n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: welcome\n     namespace: hook-4768\n   spec:\n     replicas: 2\n     selector:\n       matchLabels:\n         app: welcome\n     template:\n       metadata:\n         labels:\n           app: welcome\n       spec:\n         terminationGracePeriodSeconds: 45          # total shutdown budget\n         containers:\n         - name: web\n           image: busybox:1.36.1\n           command: [\"httpd\"]\n           args: [\"-f\",\"-p\",\"8056\",\"-h\",\"/srv/www\"]\n           volumeMounts:\n           - name: content\n             mountPath: /srv/www\n           env:\n           - name: BANNER\n             value: \"cedar-5\"\n           - name: POD_NAME\n             valueFrom:\n               fieldRef:\n                 fieldPath: metadata.name\n           lifecycle:\n             postStart:\n               exec:\n                 command: [\"/bin/sh\",\"-c\",\n                   'echo \"${BANNER} served by ${POD_NAME}\" > /srv/www/index.html']\n             preStop:\n               exec:\n                 command: [\"/bin/sh\",\"-c\",\"sleep 15\"]\n         volumes:\n         - name: content\n           emptyDir: {}\n   ```\n2. **Apply the manifest** (rolling\u2011update, no pod deletion):\n   ```bash\n   kubectl apply -f - <<'EOF'\n   <manifest above>\n   EOF\n   ```\n   The Deployment controller will create a new ReplicaSet, gradually replace the old pods while preserving the replica count (2).\n\n3. **Wait for rollout to finish**:\n   ```bash\n   kubectl -n hook-4768 rollout status deployment/welcome\n   ```\n\n---\n\n**## Verification**  \n\n1. **Check the pod spec** contains the new fields:\n   ```bash\n   kubectl -n hook-4768 get pod -l app=welcome -o yaml | grep -A5 \"env:\" -A5 \"lifecycle:\"\n   ```\n   Look for `BANNER: cedar-5`, `POD_NAME` with `fieldRef`, `postStart` and `preStop` exec commands, and `terminationGracePeriodSeconds: 45`.\n\n2. **Confirm the page is served** (pick any pod IP or use the Service):\n   ```bash\n   POD=$(kubectl -n hook-4768 get pods -l app=welcome -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n hook-4768 exec \"$POD\" -- cat /srv/www/index.html\n   # should output: cedar-5 served by <pod\u2011name>\n   curl -s http://welcome.hook-4768.svc.cluster.local/\n   # should return the same line\n   ```\n\n3. **Test graceful shutdown**:\n   ```bash\n   POD=$(kubectl -n hook-4768 get pods -l app=welcome -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n hook-4768 delete pod \"$POD\" --grace-period=0\n   # Observe in events that the preStop hook sleeps 15\u202fs and the pod terminates within ~45\u202fs.\n   kubectl -n hook-4768 get pod \"$POD\" -w\n   ```\n\nSuccessful verification shows the page is present, the Service returns the expected string, and the pod respects the 45\u2011second termination window.\n\n---\n\n**## Constraints and risks**  \n\n- **Do not delete the Deployment** \u2013 we use `kubectl apply` to trigger a rolling update, preserving the replica count.  \n- **Keep existing command, args, and volume** \u2013 the manifest only adds `env`, `lifecycle`, and `terminationGracePeriodSeconds`.  \n- **Maintain 2 replicas** \u2013 the spec still declares `replicas: 2`; the rolling update will keep that number available.  \n- **No changes to other resources** (Service, namespace, etc.) \u2013 only the Deployment is touched.  \n- **Risk of temporary 404** during rollout is acceptable; once the new pods are ready the Service will serve the generated page.  \n\nAll requirements are satisfied while staying within the given constraints.",
+ "tokens_in": 6534,
+ "tokens_out": 1343,
+ "latency_s": 17.82170894742012
+}

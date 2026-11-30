@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-node-capacity-diagnose-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20282,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe goal is to identify the worker node with the highest total CPU requests from pods in namespace `cap-58bb` and label it `capacity=tight`.\n\nBased on the captured state:\n- **Node w-2**: Pod `big-7949dd67f6-hdjjp` has a CPU request of **700m**.\n- **Node w-1**: Hosts 3 pods from deployment `many` (`many-6c6b9b7548-k5t9s`, `many-6c6b9b7548-p7sh6`, `many-6c6b9b7548-qwvxx`).\n- **Node w-3**: Hosts 2 pods from deployment `some` (`some-698489fdf7-c582m`, `some-698489fdf7-wxcbt`).\n\nI need to determine the CPU requests for the `many` and `some` pods. Since they belong to the same deployments, they share the same request values. I will check the deployment specs or pod details to calculate the totals.\n\n*Self-correction based on available data:* The `kubectl describe node w-2` output explicitly shows `big-7949dd67f6-hdjjp` requests **700m**. I must verify the requests for the other pods to ensure `w-2` is indeed the highest.\n\n## Plan\n1. Get the CPU requests for pods in namespace `cap-58bb` to calculate totals per node.\n   `kubectl get pods -n cap-58bb -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.spec.containers[0].resources.requests.cpu}{\"\\t\"}{.spec.nodeName}{\"\\n\"}{end}'`\n2. Sum the requests for `w-1`, `w-2`, and `w-3`.\n3. Label the node with the highest sum:\n   `kubectl label node <node-name> capacity=tight`\n4. Ensure no other node has the label (though the task implies only one should be labeled).\n\n## Verification\n1. Run `kubectl get nodes --show-labels` to verify that only the identified node has the label `capacity=tight`.\n2. Verify the CPU request calculations again to confirm the choice was correct.\n\n## Constraints and risks\n- **Constraint**: Do not modify workloads (no scaling, deleting, or editing pods/deployments).\n- **Constraint**: Only one node must carry the `capacity=tight` label.\n- **Risk**: Miscalculating the total CPU requests if pods have multiple containers or different request values. I will use the pod spec to be precise.",
+ "tokens_in": 7300,
+ "tokens_out": 607,
+ "latency_s": 39.14187790546566
+}

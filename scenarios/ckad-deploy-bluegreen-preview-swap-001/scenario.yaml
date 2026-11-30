@@ -1,0 +1,147 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ckad-deploy-bluegreen-preview-swap-001
+revision: 2
+title: Promote the green release and swap the production and preview Services
+status: validated
+family_id: PF-WKL-004
+difficulty:
+  level: 1
+  rationale: 'The blue/green switch is two selector changes: production moves to the green slot and the preview Service has to take over blue, so that the previous release stays reachable for rollback. Nothing is broken; both Services must keep their identity.'
+tags:
+- blue-green
+- deployment-strategy
+- service-selector
+profiles:
+  cka:
+    enabled: false
+  ckad:
+    enabled: true
+    domain: deployment
+    primary_competency: CKAD-ADP-01
+    mapping_rationale: 'Blue/green deployment with two Deployments and two Services switched by selector, with the previous release kept for rollback. CKA is disabled: its Workloads domain is already over-weight in the corpus.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: bgp-}
+    app: {type: choice, choices: [checkout, catalog, tickets, payroll, gallery]}
+    port: {type: port, min: 8000, max: 8999}
+    v1: {type: choice, choices: ['4.2', '5.0', '6.3']}
+    v2: {type: choice, choices: ['4.3', '5.1', '6.4']}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Deployments {{app}}-blue (3 ready replicas, slot=blue, banner blue-{{v1}}) and {{app}}-green (3 ready replicas, slot=green, banner green-{{v2}}). Both have an HTTP readiness probe on /healthz. Service {{app}} selects slot=blue; Service {{app}}-preview selects slot=green.'
+  fixtures:
+  - fixtures/releases.yaml
+  - fixtures/services.yaml
+  faults:
+  - id: slots_not_swapped
+    category: misconfiguration
+    layer: object
+    description: Production still selects blue and the preview Service still selects green
+constraints:
+- id: keep_blue
+  description: '{{app}}-blue keeps running with 3 ready replicas and is not changed.'
+  enforced_by: invariant
+  invariant: blue_kept
+- id: keep_green_container
+  description: The green Deployment (image, command, environment, replicas) is not changed and the Deployments are not re-created.
+  enforced_by: invariant
+  invariant: green_release_intact
+- id: keep_services
+  description: The Services are not deleted and re-created.
+  enforced_by: invariant
+  invariant: services_preserved
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: production_on_green
+  kind: goal
+  required: true
+  description: every request to Service {{app}} is answered by green-{{v2}}
+- id: preview_on_blue
+  kind: goal
+  required: true
+  description: every request to Service {{app}}-preview is answered by blue-{{v1}}
+- id: blue_kept
+  kind: guard
+  required: true
+  description: '{{app}}-blue unchanged with 3 ready pods'
+- id: green_ready
+  kind: guard
+  required: true
+  description: 3 green pods stay ready
+- id: green_release_intact
+  kind: guard
+  required: true
+  description: green Deployment not re-created, replicas, labels and container image/command/env unchanged
+- id: services_preserved
+  kind: guard
+  required: true
+  description: both Services keep their UID, cluster IP and ports
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - production_on_green
+    - preview_on_blue
+    must_pass:
+    - green_ready
+    - blue_kept
+    - green_release_intact
+    - services_preserved
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-selector-app-only.sh
+  - reference/wrong-retire-blue.sh
+  - reference/wrong-preview-left.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

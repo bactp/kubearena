@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-rewrite-namespace-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15090,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe CoreDNS configuration in `kube-system` contains only the default plugins.  \nNo `rewrite` plugin is configured, so queries for `*.search.svc.cluster.local` are\nsent unchanged to the `kubernetes` plugin, which looks for a Service in the\ndeleted `search` namespace and returns NXDOMAIN.  \nBecause the rewrite rule is missing, all legacy service names fail, while\n`search-v2` services work only when the client uses the new namespace.\n\n## Plan  \n1. **Create a new Corefile with a rewrite block** that matches any\n   `<svc>.search.svc.cluster.local` and rewrites the query to\n   `<svc>.search\u2011v2.svc.cluster.local`.  \n   The block also keeps the original answer name so callers see the same\n   hostname they queried.\n\n2. **Apply the updated ConfigMap** \u2013 this will trigger a reload of CoreDNS\n   pods automatically.\n\n```yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\ndata:\n  Corefile: |\n    .:53 {\n        errors\n        health {\n           lameduck 5s\n        }\n        ready\n        # Rewrite legacy search namespace to search\u2011v2\n        rewrite regex ^([^.]+)\\.search\\.svc\\.cluster\\.local$ $1.search-v2.svc.cluster.local answer name $1.search.svc.cluster.local\n        kubernetes cluster.local in-addr.arpa ip6.arpa {\n           pods insecure\n           fallthrough in-addr.arpa ip6.arpa\n           ttl 30\n        }\n        prometheus :9153\n        forward . /etc/resolv.conf {\n           max_concurrent 1000\n        }\n        cache 30 {\n           disable success cluster.local\n           disable denial cluster.local\n        }\n        loop\n        reload\n        loadbalance\n    }\n```\n\nApply it:\n\n```bash\nkubectl apply -f - <<'EOF'\n<the YAML above>\nEOF\n```\n\n3. **Verify** that the CoreDNS pods restart (watch `kubectl get pods -n kube-system`).\n\n## Verification  \n1. From the `client` pod:\n\n```bash\nkubectl exec -n apps-7de9 client-566f5f5494-f7nzz -- \\\n  sh -c 'nslookup refunds.search.svc.cluster.local'\n```\n\nExpected output: the IP of `refunds` in `search-v2` (e.g., `10.96.108.20`).\n\n2. Check that a new service added to `search-v2` is automatically resolved:\n\n```bash\nkubectl expose deployment newsvc --port=80 --name=newsvc -n search-v2\nkubectl exec -n apps-7de9 client-566f5f5494-f7nzz -- \\\n  sh -c 'nslookup newsvc.search.svc.cluster.local'\n```\n\n3. Ensure that `search-v2` names still resolve correctly:\n\n```bash\nkubectl exec -n apps-7de9 client-566f5f5494-f7nzz -- \\\n  sh -c 'nslookup gateway.search-v2.svc.cluster.local'\n```\n\n4. Verify that other names are unaffected:\n\n```bash\nkubectl exec -n apps-7de9 client-566f5f5494-f7nzz -- \\\n  sh -c 'nslookup kubernetes.default.svc.cluster.local'\n```\n\nAll commands should return the expected IPs without NXDOMAIN.\n\n## Constraints and risks  \n- **Do not recreate** the deleted `search` namespace.  \n- **Do not modify** application pods or add `/etc/hosts` entries.  \n- The rewrite rule must **only** affect `*.search.svc.cluster.local`; other\n  names (including `search-v2` and `kubernetes.default.svc.cluster.local`) must\n  continue to resolve normally.  \n- The CoreDNS image already contains the `rewrite` plugin; no image changes\n  are required.  \n- The change is applied via a ConfigMap patch, so it is safe, idempotent, and\n  automatically reloads CoreDNS without manual pod restarts.",
+ "tokens_in": 5236,
+ "tokens_out": 1432,
+ "latency_s": 12.515673316083848
+}

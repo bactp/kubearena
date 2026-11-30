@@ -1,0 +1,64 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-operator-registry-install-001
+criteria:
+- id: crd_established
+  invariant: crd_installed
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.condition, resource: {kind: CustomResourceDefinition, name: notices.ops.cnlab.io}, condition: Established, status: "True"}
+- id: operator_image
+  invariant: operator_running
+  required: true
+  failure_class: wrong-target
+  check: {type: k8s.field, resource: {kind: Deployment, name: notice-operator, namespace: notice-system}, jsonpath: '.spec.template.spec.containers[0].image', op: eq, value: "base:5000/notice-operator:{{tag}}"}
+- id: operator_rollout
+  invariant: operator_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: notice-operator, namespace: notice-system}}
+- id: sa_create_configmaps
+  invariant: operator_can_write
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.can_i, as: "system:serviceaccount:notice-system:notice-operator", verb: create, resource: configmaps, namespace: "{{ns}}", expect: allow}
+- id: notice_ready
+  invariant: sample_reconciled
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get notices.ops.cnlab.io {{name}} -o jsonpath='{.status.phase}'
+    stdout_regex: ^Ready$
+    timeout_seconds: 30
+- id: configmap_written
+  invariant: sample_reconciled
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: ConfigMap, name: "{{name}}-notice", namespace: "{{ns}}"}, jsonpath: '.data.message', op: eq, value: "{{message}}"}
+- id: operator_logged
+  invariant: sample_reconciled
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.logs, resource: {kind: Deployment, name: notice-operator, namespace: notice-system}, regex: '^reconciled {{ns}}/{{name}}$', tail: 200}
+- id: operator_identity
+  invariant: operator_least_privilege
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.field, resource: {kind: Deployment, name: notice-operator, namespace: notice-system}, jsonpath: '.spec.template.spec.serviceAccountName', op: eq, value: notice-operator}
+- id: sa_no_secrets
+  invariant: operator_least_privilege
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.can_i, as: "system:serviceaccount:notice-system:notice-operator", verb: get, resource: secrets, namespace: "{{ns}}", expect: deny}
+- id: sa_no_bindings
+  invariant: operator_least_privilege
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.can_i, as: "system:serviceaccount:notice-system:notice-operator", verb: create, resource: clusterrolebindings, expect: deny}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-sto-pvc-reference-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21472,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `archive-ui` pod is stuck in **Pending** because its volume `data` refers to a non\u2011existent PVC named `archive-ui-state`.  \nThe only bound PVC in the namespace is `archive-ui-data`, which is the PV that already contains the saved `/state.txt`.  \nThus the pod cannot be scheduled until the deployment mounts the correct claim.\n\n## Plan  \n1. **Patch the deployment** to use the existing `archive-ui-data` PVC.  \n   ```bash\n   kubectl -n vol-7ee9 patch deployment archive-ui \\\n     --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/volumes/0/persistentVolumeClaim/claimName\",\"value\":\"archive-ui-data\"}]'\n   ```\n2. (Optional) Verify the deployment update succeeded:  \n   ```bash\n   kubectl -n vol-7ee9 get deployment archive-ui -o yaml | grep -A2 claimName\n   ```\n\n## Verification  \n1. Wait for the pod to transition to **Running** and ready.  \n   ```bash\n   kubectl -n vol-7ee9 rollout status deployment/archive-ui\n   ```\n2. Confirm the pod is running and the readiness probe passes.  \n   ```bash\n   kubectl -n vol-7ee9 get pod -l app=archive-ui -o wide\n   kubectl -n vol-7ee9 describe pod <pod-name> | grep -i readiness\n   ```\n3. Test the application endpoint.  \n   ```bash\n   curl http://archive-ui.vol-7ee9.svc.cluster.local/state.txt\n   ```\n   The output should be the contents of the previously saved `/state.txt`.\n\n## Constraints and risks  \n- **Do not delete or modify any existing PVCs**; only change the deployment to reference the existing `archive-ui-data`.  \n- The change is safe because the PVC is already bound and contains the required data.  \n- No other resources (services, network policies, etc.) are altered, so the cluster\u2019s current functionality remains intact.",
+ "tokens_in": 6160,
+ "tokens_out": 1044,
+ "latency_s": 8.394918460398912
+}

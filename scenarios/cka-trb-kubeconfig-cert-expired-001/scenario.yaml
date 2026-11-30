@@ -1,0 +1,140 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-kubeconfig-cert-expired-001
+revision: 1
+title: 'Scheduler cannot authenticate: the client certificate embedded in its kubeconfig has expired'
+status: validated
+family_id: PF-CLU-007
+difficulty:
+  level: 3
+  rationale: Pods stay Pending with no events, so the failing component has to be identified first, then its expired embedded credential found with kubeadm and renewed for the right file and identity, and the running static pod restarted.
+tags:
+- certificates
+- kubeadm
+- kubeconfig
+- scheduler
+- static-pod
+- troubleshooting
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-02
+    mapping_rationale: Troubleshoot a control-plane component whose own credential has expired.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: late-
+    app:
+      type: choice
+      choices:
+      - billing
+      - reports
+      - catalog
+      - mailer
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: The client certificate embedded in /etc/kubernetes/scheduler.conf expired in 2024 and the scheduler was restarted; Deployment {{app}} in {{ns}} has two Pending pods without events.
+  faults:
+  - id: scheduler_cert_expired
+    category: certificate
+    layer: control-plane
+    description: the client certificate in scheduler.conf is expired
+constraints:
+- id: scheduler_identity_kept
+  description: scheduler.conf keeps its server address, its identity (system:kube-scheduler) and its key.
+  enforced_by: invariant
+  invariant: scheduler_identity_kept
+- id: others_untouched
+  description: The scheduler manifest, the CA and the other component credentials are not modified.
+  enforced_by: invariant
+  invariant: others_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: scheduler_credential_renewed
+  kind: goal
+  required: true
+  description: scheduler.conf embeds a certificate that is valid for a long time and signed by the cluster CA
+- id: workload_scheduled
+  kind: goal
+  required: true
+  description: the pods of {{app}} are Running
+- id: scheduler_identity_kept
+  kind: guard
+  required: true
+  description: scheduler.conf keeps its server address, its identity (system:kube-scheduler) and its key.
+- id: others_untouched
+  kind: guard
+  required: true
+  description: The scheduler manifest, the CA and the other component credentials are not modified.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - scheduler_credential_renewed
+    - workload_scheduled
+    must_pass:
+    - scheduler_identity_kept
+    - others_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-other-conf.sh
+  - reference/wrong-admin-cred.sh
+  - reference/wrong-no-restart.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

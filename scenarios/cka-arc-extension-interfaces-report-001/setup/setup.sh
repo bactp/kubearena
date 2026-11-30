@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Injects the fault as verifier-admin. Inputs: KUBECONFIG, KA_P_*, KA_FIXTURES.
+set -euo pipefail
+kubectl create namespace "$KA_P_NS"

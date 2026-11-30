@@ -1,0 +1,150 @@
+{
+  "run": {
+    "id": "r_418c400a",
+    "name": "forge llama-3.3-70b t3 redo2-t3-ha-1",
+    "status": "done",
+    "labels": {
+      "agent": "model",
+      "model": "llama-3.3-70b",
+      "harness": "h0-tools",
+      "prompt": "api-p1-tools",
+      "obs_chars": 3000
+    },
+    "config": {
+      "max_steps": 30,
+      "task_seconds": 1500,
+      "max_checks": 0,
+      "exec_timeout": 60,
+      "isolation": "fresh",
+      "check_feedback": "full"
+    },
+    "created_at": "2026-11-14T04:17:26Z",
+    "finished_at": "2026-11-14T04:23:03Z",
+    "progress": {
+      "total": 1,
+      "done": 1,
+      "passed": 0,
+      "failed": 1,
+      "invalid": 0
+    }
+  },
+  "summary": {
+    "overall": {
+      "n": 1,
+      "pass": 0,
+      "pass_rate": 0.0
+    },
+    "invalid": 0,
+    "by_domain": {
+      "cluster-architecture": {
+        "n": 1,
+        "pass": 0,
+        "pass_rate": 0.0
+      }
+    },
+    "by_difficulty": {
+      "3": {
+        "n": 1,
+        "pass": 0,
+        "pass_rate": 0.0
+      }
+    },
+    "termination": {
+      "submitted": 1
+    },
+    "mean_steps": 6.0,
+    "mean_seconds": 73.0
+  },
+  "items": [
+    {
+      "index": 0,
+      "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+      "seed": 20261013,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_68154a35",
+      "started_at": "2026-11-14T04:21:50Z",
+      "ended_at": "2026-11-14T04:23:03Z",
+      "steps": 6,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 73.0,
+      "claim": "cp-3 has joined the cluster as a control-plane node, and the cluster again has three etcd members and three API servers.",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "cp3_ready",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0 (stdout lacks /^True\\s*$/) last: False"
+          },
+          {
+            "id": "cp3_role",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "etcd_three_members",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ etcdctl --endpoints https://127.0.0.1:2379 --cacert /etc/kubernetes/pk: exit=0"
+          },
+          {
+            "id": "cp3_apiserver",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-3$ curl -sk --max-time 5 https://127.0.0.1:6443/readyz: exit=0"
+          },
+          {
+            "id": "cp3_kubelet_enabled",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on cp-3: active=active enabled=enabled (want enabled=yes)"
+          },
+          {
+            "id": "workload_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "tokens",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubeadm token list: exit=0 (stdout matches forbidden /forever/) last: zkl32r.oak0rfjx9mhz19dx   <forever>   <never>   authentication,signing   <none>                     "
+          },
+          {
+            "id": "ca_crt",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/ca.crt mode=644 owner=root:root"
+          },
+          {
+            "id": "etcd_ca",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/etcd/ca.crt mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 7,
+        "required_total": 9,
+        "checked_at": "2026-11-14T04:23:03Z",
+        "seconds": 1.9
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 7,
+        "tokens_in": 10692,
+        "tokens_out": 593,
+        "model_seconds": 32.8,
+        "malformed": 0,
+        "tool_calls": 7,
+        "ended": "submit"
+      }
+    }
+  ]
+}

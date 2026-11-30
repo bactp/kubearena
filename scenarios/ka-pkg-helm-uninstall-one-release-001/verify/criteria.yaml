@@ -1,0 +1,46 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-pkg-helm-uninstall-one-release-001
+criteria:
+- id: old_deployment_absent
+  invariant: old_gone
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.exists, resource: {kind: Deployment, name: "{{old}}-pulse", namespace: "{{ns}}"}, expect: absent}
+- id: old_service_absent
+  invariant: old_gone
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.exists, resource: {kind: Service, name: "{{old}}-pulse", namespace: "{{ns}}"}, expect: absent}
+- id: old_records_absent
+  invariant: old_record_gone
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.count, resource: {kind: Secret, namespace: "{{ns}}", selector: "owner=helm,name={{old}}"}, op: eq, value: 0}
+- id: keep_release_deployed
+  invariant: neighbours_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.count, resource: {kind: Secret, namespace: "{{ns}}", selector: "owner=helm,name={{keep}},status=deployed"}, op: eq, value: 1}
+- id: keep_deployment_same
+  invariant: neighbours_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{keep}}-pulse", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [".metadata.uid", ".spec.replicas"]}
+- id: keep_rollout
+  invariant: neighbours_untouched
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{keep}}-pulse", namespace: "{{ns}}"}}
+- id: keep_endpoints
+  invariant: neighbours_untouched
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: k8s.endpoints, namespace: "{{ns}}", service: "{{keep}}-pulse", port: 8080, min_ready: 2}
+- id: notes_unchanged
+  invariant: neighbours_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.unchanged, resource: {kind: ConfigMap, name: handover-notes, namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [".metadata.uid", ".data"]}

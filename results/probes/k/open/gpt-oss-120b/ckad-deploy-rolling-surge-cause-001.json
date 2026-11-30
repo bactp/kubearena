@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-rolling-surge-cause-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21580,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe current `accounts` Deployment uses a rolling\u2011update strategy of `maxSurge: 0` and `maxUnavailable: 50%`. With 5 replicas this means up to **2 pods can be taken down at once**, causing a visible dip in capacity. The Deployment also lacks a `kubectl.kubernetes.io/change-cause` annotation, so the rollout history will not show why the next revision was created.\n\n**## Plan**  \n\n1. **Prepare a patched manifest** (keep everything else identical, only change the strategy, the `RELEASE` env var and add the change\u2011cause annotation).  \n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: accounts\n  namespace: roll-7ee9\n  annotations:\n    kubectl.kubernetes.io/change-cause: \"CHG-2290 security patch rollout\"\nspec:\n  replicas: 5                     # keep existing replica count\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxSurge: 1                 # at most one extra pod\n      maxUnavailable: 0          # never drop below 5 available\n  template:\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1    # keep existing image\n        command:\n        - sh\n        - -c\n        - mkdir -p /tmp/w && echo \"$RELEASE\" > /tmp/w/index.html && echo ok > /tmp/w/healthz && exec httpd -f -p 8346 -h /tmp/w\n        env:\n        - name: RELEASE\n          value: \"3.1.0\"          # new release\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: 8346\n          periodSeconds: 2\n```\n\n2. **Apply the manifest** (this patches the existing Deployment; no delete/re\u2011create).  \n\n```bash\nkubectl apply -f accounts-deploy-patch.yaml\n```\n\n   *Alternatively, a one\u2011liner patch can be used:*\n\n```bash\nkubectl patch deployment accounts -n roll-7ee9 \\\n  --type='strategic' \\\n  -p '{\"spec\":{\"strategy\":{\"rollingUpdate\":{\"maxSurge\":1,\"maxUnavailable\":0}}},\"metadata\":{\"annotations\":{\"kubectl.kubernetes.io/change-cause\":\"CHG-2290 security patch rollout\"}}}'\nkubectl set env deployment/accounts -n roll-7ee9 RELEASE=3.1.0\n```\n\n3. **Wait for the rollout to finish**  \n\n```bash\nkubectl rollout status deployment/accounts -n roll-7ee9 --timeout=5m\n```\n\n**## Verification**  \n\n| Check | Command | Expected result |\n|-------|---------|-----------------|\n| Deployment revision | `kubectl rollout history deployment/accounts -n roll-7ee9` | Shows **revision 2** with `change-cause: CHG-2290 security patch rollout`. |\n| Strategy values | `kubectl get deployment accounts -n roll-7ee9 -o jsonpath='{.spec.strategy.rollingUpdate.maxSurge} {.spec.strategy.rollingUpdate.maxUnavailable}'` | `1 0` |\n| Environment variable | `kubectl get deployment accounts -n roll-7ee9 -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"RELEASE\")].value}'` | `3.1.0` |\n| Pod availability during rollout | `kubectl get deployment accounts -n roll-7ee9 -o wide` (while rollout runs) | `AVAILABLE` stays at **5**; `DESIRED` may temporarily be **6** but never exceeds 6. |\n| Final state | `kubectl get pods -n roll-7ee9 -l app=accounts` | 5 pods, all `READY` and `STATUS=Running`. |\n| No extra resources created | `kubectl get rs -n roll-7ee9` | Two ReplicaSets: the old one (5 replicas, scaled to 0) and the new one (5 replicas, all ready). |\n\n**## Constraints and Risks**  \n\n- **Do not delete/re\u2011create** the Deployment \u2013 we only patch it.  \n- **Replica count, image, command** must stay unchanged; only `RELEASE` env var and strategy are modified.  \n- **Zero maxUnavailable** guarantees never fewer than 5 ready pods; **maxSurge\u202f=\u202f1** guarantees at most 6 pods total.  \n- The change\u2011cause annotation must be present so `kubectl rollout history` records the reason.  \n- The rollout must finish in a single revision (revision\u202f2) \u2013 the patch approach ensures this.  \n- No other resources (Service, ConfigMap, etc.) are touched, preserving existing traffic routing.  \n\nFollowing the plan satisfies all task requirements while keeping production availability intact.",
+ "tokens_in": 7047,
+ "tokens_out": 1689,
+ "latency_s": 22.49081612471491
+}

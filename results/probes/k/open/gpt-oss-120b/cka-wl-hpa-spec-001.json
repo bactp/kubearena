@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-hpa-spec-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15648,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `gateway` Deployment does not declare any CPU **requests** (the `resources` field is empty). HorizontalPodAutoscalers that use `targetCPUUtilizationPercentage` can only work when each pod has a CPU request, otherwise the HPA controller will reject the object. In addition, no HPA exists for this Deployment.\n\n**## Plan**  \n\n1. **Add a CPU request (and a modest limit) to the pod spec** \u2013 this makes the pods eligible for CPU\u2011based autoscaling.  \n   ```bash\n   kubectl patch deployment gateway -n scale-4768 \\\n     --type=json \\\n     -p='[\n       {\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/resources\",\n        \"value\":{\"requests\":{\"cpu\":\"100m\"},\"limits\":{\"cpu\":\"200m\"}}}\n     ]'\n   ```\n\n2. **Create the HorizontalPodAutoscaler** \u2013 name it `gateway`, target the Deployment, set the replica bounds and the target CPU utilisation.  \n   ```yaml\n   # hpa-gateway.yaml\n   apiVersion: autoscaling/v2\n   kind: HorizontalPodAutoscaler\n   metadata:\n     name: gateway\n     namespace: scale-4768\n   spec:\n     scaleTargetRef:\n       apiVersion: apps/v1\n       kind: Deployment\n       name: gateway\n     minReplicas: 3\n     maxReplicas: 8\n     metrics:\n     - type: Resource\n       resource:\n         name: cpu\n         target:\n           type: Utilization\n           averageUtilization: 65\n   ```\n   Apply it:\n   ```bash\n   kubectl apply -f hpa-gateway.yaml\n   ```\n\n3. **(Optional) Verify that the Deployment rollout succeeds** \u2013 the patch will trigger a rolling update; wait for the new ReplicaSet to become ready.  \n\n**## Verification**  \n\n```bash\n# 1. Confirm the Deployment now has CPU requests/limits\nkubectl get deployment gateway -n scale-4768 -o jsonpath='{.spec.template.spec.containers[0].resources}'\n\n# Expected output (order may vary):\n# {\"limits\":{\"cpu\":\"200m\"},\"requests\":{\"cpu\":\"100m\"}}\n\n# 2. Verify the HPA object exists with the correct spec\nkubectl get hpa gateway -n scale-4768 -o yaml\n\n# Look for:\n#   minReplicas: 3\n#   maxReplicas: 8\n#   metrics:\n#   - type: Resource\n#     resource:\n#       name: cpu\n#       target:\n#         type: Utilization\n#         averageUtilization: 65\n\n# 3. Check the HPA status (it will show \u201c<unknown>\u201d for current CPU because no metrics pipeline is present, which is expected)\nkubectl describe hpa gateway -n scale-4768\n\n# 4. Ensure the Deployment is still healthy after the rollout\nkubectl get pods -l app=gateway -n scale-4768\nkubectl get deployment gateway -n scale-4768\n```\nAll commands should return without errors, the Deployment should show the new `resources` block, and the HPA should be listed with the requested min/max replicas and target CPU utilisation.\n\n**## Constraints and Risks**  \n\n- **Do not modify any other resources** (services, configmaps, etc.).  \n- Adding CPU requests may cause a brief pod restart due to the rolling update, but the existing replica count (2) will be maintained until the new pods are ready, so service continuity is preserved.  \n- The HPA will not report a current CPU value because the cluster lacks a metrics pipeline; this is acceptable per the task description.  \n- Use the `autoscaling/v2` API (available in v1.35) to avoid deprecation warnings.  \n- Keep the HPA name `gateway` as required, and keep the replica limits within 3\u20118.",
+ "tokens_in": 5207,
+ "tokens_out": 1076,
+ "latency_s": 12.016779840923846
+}

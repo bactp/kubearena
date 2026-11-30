@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-obs-probe-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23224,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe pods start the `busybox` HTTP server on port\u202f8253 and create two files:\n\n```\n/tmp/w/healthz   \u2192 contains \u201cok\u201d\n/tmp/w/index.html \u2192 contains \u201cup\u201d\n```\n\nThe readiness probe is configured to GET **/ready**:\n\n```yaml\nreadinessProbe:\n  httpGet:\n    path: /ready\n    port: 8253\n```\n\nSince the server only serves static files and no `/ready` endpoint exists, every probe returns **404**, so the containers never become Ready and the Service has no endpoints.\n\n**## Plan**  \n\n1. **Export the current Deployment** (optional, for review):  \n   ```bash\n   kubectl -n hc-58bb get deployment sitemap -o yaml > sitemap.yaml\n   ```\n\n2. **Patch the Deployment** so the readiness probe checks the existing `/healthz` file instead of `/ready` (liveness probe stays unchanged):  \n   ```bash\n   kubectl -n hc-58bb patch deployment sitemap \\\n     --type='json' \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/readinessProbe/httpGet/path\",\"value\":\"/healthz\"}]'\n   ```\n\n3. **Trigger a rolling restart** to apply the new probe to the running pods:  \n   ```bash\n   kubectl -n hc-58bb rollout restart deployment sitemap\n   ```\n\n4. **Wait for the rollout to finish** (optional safety check):  \n   ```bash\n   kubectl -n hc-58bb rollout status deployment sitemap\n   ```\n\n**## Verification**  \n\n1. **Pods become Ready**:  \n   ```bash\n   kubectl -n hc-58bb get pods -w\n   ```\n   Expected output (after a short wait):\n   ```\n   NAME                                 READY   STATUS    RESTARTS   AGE\n   sitemap-xxxxxx-abcde                 1/1     Running   0          <2m\n   sitemap-xxxxxx-fghij                 1/1     Running   0          <2m\n   ```\n\n2. **Service now has endpoints**:  \n   ```bash\n   kubectl -n hc-58bb get endpoints sitemap\n   ```\n   Expected output:\n   ```\n   NAME      ENDPOINTS                         AGE\n   sitemap   192.168.193.141:8253,192.168.193.142:8253   <2m\n   ```\n\n3. **Optional curl test through the Service**:  \n   ```bash\n   PODIP=$(kubectl -n hc-58bb get pod -l app=sitemap -o jsonpath='{.items[0].status.podIP}')\n   curl http://$PODIP:8253/healthz\n   ```\n   Should return `ok`.\n\n**## Constraints and risks**  \n\n- **Do not remove the liveness probe** \u2013 it must remain a TCP\u2011socket probe on port\u202f8253.  \n- **Replica count must stay at 2**; the patch only changes the probe, not the replica spec.  \n- **No changes to the Service** (selector, ports) are required; only the Deployment is modified.  \n- The patch is limited to the `path` field, so other container settings, image, resources, etc., remain untouched, preserving existing behavior.  \n- Rolling restart ensures zero\u2011downtime for the Service: as each pod becomes Ready, the Service will immediately gain a healthy endpoint.",
+ "tokens_in": 7338,
+ "tokens_out": 1120,
+ "latency_s": 15.086226804181933
+}

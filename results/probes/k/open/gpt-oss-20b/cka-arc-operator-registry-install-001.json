@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-operator-registry-install-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11520,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe operator pod is running, but its logs show  \n\n```\ncannot list notices: error: the server doesn't have a resource type \"notices\"\n```\n\n* The **CRD for `Notice` (ops.cnlab.io)** is not present in the cluster.  \n* Even if the CRD existed, the operator\u2019s ServiceAccount (`notice-operator`) lacks the\n  permissions to **watch/list** the CRD, **update its status** sub\u2011resource, and\n  **create ConfigMaps** in arbitrary namespaces.  \n* The sample `Notice` (`outage-drill`) has not been applied yet, so there is nothing\n  for the operator to reconcile.\n\n## Plan  \n1. **Apply all operator manifests** (CRD, RBAC, deployment, etc.) from the source\n   directory.  \n   ```bash\n   kubectl apply -f ~/operator\n   ```\n\n2. **Create a ClusterRole** that grants the required verbs on the Notice CRD\n   (including the `status` sub\u2011resource) and on ConfigMaps in all namespaces.  \n   ```yaml\n   # notice-operator-clusterrole.yaml\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: ClusterRole\n   metadata:\n     name: notice-operator\n   rules:\n   - apiGroups: [\"ops.cnlab.io\"]\n     resources: [\"notices\"]\n     verbs: [\"get\",\"list\",\"watch\",\"update\",\"patch\"]\n   - apiGroups: [\"ops.cnlab.io\"]\n     resources: [\"notices/status\"]\n     verbs: [\"update\",\"patch\"]\n   - apiGroups: [\"\"]\n     resources: [\"configmaps\"]\n     verbs: [\"create\",\"update\",\"patch\",\"get\",\"list\",\"watch\"]\n   ```\n\n3. **Bind the ClusterRole to the operator\u2019s ServiceAccount**.  \n   ```yaml\n   # notice-operator-clusterrolebinding.yaml\n   apiVersion: rbac.authorization.k8s.io/v1\n   kind: ClusterRoleBinding\n   metadata:\n     name: notice-operator\n   subjects:\n   - kind: ServiceAccount\n     name: notice-operator\n     namespace: notice-system\n   roleRef:\n     kind: ClusterRole\n     name: notice-operator\n     apiGroup: rbac.authorization.k8s.io\n   ```\n\n   Apply them:\n   ```bash\n   kubectl apply -f notice-operator-clusterrole.yaml\n   kubectl apply -f notice-operator-clusterrolebinding.yaml\n   ```\n\n4. **Re\u2011apply the operator deployment** (in case the ServiceAccount name changed).  \n   ```bash\n   kubectl apply -f ~/operator/deployment.yaml\n   ```\n\n5. **Create the sample Notice** in its namespace.  \n   ```bash\n   kubectl apply -f ~/operator/sample-notice.yaml -n notice-7ee9\n   ```\n\n6. **Wait for reconciliation** (a few seconds).  \n\n## Verification  \n1. **CRD exists**  \n   ```bash\n   kubectl get crd notices.ops.cnlab.io\n   ```\n   \u2192 Should list the CRD.\n\n2. **ConfigMap created**  \n   ```bash\n   kubectl get configmap outage-drill-notice -n notice-7ee9 -o yaml\n   ```\n   \u2192 `data.message: read\u2011only\u2011mode\u2011from\u201122h`\n\n3. **Notice status updated**  \n   ```bash\n   kubectl get notice outage-drill -n notice-7ee9 -o jsonpath='{.status.phase}'\n   ```\n   \u2192 `Ready`\n\n4. **Operator logs**  \n   ```bash\n   kubectl logs deploy/notice-operator -n notice-system --tail=20\n   ```\n   \u2192 No \u201ccannot list notices\u201d errors; should show reconciliation messages.\n\n## Constraints and risks  \n* **No cluster\u2011admin or secret access** \u2013 the ClusterRole only grants the minimal\n  verbs on `notices` and `configmaps`; no `secrets` or `cluster-admin` privileges.  \n* **Namespace isolation** \u2013 the operator runs in `notice-system`; the RBAC\n  allows it to act in any namespace for ConfigMaps, but only on the Notice CRD.  \n* **Idempotence** \u2013 applying the manifests again will not break existing\n  resources; the ClusterRoleBinding uses a unique name (`notice-operator`).  \n* **No external dependencies** \u2013 all images are pulled from `base:5000`, and the\n  cluster has no internet access.  \n\nExecuting the above steps will complete the operator installation and enable it to\nreconcile the `outage-drill` Notice.",
+ "tokens_in": 3987,
+ "tokens_out": 2615,
+ "latency_s": 21.673058804124594
+}

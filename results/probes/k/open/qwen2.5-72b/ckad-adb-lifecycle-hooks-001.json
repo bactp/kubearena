@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-lifecycle-hooks-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19823,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current Deployment `welcome` in namespace `hook-4768` lacks the necessary environment variables (`BANNER` and `POD_NAME`), lifecycle hooks (`postStart` and `preStop`), and the termination grace period is too short to allow in-flight requests to complete. This results in the service returning a 404 error because the `/srv/www` directory does not contain an `index.html` file.\n\n## Plan\n1. **Add Environment Variables**: Add the `BANNER` and `POD_NAME` environment variables to the container.\n2. **Configure Lifecycle Hooks**: Add a `postStart` hook to write the `index.html` file and a `preStop` hook to wait for 15 seconds.\n3. **Increase Termination Grace Period**: Increase the `terminationGracePeriodSeconds` to 45 seconds.\n\n### Manifest Update\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: welcome\n  namespace: hook-4768\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: welcome\n  template:\n    metadata:\n      labels:\n        app: welcome\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        imagePullPolicy: IfNotPresent\n        command:\n        - httpd\n        args:\n        - -f\n        - -p\n        - \"8056\"\n        - -h\n        - /srv/www\n        env:\n        - name: BANNER\n          value: cedar-5\n        - name: POD_NAME\n          valueFrom:\n            fieldRef:\n              fieldPath: metadata.name\n        lifecycle:\n          postStart:\n            exec:\n              command: [\"/bin/sh\", \"-c\", \"echo '<html><body><h1>$BANNER served by $POD_NAME</h1></body></html>' > /srv/www/index.html\"]\n          preStop:\n            exec:\n              command: [\"/bin/sh\", \"-c\", \"sleep 15\"]\n        volumeMounts:\n        - mountPath: /srv/www\n          name: content\n      volumes:\n      - name: content\n        emptyDir: {}\n      terminationGracePeriodSeconds: 45\n```\n\n### Apply the Updated Manifest\n```sh\nkubectl apply -f updated-welcome-deployment.yaml -n hook-4768\n```\n\n## Verification\n1. **Check the Deployment Configuration**:\n   ```sh\n   kubectl -n hook-4768 get deployment welcome -o yaml\n   ```\n   - Ensure the `env` section includes `BANNER` and `POD_NAME`.\n   - Ensure the `lifecycle` section includes `postStart` and `preStop` hooks.\n   - Ensure `terminationGracePeriodSeconds` is set to 45.\n\n2. **Check the Pods**:\n   ```sh\n   kubectl -n hook-4768 get pods -l app=welcome\n   ```\n   - Ensure there are 2 running pods.\n\n3. **Verify the Content in the Pods**:\n   ```sh\n   kubectl -n hook-4768 exec -it <pod-name> -- cat /srv/www/index.html\n   ```\n   - Replace `<pod-name>` with the actual pod names.\n   - The output should be `<html><body><h1>cedar-5 served by <pod-name></h1></body></html>`.\n\n4. **Test the Service**:\n   ```sh\n   curl http://welcome.hook-4768.svc.cluster.local/\n   ```\n   - The output should be `cedar-5 served by <pod-name>`.\n\n## Constraints and Risks\n- **Constraints**:\n  - The Deployment must remain with 2 replicas.\n  - The `command` and `args` for the `httpd` server must not be changed.\n  - The `emptyDir` volume named `content` must be retained.\n  - The `index.html` file must be created by the `postStart` hook, not by the main command.\n\n- **Risks**:\n  - Applying the updated manifest could cause a rolling update, temporarily affecting the availability of the service.\n  - The `preStop` hook might delay the shutdown process, which could impact the cluster's ability to scale down or terminate the pods quickly.\n  - Ensure that the `postStart` hook command is correct to avoid syntax errors that could prevent the container from starting.",
+ "tokens_in": 7056,
+ "tokens_out": 954,
+ "latency_s": 77.76424974400288
+}

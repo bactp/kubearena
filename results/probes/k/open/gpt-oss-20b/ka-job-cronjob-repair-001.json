@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-job-cronjob-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11871,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `cleanup-report` CronJob is configured to run a container named `report` with image `busybox:1.36.11`.  \nThat tag does not exist in the registry, so any Job spawned by the CronJob fails immediately and never completes.  \nThe CronJob\u2019s schedule and concurrency policy are correct and must remain unchanged.  \nThe only missing piece is the correct image tag `busybox:1.36.1`.\n\n## Plan  \n1. **Patch the CronJob to use the correct image**  \n   ```bash\n   kubectl patch cronjob cleanup-report -n batch-5687 \\\n     -p '{\"spec\":{\"jobTemplate\":{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"report\",\"image\":\"busybox:1.36.1\"}]}}}}}}' \\\n     --type=merge\n   ```\n   *This updates only the image field, leaving schedule and concurrency policy untouched.*\n\n2. **Create a one\u2011off Job from the updated template**  \n   ```bash\n   kubectl create job rerun-now --from=cronjob/cleanup-report -n batch-5687\n   ```\n\n3. **Wait for the Job to finish**  \n   ```bash\n   kubectl wait --for=condition=complete job/rerun-now -n batch-5687 --timeout=60s\n   ```\n\n4. **Verify the output**  \n   ```bash\n   kubectl logs job/rerun-now -n batch-5687\n   ```\n\n## Verification  \n- `kubectl get cronjob cleanup-report -n batch-5687 -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}'`  \n  Should return `busybox:1.36.1`.  \n- `kubectl get job rerun-now -n batch-5687 -o jsonpath='{.status.conditions[?(@.type==\"Complete\")].status}'`  \n  Should return `True`.  \n- `kubectl logs job/rerun-now -n batch-5687`  \n  Should contain the expected report line (e.g., `Report: ...`).  \n\nIf all three checks succeed, the CronJob is repaired and the manual run demonstrates that the Jobs now complete correctly.\n\n## Constraints and risks  \n- **Do not alter** the CronJob\u2019s `schedule` or `concurrencyPolicy`.  \n- Only the image tag is changed; no other fields are modified.  \n- The patch command uses a merge patch to avoid accidental overwrites.  \n- The one\u2011off Job is named `rerun-now` as required and is deleted automatically after completion (default `ttlSecondsAfterFinished` is not set, so it will remain; you may delete it manually if desired).  \n- No other resources in the cluster are touched.",
+ "tokens_in": 4110,
+ "tokens_out": 876,
+ "latency_s": 7.427494075149298
+}

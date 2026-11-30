@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-cross-namespace-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18810,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`core-58bb` has two NetworkPolicies:\n\n* **default\u2011deny\u2011ingress** \u2013 denies all inbound traffic to every pod.  \n* **allow\u2011same\u2011namespace** \u2013 permits ingress on port\u202f8507 **only** from pods that are in the same namespace (`core\u201158bb`).  \n\nBecause the default\u2011deny policy is in effect, any pod outside `core\u201158bb` (e.g., in `core\u201158bb\u2011partner`) cannot reach the `orders` pods. No policy currently allows traffic from `core\u201158bb\u2011partner`, so the request to `http://orders.core-58bb.svc.cluster.local/` is blocked.\n\n**## Plan** \u2013 add a policy that explicitly permits the partner namespace and nothing else.\n\n```yaml\n# file: allow-partner-to-orders.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-partner-to-orders\n  namespace: core-58bb\nspec:\n  podSelector:\n    matchLabels:\n      app: orders          # restrict to the orders pods\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - namespaceSelector:\n        matchLabels:\n          kubernetes.io/metadata.name: core-58bb-partner   # only this namespace\n    ports:\n    - protocol: TCP\n      port: 8507          # targetPort of the Service (port 80 \u2192 8507)\n```\n\nApply it:\n\n```bash\nkubectl apply -f allow-partner-to-orders.yaml\n```\n\n**## Verification**  \n\n1. **Check the policy is present**\n\n   ```bash\n   kubectl -n core-58bb get networkpolicy\n   ```\n   Output should list `allow-same-namespace`, `default-deny-ingress`, **`allow-partner-to-orders`**.\n\n2. **Test from a pod in the partner namespace**\n\n   ```bash\n   POD=$(kubectl -n core-58bb-partner get pod -l app=client -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n core-58bb-partner exec \"$POD\" -- curl -s -o /dev/null -w \"%{http_code}\" http://orders.core-58bb.svc.cluster.local/\n   ```\n   Expected result: `200` (or any successful HTTP code).\n\n3. **Test from a pod in the same namespace (should already work)**\n\n   ```bash\n   POD=$(kubectl -n core-58bb get pod -l app=client -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n core-58bb exec \"$POD\" -- curl -s -o /dev/null -w \"%{http_code}\" http://orders.core-58bb.svc.cluster.local/\n   ```\n   Expected: `200`.\n\n4. **Test from a pod in the other namespace (must stay blocked)**\n\n   ```bash\n   POD=$(kubectl -n core-58bb-other get pod -l app=client -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n core-58bb-other exec \"$POD\" -- curl -s -o /dev/null -w \"%{http_code}\" http://orders.core-58bb.svc.cluster.local/ || echo \"blocked\"\n   ```\n   Expected: connection failure / timeout (no `200`), confirming the block remains.\n\n**## Constraints and Risks**  \n\n* **Do not delete** the existing `default-deny-ingress` or `allow-same-namespace` policies \u2013 they enforce the required isolation and intra\u2011namespace access.  \n* The new policy must **only** reference `core-58bb-partner` via a `namespaceSelector` that matches the label `kubernetes.io/metadata.name=core-58bb-partner`. This guarantees that `core-58bb-other` (and any future namespaces) remain denied.  \n* The policy targets **port\u202f8507**, the actual container port; the Service\u2019s port\u202f80 maps to this, so traffic to the Service is covered.  \n* No changes to Deployments, Services, or other resources are needed, keeping the cluster\u2019s runtime unchanged.  \n\nAfter applying the manifest and confirming the curl tests, the partner namespace can reach `orders` while all other restrictions stay intact.",
+ "tokens_in": 5614,
+ "tokens_out": 1596,
+ "latency_s": 17.69519210513681
+}

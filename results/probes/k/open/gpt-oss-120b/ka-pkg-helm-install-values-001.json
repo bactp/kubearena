@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-install-values-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11470,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe cluster has an empty `pkg\u201158bb` namespace (only a CA ConfigMap and the default ServiceAccount). No Helm release named **lookout** exists, and the `pulse` chart has not been deployed. To satisfy the task we must create a Helm release in this namespace with the required custom values, without modifying the chart source.\n\n**## Plan**  \n\n1. **Confirm the namespace exists** (it already does, but the command is harmless).  \n   ```bash\n   kubectl get ns pkg-58bb\n   ```\n\n2. **Install the chart** using Helm, passing the required overrides as `--set` flags and waiting for the resources to become ready.  \n   ```bash\n   helm install lookout ~/charts/pulse \\\n        --namespace pkg-58bb \\\n        --set replicaCount=3 \\\n        --set service.port=8507 \\\n        --set greeting=ready-to-serve \\\n        --wait \\\n        --timeout 5m\n   ```\n\n   *Explanation of flags*  \n   - `--namespace pkg-58bb` \u2013 target the existing namespace.  \n   - `--set replicaCount=3` \u2013 overrides the chart\u2019s replica count.  \n   - `--set service.port=8507` \u2013 makes the Service listen on the required port.  \n   - `--set greeting=ready-to-serve` \u2013 sets the custom greeting value.  \n   - `--wait --timeout 5m` \u2013 blocks until all created Pods report Ready (or the timeout expires), ensuring the release is fully deployed.\n\n3. **(Optional) Capture the generated values file** for future reference (not required by the task).  \n   ```bash\n   helm get values lookout -n pkg-58bb > lookout-values.yaml\n   ```\n\n**## Verification**  \n\n1. **Release appears in Helm list**  \n   ```bash\n   helm list -n pkg-58bb\n   ```\n   *Expected output* \u2013 a line containing `lookout` with status `deployed`.\n\n2. **All Pods are ready**  \n   ```bash\n   kubectl get pods -n pkg-58bb\n   ```\n   *Expected output* \u2013 three pods (matching the replica count) with `READY` column `1/1` and `STATUS` `Running`.\n\n3. **Service is exposing the correct port**  \n   ```bash\n   kubectl get svc -n pkg-58bb -o wide\n   ```\n   *Expected output* \u2013 a Service (name depends on the chart, typically `pulse` or similar) showing `PORT(S)` `8507/TCP`.\n\n4. **Custom greeting is applied** (quick sanity check by inspecting a pod\u2019s env or config).  \n   ```bash\n   kubectl exec -n pkg-58bb $(kubectl get pods -n pkg-58bb -o name | head -n1) -- printenv | grep GREETING\n   ```\n   *Expected output* \u2013 a line containing `ready-to-serve` (or check the ConfigMap/Secret the chart creates).\n\n**## Constraints and Risks**  \n\n- **Do not edit chart files** \u2013 all customisation is done via `--set` (or a values file).  \n- **Namespace isolation** \u2013 only resources in `pkg-58bb` may be created; other namespaces must remain untouched.  \n- **No disruption to existing components** \u2013 the install must not modify system namespaces (`kube-system`, `default`, etc.).  \n- **Network readiness** \u2013 the cluster\u2019s Calico components show some readiness warnings, but Helm\u2019s `--wait` will only succeed when the pods themselves become Ready; if they never do, the command will time\u2011out, which is acceptable as it signals a problem that must be addressed separately.  \n- **Resource limits** \u2013 the single\u2011node cluster has limited capacity; the chart must be lightweight (the default `pulse` chart is assumed to fit).  \n\nFollowing the steps above will create a proper Helm release named **lookout** in `pkg-58bb` with 3 ready replicas, a Service on port\u202f8507, and the greeting set to `ready-to-serve`, satisfying all task requirements.",
+ "tokens_in": 3977,
+ "tokens_out": 1180,
+ "latency_s": 15.336517091840506
+}

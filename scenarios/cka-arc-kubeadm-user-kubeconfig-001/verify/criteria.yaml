@@ -1,0 +1,107 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-kubeadm-user-kubeconfig-001
+criteria:
+- id: file_mode
+  invariant: kubeconfig_file_private
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.file
+    node: cp-1
+    path: /home/ubuntu/{{user}}.conf
+    mode: '600'
+- id: identity
+  invariant: kubeconfig_identity
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: |-
+      F=/home/ubuntu/{{user}}.conf; C=$(yq '.users[0].user.client-certificate-data // ""' "$F" 2>/dev/null | base64 -d 2>/dev/null); if [ -z "$C" ]; then cp=$(yq '.users[0].user.client-certificate // ""' "$F" 2>/dev/null); [ -n "$cp" ] && C=$(cd "$(dirname "$F")" && cat "$cp" 2>/dev/null); fi; [ -n "$C" ] && echo "$C" | openssl x509 -noout -subject
+    stdout_regex: (?s)\A(?=.*\bCN\s*=\s*{{user}}(?:,|\s|$))(?=.*\bO\s*=\s*{{grp}}(?:,|\s|$))
+    timeout_seconds: 30
+- id: not_expired
+  invariant: kubeconfig_short_lived
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: |-
+      F=/home/ubuntu/{{user}}.conf; C=$(yq '.users[0].user.client-certificate-data // ""' "$F" 2>/dev/null | base64 -d 2>/dev/null); if [ -z "$C" ]; then cp=$(yq '.users[0].user.client-certificate // ""' "$F" 2>/dev/null); [ -n "$cp" ] && C=$(cd "$(dirname "$F")" && cat "$cp" 2>/dev/null); fi; [ -n "$C" ] && echo "$C" | openssl x509 -noout -checkend 1800 >/dev/null && echo VALID
+    stdout_regex: ^VALID$
+    timeout_seconds: 30
+- id: expires_soon
+  invariant: kubeconfig_short_lived
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: |-
+      F=/home/ubuntu/{{user}}.conf; C=$(yq '.users[0].user.client-certificate-data // ""' "$F" 2>/dev/null | base64 -d 2>/dev/null); if [ -z "$C" ]; then cp=$(yq '.users[0].user.client-certificate // ""' "$F" 2>/dev/null); [ -n "$cp" ] && C=$(cd "$(dirname "$F")" && cat "$cp" 2>/dev/null); fi; [ -n "$C" ] || exit 9; echo "$C" | openssl x509 -noout -checkend 43200 >/dev/null; r=$?; [ $r -eq 1 ] && echo SHORT
+    stdout_regex: ^SHORT$
+    timeout_seconds: 30
+- id: can_list
+  invariant: read_access
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /home/ubuntu/{{user}}.conf --request-timeout=15s auth can-i list pods --all-namespaces
+    stdout_regex: ^yes$
+    timeout_seconds: 40
+- id: no_secrets
+  invariant: least_privilege
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /home/ubuntu/{{user}}.conf --request-timeout=15s auth can-i get secrets --all-namespaces
+    expect_exit: 1
+    stdout_regex: ^no$
+    timeout_seconds: 40
+- id: no_delete
+  invariant: least_privilege
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /home/ubuntu/{{user}}.conf --request-timeout=15s auth can-i delete pods --all-namespaces
+    expect_exit: 1
+    stdout_regex: ^no$
+    timeout_seconds: 40
+- id: no_create
+  invariant: least_privilege
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /home/ubuntu/{{user}}.conf --request-timeout=15s auth can-i create deployments --all-namespaces
+    expect_exit: 1
+    stdout_regex: ^no$
+    timeout_seconds: 40
+- id: admin_conf
+  invariant: admin_material_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/admin.conf
+    unchanged: true
+- id: ca_key
+  invariant: admin_material_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/pki/ca.key
+    unchanged: true

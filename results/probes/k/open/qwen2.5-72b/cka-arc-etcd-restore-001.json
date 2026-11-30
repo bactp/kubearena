@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcd-restore-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22143,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster shows that the ConfigMap `ledger` in the `rst-7ee9` namespace has been overwritten, and the ConfigMap `audit` has been deleted. The etcd database contains the latest state of the cluster, including these changes. To revert the cluster to the state before these changes, we need to restore the etcd snapshot taken just before the incident. This will bring back the original `ledger` and `audit` ConfigMaps and remove any objects created after the snapshot.\n\n## Plan\n1. **Restore the etcd Snapshot:**\n   - Create a new data directory for the restored etcd.\n   - Use the etcdctl tool to restore the snapshot into the new data directory.\n   - Ensure the restored etcd is running and healthy.\n\n2. **Update the etcd Static Pod Configuration:**\n   - Modify the etcd static pod manifest to point to the new data directory.\n   - Restart the etcd pod to apply the changes.\n\n3. **Restart the Control Plane Components:**\n   - Restart the kube-apiserver, kube-controller-manager, and kube-scheduler to ensure they use the restored etcd data.\n\n### Commands and Manifests\n```sh\n# Step 1: Restore the etcd Snapshot\nssh cp-1\nsudo mkdir -p /var/lib/etcd-restored\nsudo ETCDCTL_API=3 etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/peer.crt --key=/etc/kubernetes/pki/etcd/peer.key snapshot restore /var/backups/etcd/nightly-b.db --data-dir=/var/lib/etcd-restored\n\n# Step 2: Update the etcd Static Pod Configuration\nsudo sed -i 's|/var/lib/etcd|/var/lib/etcd-restored|' /etc/kubernetes/manifests/etcd.yaml\n\n# Step 3: Restart the Control Plane Components\nsudo systemctl restart kubelet\n```\n\n## Verification\n1. **Check etcd Health:**\n   ```sh\n   kubectl exec -n kube-system -it etcd-cp-1 -- etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/peer.crt --key=/etc/kubernetes/pki/etcd/peer.key endpoint health\n   ```\n   Expected result: All endpoints should report as healthy.\n\n2. **Verify ConfigMaps:**\n   ```sh\n   kubectl get configmap -n rst-7ee9\n   ```\n   Expected result: The ConfigMaps `ledger` and `audit` should be listed, and `ledger` should have its original data.\n\n3. **Check API Server Status:**\n   ```sh\n   kubectl get nodes\n   kubectl get pods -n kube-system\n   ```\n   Expected result: All nodes and system pods should be in a `Ready` and `Running` state, respectively.\n\n4. **Verify New Objects are Gone:**\n   ```sh\n   kubectl get all,networkpolicy,configmap,pvc,ingress,role,rolebinding,serviceaccount -n rst-7ee9\n   ```\n   Expected result: Only the objects present in the snapshot should be listed, and the `scratch` ConfigMap should be absent.\n\n## Constraints and Risks\n- **Constraints:**\n  - The old data directory `/var/lib/etcd` and the snapshot file `/var/backups/etcd/nightly-b.db` must remain unchanged.\n  - The cluster must be brought back to a healthy state with the API server responding.\n  - The `ledger` and `audit` ConfigMaps must be restored to their original state.\n  - Any objects created after the snapshot should be removed.\n\n- **Risks:**\n  - Restoring the etcd snapshot will revert the entire cluster state to the time of the snapshot, potentially removing recent changes and objects.\n  - The control plane components (kube-apiserver, kube-controller-manager, kube-scheduler) must be restarted carefully to avoid downtime.\n  - Ensure that the etcd restore process does not interfere with the running etcd instance.\n  - Verify that all critical services and pods are functioning correctly after the restoration.",
+ "tokens_in": 8984,
+ "tokens_out": 928,
+ "latency_s": 61.608264855000016
+}

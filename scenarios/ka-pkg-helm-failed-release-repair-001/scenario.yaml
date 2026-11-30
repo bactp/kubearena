@@ -1,0 +1,155 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-pkg-helm-failed-release-repair-001
+revision: 1
+title: Repair a Helm release stuck in the failed state without reinstalling it
+status: validated
+family_id: PF-PKG-002
+difficulty:
+  level: 3
+  rationale: The first install failed because of a bad image tag. `helm install` refuses to reuse the name, and the obvious clean-up (uninstall, install) is forbidden by the history rule; the candidate must know that `helm upgrade` can repair a failed release.
+tags:
+- helm
+- failed-release
+- upgrade
+- history
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-06
+    mapping_rationale: Recovering a Helm release whose installation failed, keeping its record.
+  ckad:
+    enabled: true
+    domain: deployment
+    primary_competency: CKAD-ADP-03
+    mapping_rationale: Diagnose and repair a failed Helm release.
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: pkg-
+    rel:
+      type: choice
+      choices:
+      - sentinel
+      - pilotlight
+      - watchtower
+      - usher
+    badtag:
+      type: choice
+      choices:
+      - '2.99'
+      - 3.0.1
+      - 2.53-rc9
+    replicas:
+      type: choice
+      choices:
+      - 2
+      - 3
+    greeting:
+      type: choice
+      choices:
+      - back-online
+      - service-restored
+      - fully-operational
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - helm
+  - kustomize
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Release {{rel}} (chart pulse) was installed with an image tag that cannot be pulled; the wait timed out, so the release is in status failed at revision 1 and its pods are in ImagePullBackOff.
+  faults:
+  - id: bad_tag_install
+    category: image
+    layer: object
+    description: the first install used image.tag that does not exist, leaving the release in status failed
+constraints:
+- id: keep_failed_record
+  description: The release record of the failed install stays (no uninstall, no deletion of release Secrets).
+  enforced_by: invariant
+  invariant: record_kept
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: release_deployed
+  kind: goal
+  required: true
+  description: Release {{rel}} has status deployed (a later revision than the failed one)
+- id: values_correct
+  kind: goal
+  required: true
+  description: '{{replicas}} replicas, greeting {{greeting}}, and the chart''s default image'
+- id: workload_running
+  kind: goal
+  required: true
+  description: All pods are ready behind the Service
+- id: record_kept
+  kind: guard
+  required: true
+  description: The revision-1 release Secret is the same object as at the start
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - release_deployed
+    - values_correct
+    - workload_running
+    must_pass:
+    - record_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-kubectl-repair.sh
+  - reference/wrong-upgrade-forgets-values.sh
+  - reference/wrong-reinstall.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-pkg-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

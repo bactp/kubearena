@@ -1,0 +1,123 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-wl-job-parallel-completions-001
+revision: 1
+title: Write an indexed Job with fixed completions and parallelism
+status: validated
+family_id: PF-WKL-005
+difficulty:
+  level: 2
+  rationale: 'kubectl create job cannot set completions, parallelism, completionMode or a deadline; the spec is immutable afterwards, so a wrong create cannot be patched.'
+tags:
+- job
+- indexed
+- parallelism
+- completions
+- manifest
+profiles:
+  cka:
+    enabled: true
+    domain: workloads-scheduling
+    primary_competency: CKA-WLS-04
+    mapping_rationale: 'Batch primitives with bounded retries and deadlines.'
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-02
+    mapping_rationale: 'Choosing and configuring a Job with completions and parallelism.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: batch-}
+    job: {type: choice, choices: [reindex, thumbnailer, ledger-close, exporter]}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Namespace {{ns}} is empty.'
+  faults:
+  - id: missing_job
+    category: missing-resource
+    layer: object
+    description: 'no Job exists'
+constraints:
+- id: keep_finished_job
+  description: 'Do not set ttlSecondsAfterFinished: the finished Job must stay visible.'
+  enforced_by: invariant
+  invariant: job_kept
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: job_spec
+  kind: goal
+  required: true
+  description: 'Job {{job}} has completions 6, parallelism 2, backoffLimit 1, deadline 120 s, Indexed mode'
+- id: job_finished
+  kind: goal
+  required: true
+  description: 'Job Complete with 6 succeeded pods that printed their shard index'
+- id: job_kept
+  kind: guard
+  required: true
+  description: 'The Job has no ttlSecondsAfterFinished'
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - job_spec
+    - job_finished
+    must_pass:
+      []
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-imperative-create.sh
+  - reference/wrong-parallel-six.sh
+  - reference/wrong-ttl-zero.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

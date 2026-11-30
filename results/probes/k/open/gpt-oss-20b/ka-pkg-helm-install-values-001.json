@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-install-values-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11470,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace **pkg\u201158bb** exists but contains no workloads.  \nNo Helm release named **lookout** is present, so the chart must be installed from scratch.  \nThe chart\u2019s defaults must be overridden for:  \n- 3 replicas  \n- Service port 8507  \n- `greeting` value `ready\u2011to\u2011serve`  \n\nNo chart files may be edited; the overrides must be supplied via Helm values.\n\n## Plan  \n1. **Install the release with value overrides**  \n   ```bash\n   helm install lookout ~/charts/pulse \\\n     -n pkg-58bb \\\n     --set replicaCount=3,service.port=8507,greeting=ready-to-serve\n   ```  \n   *Assumes the chart uses the standard keys `replicaCount`, `service.port`, and `greeting`. If the keys differ, adjust the `--set` arguments accordingly.*\n\n2. **Wait for the deployment to roll out**  \n   ```bash\n   kubectl rollout status deployment/$(helm get manifest lookout -n pkg-58bb | grep 'kind: Deployment' -A1 | awk '/name:/ {print $2}') -n pkg-58bb\n   ```  \n   (Or simply watch the pods until all are `Ready`.)\n\n3. **Verify the Service port**  \n   ```bash\n   kubectl get svc -n pkg-58bb\n   ```\n\n4. **Verify the greeting value**  \n   *If the chart exposes it via an env var:*  \n   ```bash\n   POD=$(kubectl get pod -n pkg-58bb -l app=pulse -o jsonpath='{.items[0].metadata.name}')\n   kubectl exec -n pkg-58bb $POD -- printenv | grep GREETING\n   ```  \n   *If it is in a ConfigMap:*  \n   ```bash\n   kubectl get configmap -n pkg-58bb -o yaml | grep -A3 greeting\n   ```\n\n5. **Confirm the Helm release appears**  \n   ```bash\n   helm list -n pkg-58bb\n   ```\n\n## Verification  \n- `helm list -n pkg-58bb` shows a row for **lookout** with status `deployed`.  \n- `kubectl get pods -n pkg-58bb` shows 3 pods, each `READY` 1/1 and `STATUS` `Running`.  \n- `kubectl get svc -n pkg-58bb` shows a service exposing port **8507**.  \n- The greeting value is present (`ready-to-serve`) in the pod\u2019s environment or ConfigMap.\n\n## Constraints and risks  \n- **Do not modify** any files in `~/charts/pulse`.  \n- **Only use value overrides** (`--set` or a temporary values file).  \n- **Do not delete or alter** existing resources in `pkg-58bb`.  \n- Ensure the release is fully rolled out before concluding; otherwise pods may remain unready due to cluster networking issues (e.g., Calico errors) but that is outside the scope of this task.",
+ "tokens_in": 3977,
+ "tokens_out": 1993,
+ "latency_s": 16.28736966382712
+}

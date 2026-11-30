@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-ha-lb-backends-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 9991,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe HAProxy configuration on `base` contains an incorrect backend address for one of the control planes. Based on the node IPs (`cp-1`: 10.244.1.7, `cp-2`: 10.244.1.239, `cp-3`: 10.244.2.140), the load balancer is likely pointing to a non-existent or wrong IP for `cp-3` (or `cp-1`), causing traffic to fail over to a single healthy backend. Additionally, `cp-2` is in maintenance; its API server is stopped, but the task requires the LB to list it at its correct IP so it can be automatically re-enabled later. The current state shows `cp-2`'s API server pod is being killed/stopped, confirming it is not serving traffic, but the LB config must still include the correct IP for it.\n\n## Plan\n1.  **Inspect HAProxy Config**: On `base`, view `/etc/haproxy/haproxy.cfg` to identify the incorrect backend IP.\n2.  **Correct Backend IPs**: Edit `/etc/haproxy/haproxy.cfg` to ensure the `backend` section lists:\n    *   `server cp-1 10.244.1.7:6443 check`\n    *   `server cp-2 10.244.1.239:6443 check` (Keep this line; HAProxy will mark it DOWN because the service is stopped, but it will be ready when maintenance ends).\n    *   `server cp-3 10.244.2.140:6443 check` (Fix the IP if it is currently wrong).\n3.  **Reload HAProxy**: Run `systemctl reload haproxy` to apply changes.\n4.  **Ensure Service Status**: Run `systemctl enable --now haproxy` to ensure it is running and enabled.\n5.  **Write Output**: Create `/home/ubuntu/lb-backends.txt` on `base` containing the names of the control planes the LB can currently reach (only `cp-1` and `cp-3` will be UP; `cp-2` will be DOWN). The task asks for names the LB *can reach*. Since `cp-2` is down, the reachable ones are `cp-1` and `cp-3`.\n    *   Command: `echo -e \"cp-1\\ncp-3\" > /home/ubuntu/lb-backends.txt`\n\n## Verification\n1.  **Check HAProxy Status**: `systemctl status haproxy` (should be active/running).\n2.  **Check Backend Health**: `systemctl reload haproxy` followed by `echo \"show stat\" | socat stdio /var/run/haproxy.sock` (or `haproxy -c -f /etc/haproxy/haproxy.cfg` to check config syntax). Verify `cp-1` and `cp-3` are `UP` and `cp-2` is `DOWN` (or `MAINT` if configured, but `DOWN` is expected as the service is stopped).\n3.  **Verify Connectivity**: `kubectl get nodes` should work without timeout, utilizing the load balancer.\n4.  **Verify Output File**: `cat /home/ubuntu/lb-backends.txt` should output:\n    ```text\n    cp-1\n    cp-3\n    ```\n\n## Constraints and risks\n*   **Do not restart `cp-2` API server**: The manifest is in `/root/maintenance/` on `cp-2`. Do not move it back or restart the pod.\n*   **Kubeconfig**: Do not modify the kubeconfig on `base`; it must continue pointing to `k8s-api:6443`.\n*   **HAProxy State**: Must be running and enabled.\n*   **Reachability**: The file `/home/ubuntu/lb-backends.txt` must only list nodes currently reachable (UP). Since `cp-2` is in maintenance and its API server is stopped, it is not reachable, so it should not be in the file.\n*   **Risk**: Incorrect IP in HAProxy config could cause total API unavailability if not fixed correctly. Ensure the IP for `cp-3` (10.244.2.140) is correct.",
+ "tokens_in": 3408,
+ "tokens_out": 964,
+ "latency_s": 34.08201811648905
+}

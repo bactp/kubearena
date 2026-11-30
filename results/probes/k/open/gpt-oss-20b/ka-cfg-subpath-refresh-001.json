@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-cfg-subpath-refresh-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17074,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `landing-page` ConfigMap still contains `beta preview`.  \nThe `landing` Deployment mounts this ConfigMap as a volume (`/www/index.html`).  \nWhen a ConfigMap is updated, the volume is **not** automatically refreshed in running pods \u2013 they keep the old file until the pod is restarted.  \nThus, even after editing the ConfigMap, the running `landing` pods continue to serve the old page.\n\n## Plan  \n1. **Update the ConfigMap**  \n   ```bash\n   kubectl patch configmap landing-page -n pub-7ee9 \\\n     -p '{\"data\":{\"index.html\":\"summer sale\"}}'\n   ```\n   (Alternatively `kubectl edit configmap landing-page -n pub-7ee9`.)\n\n2. **Restart the Deployment** to pick up the new ConfigMap content  \n   ```bash\n   kubectl rollout restart deployment/landing -n pub-7ee9\n   ```\n\n3. **Verify the rollout succeeded**  \n   ```bash\n   kubectl rollout status deployment/landing -n pub-7ee9\n   ```\n\n4. **Check the running pods**  \n   ```bash\n   kubectl get pods -n pub-7ee9 -l app=landing -o wide\n   ```\n\n5. **Confirm the page content**  \n   ```bash\n   # Option A: curl inside a pod\n   kubectl exec -n pub-7ee9 -it $(kubectl get pod -n pub-7ee9 -l app=landing -o jsonpath='{.items[0].metadata.name}') \\\n     -- curl -s http://localhost:8285\n\n   # Option B: port\u2011forward the service\n   kubectl port-forward svc/landing 8080:80 -n pub-7ee9 &\n   curl -s http://localhost:8080\n   ```\n\n## Verification  \n- The `kubectl patch` output shows the ConfigMap updated.  \n- `kubectl rollout status` reports `deployment \"landing\" successfully rolled out`.  \n- `kubectl get pods` shows two new pods with fresh IPs.  \n- The curl command returns exactly `summer sale` (no extra whitespace or newlines).  \n- `kubectl get configmap landing-page -n pub-7ee9 -o yaml` shows `index.html: summer sale`.\n\n## Constraints and risks  \n- **Do not delete** the `landing-page` ConfigMap; only modify its data.  \n- The deployment must remain available; the rolling restart will keep one pod up while the other restarts.  \n- No other resources (services, ingresses, etc.) are touched.  \n- Ensure the new pods mount the updated ConfigMap correctly; otherwise the page would still show the old content.",
+ "tokens_in": 5546,
+ "tokens_out": 1025,
+ "latency_s": 8.512316876091063
+}

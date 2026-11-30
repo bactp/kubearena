@@ -1,0 +1,74 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-wl-hpa-behavior-repair-001
+criteria:
+- id: target_name
+  invariant: hpa_target
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.scaleTargetRef.name", op: eq, value: "{{app}}"}
+- id: target_kind
+  invariant: hpa_shape
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.scaleTargetRef.kind", op: eq, value: Deployment}
+- id: min
+  invariant: hpa_target
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.minReplicas", op: eq, value: {{min}}}
+- id: max
+  invariant: hpa_target
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.maxReplicas", op: eq, value: {{max}}}
+- id: metric_resource
+  invariant: hpa_metric
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.metrics[0].resource.name", op: eq, value: cpu}
+- id: metric_target
+  invariant: hpa_metric
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.metrics[0].resource.target.averageUtilization", op: eq, value: {{cpu}}}
+- id: metric_only
+  invariant: hpa_shape
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.metrics[1]", op: absent}
+- id: window
+  invariant: hpa_behavior
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.behavior.scaleDown.stabilizationWindowSeconds", op: eq, value: {{win}}}
+- id: policy_type
+  invariant: hpa_behavior
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.behavior.scaleDown.policies[0].type", op: eq, value: Pods}
+- id: policy_value
+  invariant: hpa_behavior
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.behavior.scaleDown.policies[0].value", op: eq, value: 1}
+- id: policy_period
+  invariant: hpa_behavior
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, jsonpath: ".spec.behavior.scaleDown.policies[0].periodSeconds", op: eq, value: 60}
+- id: cpu_request
+  invariant: target_eligible
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].resources.requests.cpu", op: exists}
+- id: hpa_uid
+  invariant: objects_kept
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.unchanged, resource: {kind: HorizontalPodAutoscaler, name: "{{app}}-hpa", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid], baseline: post-setup}
+- id: deploy_uid
+  invariant: objects_kept
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid], baseline: post-setup}

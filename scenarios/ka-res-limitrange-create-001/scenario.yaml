@@ -1,0 +1,129 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-res-limitrange-create-001
+revision: 1
+title: Create a LimitRange with defaults and a ceiling, then make running pods pick it up
+status: validated
+family_id: PF-CFG-005
+difficulty:
+  level: 2
+  rationale: 'LimitRange has no imperative create. It only affects pods created after it exists, so the Deployment must be restarted; setting resources on the Deployment directly bypasses the policy object.'
+tags:
+- limitrange
+- resources
+- admission
+- manifest
+- rollout-restart
+profiles:
+  cka:
+    enabled: true
+    domain: workloads-scheduling
+    primary_competency: CKA-WLS-05
+    mapping_rationale: 'Pod admission: namespace defaults and maximums for resources.'
+  ckad:
+    enabled: true
+    domain: environment-config-security
+    primary_competency: CKAD-AEC-03
+    mapping_rationale: 'Requests, limits and LimitRange defaults.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: lim-}
+    app: {type: choice, choices: [indexer, renderer, collector]}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Namespace {{ns}} runs Deployment {{app}} (2 replicas, busybox sleep) whose containers declare no resources. The namespace has no LimitRange.'
+  fixtures:
+  - fixtures/deployment.yaml
+  faults:
+  - id: no_defaults
+    category: missing-resource
+    layer: object
+    description: 'pods run without requests and limits'
+constraints:
+- id: policy_object_not_workload
+  description: "The Deployment's own resources stay empty: the defaults must come from the namespace policy."
+  enforced_by: invariant
+  invariant: workload_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: limitrange_defined
+  kind: goal
+  required: true
+  description: 'A LimitRange for containers sets default request 50m/32Mi, default limit 200m/128Mi and maximum cpu 500m'
+- id: pods_defaulted
+  kind: goal
+  required: true
+  description: 'All running {{app}} pods carry the defaults and the rollout is complete'
+- id: rollout_clean
+  kind: goal
+  required: true
+  description: 'The Deployment rollout is complete with all replicas Ready'
+- id: workload_untouched
+  kind: guard
+  required: true
+  description: 'The Deployment pod template declares no resources'
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - limitrange_defined
+    - pods_defaulted
+    must_pass:
+    - workload_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-no-restart.sh
+  - reference/wrong-resources-in-deployment.sh
+  - reference/wrong-no-default-request.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

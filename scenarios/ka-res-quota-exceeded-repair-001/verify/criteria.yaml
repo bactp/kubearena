@@ -1,0 +1,29 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-res-quota-exceeded-repair-001
+criteria:
+  - id: rollout_done
+    invariant: all_replicas_running
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+
+  - id: ready_pods
+    invariant: all_replicas_running
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.count, resource: {kind: Pod, selector: "app={{app}}", namespace: "{{ns}}"}, field_filter: ".status.phase == Running", op: eq, value: 4}
+
+  - id: quota_hard
+    invariant: quota_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: ResourceQuota, name: compute, namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.hard], baseline: post-setup}
+
+  - id: replicas_four
+    invariant: replicas_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: .spec.replicas, op: eq, value: 4}

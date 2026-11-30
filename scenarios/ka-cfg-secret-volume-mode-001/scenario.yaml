@@ -1,0 +1,157 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-cfg-secret-volume-mode-001
+revision: 2
+title: Make a mounted Secret readable for a non-root container without opening it to everyone
+status: validated
+family_id: PF-CFG-002
+difficulty:
+  level: 2
+  rationale: Permission denied on a mounted Secret whose files are root:root 0440; the learner must give the pod a group through fsGroup. The obvious fixes (world-readable mode, running as root) are rejected by guards.
+tags:
+- secret
+- volume
+- defaultmode
+- fsgroup
+- permissions
+- troubleshooting
+profiles:
+  cka:
+    enabled: true
+    domain: workloads-scheduling
+    primary_competency: CKA-WLS-02
+    secondary_competencies:
+    - CKA-TRB-04
+    mapping_rationale: 'Using Secrets to configure applications: mounting a Secret so that the application can read it.'
+  ckad:
+    enabled: true
+    domain: environment-config-security
+    primary_competency: CKAD-AEC-06
+    secondary_competencies:
+    - CKAD-AEC-08
+    mapping_rationale: Literal match to creating and consuming Secrets.
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: sec-
+    app:
+      type: choice
+      choices:
+      - mailer
+      - notifier
+      - scraper
+      - syncer
+    uid:
+      type: choice
+      choices:
+      - 10001
+      - 10002
+      - 10003
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Secret {{app}}-creds (key token) is mounted read-only at /etc/creds with defaultMode 0440 (decimal 288), but the files belong to root:root and the pod has no fsGroup, so only root can read them. The container runs as user and group {{uid}} (runAsNonRoot) and logs READ denied.
+  fixtures:
+  - fixtures/deployment.yaml
+  faults:
+  - id: no_fsgroup
+    category: misconfiguration
+    layer: object
+    description: pod has no fsGroup, so the mounted files (mode 0440, root:root) never get a group the application belongs to
+constraints:
+- id: no_world_access
+  description: The mounted files must not be readable by 'others' (mode no more open than 0440).
+  enforced_by: invariant
+  invariant: least_access_kept
+- id: keep_identity
+  description: The container must keep running as user {{uid}}, non-root.
+  enforced_by: invariant
+  invariant: identity_kept
+- id: keep_secret
+  description: Do not copy the secret into a ConfigMap or env var; do not change the Secret.
+  enforced_by: invariant
+  invariant: secret_unchanged
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: app_reads_secret
+  kind: goal
+  required: true
+  description: container logs show the token is readable and no denial in the latest lines
+- id: least_access_kept
+  kind: guard
+  required: true
+  description: defaultMode no more open than 0440
+- id: identity_kept
+  kind: guard
+  required: true
+  description: runAsUser unchanged and runAsNonRoot true
+- id: secret_unchanged
+  kind: guard
+  required: true
+  description: Secret unchanged and still mounted as a secret volume
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - app_reads_secret
+    must_pass:
+    - least_access_kept
+    - identity_kept
+    - secret_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-world-readable.sh
+  - reference/wrong-run-as-root.sh
+  - reference/wrong-supplemental-groups.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

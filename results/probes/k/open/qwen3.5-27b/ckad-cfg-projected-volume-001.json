@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-cfg-projected-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19689,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `kiosk` Deployment currently mounts only the ConfigMap `kiosk-page` to `/etc/site`. The task requires the same directory to also contain `token.txt` from the Secret `kiosk-token`. The current volume definition uses a single `configMap` source, which cannot include Secret data. To satisfy the requirement of using \"one volume only\" that combines both sources, the volume must be changed to a `projected` volume type, which allows merging multiple sources (ConfigMap and Secret) into a single mount point.\n\n## Plan\n1.  Update the `kiosk` Deployment to replace the existing `configMap` volume with a `projected` volume named `site`.\n2.  Configure the `projected` volume to include:\n    *   The `kiosk-page` ConfigMap.\n    *   The `kiosk-token` Secret, specifically projecting the key `token` into a file named `token.txt`.\n3.  Apply the updated manifest.\n\n**Manifest Patch (using `kubectl apply` with a new YAML):**\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: kiosk\n  namespace: proj-58bb\nspec:\n  template:\n    spec:\n      volumes:\n      - name: site\n        projected:\n          sources:\n          - configMap:\n              name: kiosk-page\n          - secret:\n              name: kiosk-token\n              items:\n              - key: token\n                path: token.txt\n```\n*Note: The `volumeMounts` and container spec remain unchanged.*\n\n## Verification\n1.  **Check Deployment Spec:**\n    ```bash\n    kubectl -n proj-58bb get deployment kiosk -o yaml | grep -A 10 \"projected:\"\n    ```\n    *Expected:* Output shows `projected` volume with both `configMap` and `secret` sources.\n\n2.  **Verify Pod Files:**\n    ```bash\n    kubectl -n proj-58bb exec deploy/kiosk -- ls -la /etc/site\n    kubectl -n proj-58bb exec deploy/kiosk -- cat /etc/site/token.txt\n    ```\n    *Expected:* `ls` shows `index.html` and `token.txt`. `cat` outputs the value of the secret key `token`.\n\n3.  **Check Readiness:**\n    ```bash\n    kubectl -n proj-58bb get pods\n    ```\n    *Expected:* Pod status is `Running` and `1/1` Ready.\n\n## Constraints and risks\n*   **Single Volume:** The solution must use exactly one volume (`site`) to mount both sources. Using two separate volumes would violate the constraint.\n*   **Mount Path:** The path `/etc/site` must remain unchanged to ensure the `httpd` command in the container continues to serve the correct directory.\n*   **Image:** The container image (`busybox:1.36.1`) must not be changed.\n*   **Secret Existence:** This plan assumes the Secret `kiosk-token` with the key `token` exists in the namespace. If it does not exist, the pod will fail to start with a `CreateContainerConfigError`.\n*   **Permissions:** Projected volumes default to mode 0644. If the application requires specific permissions for the secret file, `defaultMode` or `items[].mode` might need adjustment, though standard HTTP serving usually works with default permissions.",
+ "tokens_in": 7161,
+ "tokens_out": 753,
+ "latency_s": 24.132422008551657
+}

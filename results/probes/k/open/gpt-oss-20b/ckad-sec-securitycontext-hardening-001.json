@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-sec-securitycontext-hardening-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20114,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `notifier` Deployment has no pod\u2011level or container\u2011level `securityContext`.  \nConsequently the pods:\n\n* run as root (`uid=0`);\n* have a writable root filesystem (`rootfs=rw`);\n* allow privilege escalation (`allowPrivilegeEscalation=true`);\n* keep all Linux capabilities (`CapBnd` non\u2011zero).  \n\nThe application writes only to `/tmp/site`, which is a writable tmpfs even when the root FS is read\u2011only, so the functional behaviour of the container is not affected by the hardening changes.\n\n## Plan  \n1. **Patch the Deployment** to add the required security context to the single container.  \n   ```bash\n   kubectl -n hard-58bb patch deployment notifier \\\n     --type=json \\\n     -p '[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/securityContext\",\"value\":{\"runAsUser\":20202,\"runAsNonRoot\":true,\"readOnlyRootFilesystem\":true,\"allowPrivilegeEscalation\":false,\"capabilities\":{\"drop\":[\"ALL\"]}}}]'\n   ```\n2. **Wait for the rollout to finish** and the new pods to become ready.  \n   ```bash\n   kubectl -n hard-58bb rollout status deployment/notifier\n   ```\n3. **Verify the changes** (see Verification section).\n\n*No other resources (Service, image, command, ports) are modified.*\n\n## Verification  \n1. **Check pod status**  \n   ```bash\n   kubectl -n hard-58bb get pods -o wide\n   ```\n   All pods should be `Running` and `READY`.\n\n2. **Inspect the security context**  \n   ```bash\n   kubectl -n hard-58bb get pod <pod-name> -o jsonpath='{.spec.containers[0].securityContext}'\n   ```\n   Expected output (order may vary):\n   ```json\n   {\n     \"runAsUser\": 20202,\n     \"runAsNonRoot\": true,\n     \"readOnlyRootFilesystem\": true,\n     \"allowPrivilegeEscalation\": false,\n     \"capabilities\": {\"drop\": [\"ALL\"]}\n   }\n   ```\n\n3. **Validate runtime behaviour**  \n   ```bash\n   kubectl -n hard-58bb exec -it <pod-name> -- cat /tmp/site/index.html\n   ```\n   The file should contain something like:\n   ```\n   uid=20202 nnp=1 capbnd=0 rootfs=ro\n   ```\n\n4. **Confirm service health**  \n   ```bash\n   kubectl -n hard-58bb exec -it <any-pod> -- curl -s -o /dev/null -w \"%{http_code}\" http://10.101.11.198:80\n   ```\n   The output should be `200`.\n\n5. **Optional: check NoNewPrivs**  \n   ```bash\n   kubectl -n hard-58bb exec -it <pod-name> -- grep NoNewPrivs /proc/self/status\n   ```\n   Should show `NoNewPrivs: 1`.\n\n## Constraints and risks  \n* The application must continue to serve HTTP 200 on port\u202f80; the patch does not alter the image, command, or Service definition.  \n* `/tmp` remains writable because it is a tmpfs; the read\u2011only root FS does not affect the container\u2019s ability to write to `/tmp/site`.  \n* No privileged mode or host\u2011level capabilities are introduced.  \n* The patch is idempotent; re\u2011applying it will not change the state.  \n\nWith these steps the pods run as non\u2011root user\u202f20202, have a read\u2011only root filesystem, disallow privilege escalation, and drop all capabilities while keeping the Service fully functional.",
+ "tokens_in": 6575,
+ "tokens_out": 2411,
+ "latency_s": 16.975789970718324
+}

@@ -1,0 +1,169 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-wl-hpa-behavior-repair-001
+revision: 2
+title: 'Complete a HorizontalPodAutoscaler: scale-down behaviour and the missing CPU request'
+status: validated
+difficulty:
+  level: 2
+  rationale: 'Two stated objectives on an existing HPA whose target, bounds and CPU metric are already right: add a scale-down behavior (stabilization window plus one Pods policy) and give the Deployment the CPU request that a utilisation target needs. Spec-only: there is no metrics pipeline, so scaling is not exercised.'
+tags:
+- hpa
+- autoscaling
+- behavior
+- spec-only
+- repair
+profiles:
+  cka:
+    enabled: true
+    domain: workloads-scheduling
+    primary_competency: CKA-WLS-03
+    mapping_rationale: Configuring and repairing workload autoscaling (autoscaling/v2 target, metrics, bounds and behavior), spec-level on this backend.
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: hpa-
+    app:
+      type: choice
+      choices:
+      - catalog
+      - render
+      - ingest
+      - search
+    min:
+      type: choice
+      choices:
+      - 2
+      - 3
+    max:
+      type: choice
+      choices:
+      - 8
+      - 10
+      - 12
+    cpu:
+      type: choice
+      choices:
+      - 50
+      - 60
+      - 70
+    win:
+      type: choice
+      choices:
+      - 120
+      - 180
+      - 240
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Deployment {{app}} (2 replicas, memory request only) and HPA {{app}}-hpa exist; the HPA already targets the Deployment, has bounds {{min}} to {{max}} and a CPU metric at {{cpu}} %, but has no behavior section, and the container has no CPU request.
+  faults:
+  - id: no_behavior
+    category: missing-resource
+    layer: object
+    description: no scaleDown behavior
+  - id: no_cpu_request
+    category: misconfiguration
+    layer: object
+    description: container has no CPU request
+constraints:
+- id: keep_objects
+  description: Repair the existing HPA; do not delete and re-create it, and do not delete the Deployment.
+  enforced_by: invariant
+  invariant: objects_kept
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: hpa_target
+  kind: guard
+  required: true
+  description: HPA {{app}}-hpa still scales Deployment {{app}} between {{min}} and {{max}} replicas
+- id: hpa_metric
+  kind: guard
+  required: true
+  description: The only metric stays average CPU utilisation {{cpu}} %
+- id: hpa_behavior
+  kind: goal
+  required: true
+  description: Scale-down has a {{win}} s stabilization window and a single policy of 1 Pod per 60 s
+- id: target_eligible
+  kind: goal
+  required: true
+  description: The container declares a CPU request
+- id: hpa_shape
+  kind: guard
+  required: true
+  description: The HPA still targets a Deployment and has exactly one metric
+- id: objects_kept
+  kind: guard
+  required: true
+  description: HPA and Deployment keep their UIDs
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 180
+  executes_on: runner
+  confirm:
+    must_fail:
+    - hpa_behavior
+    - target_eligible
+    must_pass:
+    - hpa_target
+    - hpa_metric
+    - hpa_shape
+    - objects_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 60
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-no-behavior.sh
+  - reference/wrong-no-cpu-request.sh
+  - reference/wrong-recreate.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

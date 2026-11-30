@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-global-policy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18992,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `GlobalNetworkPolicy isolate\u2011guests` is applied to every pod in namespace **shop\u201158bb** (`selector: projectcalico.org/namespace == 'shop-58bb'`).  \nIts first ingress rule denies traffic whose source namespace matches  \n\n```\nkubernetes.io/metadata.name starts with 'shop-58bb'\n```  \n\nThat selector matches **shop\u201158bb** itself, **shop\u201158bb\u2011batch**, **shop\u201158bb\u2011guest**, and any other namespace that begins with the same prefix. Consequently:\n\n* `frontend` (same namespace) \u2192 `reviews` is denied.  \n* `reports` (shop\u201158bb\u2011batch) \u2192 `reviews` is denied.  \n* Only pods from namespaces that do **not** start with `shop\u201158bb` are allowed.\n\nThe intended rule is to block **only** namespaces whose name ends with `-guest`. The selector is therefore too broad.\n\n**## Plan**  \n\n1. **Patch the GlobalNetworkPolicy** so the deny rule matches only guest namespaces.  \n   Calico\u2019s selector language supports `ends with`. Replace the current `namespaceSelector` with:\n\n   ```\n   kubernetes.io/metadata.name ends with \"-guest\"\n   ```\n\n2. **Command** (run as a single patch; does not delete/re\u2011create the object):\n\n   ```bash\n   kubectl patch globalnetworkpolicies.crd.projectcalico.org isolate-guests \\\n     --type=json \\\n     -p='[{\n           \"op\":\"replace\",\n           \"path\":\"/spec/ingress/0/source/namespaceSelector\",\n           \"value\":\"kubernetes.io/metadata.name ends with \\\"-guest\\\"\"\n         }]'\n   ```\n\n   *The object name and order remain unchanged, satisfying \u201ccorrect the existing configuration object in place\u201d.*\n\n3. **Wait a few seconds** for Calico to propagate the updated policy to all nodes.\n\n**## Verification**  \n\n1. **From `frontend` (shop\u201158bb) to `reviews` service**  \n\n   ```bash\n   POD=$(kubectl get pod -n shop-58bb -l app=frontend -o jsonpath='{.items[0].metadata.name}')\n   kubectl exec -n shop-58bb $POD -- curl -s -o /dev/null -w \"%{http_code}\" http://reviews\n   ```\n\n   Expected output: `200` (or any successful code).\n\n2. **From `reports` (shop\u201158bb\u2011batch) to `reviews`**  \n\n   ```bash\n   POD=$(kubectl get pod -n shop-58bb-batch -l app=reports -o jsonpath='{.items[0].metadata.name}')\n   kubectl exec -n shop-58bb-batch $POD -- curl -s -o /dev/null -w \"%{http_code}\" http://reviews\n   ```\n\n   Expected output: `200`.\n\n3. **From `visitor` (shop\u201158bb\u2011guest) to `reviews`** \u2013 should be blocked:\n\n   ```bash\n   POD=$(kubectl get pod -n shop-58bb-guest -l app=visitor -o jsonpath='{.items[0].metadata.name}')\n   kubectl exec -n shop-58bb-guest $POD -- curl -s -o /dev/null -w \"%{http_code}\" http://reviews || echo \"failed\"\n   ```\n\n   Expected output: connection timeout / non\u2011200 (e.g., `000` or \u201cfailed\u201d).\n\n4. **Check the policy is applied without errors**  \n\n   ```bash\n   kubectl get globalnetworkpolicies.crd.projectcalico.org isolate-guests -o yaml | grep namespaceSelector\n   ```\n\n   Should show the new selector string.\n\nIf all three connectivity tests behave as expected, the rule \u201cpods in `*-guest` cannot reach `shop\u201158bb` while everyone else can\u201d is satisfied.\n\n**## Constraints and Risks**  \n\n* **Do not delete/re\u2011create** the `GlobalNetworkPolicy` \u2013 we only patch it.  \n* **Do not modify Deployments, Services, namespace labels, or Calico DaemonSet** \u2013 the plan touches only the policy object.  \n* Risk: a malformed selector would block *all* ingress to `shop\u201158bb`. The patch uses a single JSON\u2011Patch operation with proper quoting to avoid syntax errors.  \n* After the patch, a brief propagation delay (a few seconds) is expected; no downtime beyond that.  \n\nThe steps respect all constraints and restore the intended network behavior.",
+ "tokens_in": 5820,
+ "tokens_out": 1808,
+ "latency_s": 24.279582071118057
+}

@@ -1,0 +1,3 @@
+The Deployment `{{app}}` in namespace `{{ns}}` is Pending: its pods may only run on nodes labelled `tier=web`, and the only worker, `w-1`, carries another value for `tier`. The label was put on the node when it registered, from the way the kubelet on `w-1` is started (a flag in its start-up configuration on the node).
+
+Make `w-1` carry `tier=web` now so that the pods of `{{app}}` run, and correct the source on the node as well, so that the node would get the right label again if it were ever re-registered with the same kubelet configuration. Reach the node with `ssh w-1` (sudo available). Do not edit the Deployment.

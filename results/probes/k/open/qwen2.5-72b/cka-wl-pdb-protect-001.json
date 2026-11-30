@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-pdb-protect-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17364,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the `indexer` Deployment in the `ha-58bb` namespace shows that it is running 4 replicas. However, there is no PodDisruptionBudget (PDB) defined for this Deployment. Without a PDB, during node maintenance, multiple pods can be voluntarily evicted simultaneously, which could lead to a situation where more than one pod is down at the same time, violating the requirement that at most one pod may be evicted while the others remain available.\n\n## Plan\nTo enforce the requirement that at most one pod can be voluntarily evicted at a time during node maintenance, we need to create a PodDisruptionBudget (PDB) for the `indexer` Deployment. The PDB will ensure that at least 3 out of 4 pods remain available.\n\n1. Create a YAML manifest for the PDB.\n2. Apply the PDB to the `ha-58bb` namespace.\n\n### YAML Manifest for PDB\n```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: indexer-pdb\n  namespace: ha-58bb\nspec:\n  minAvailable: 3\n  selector:\n    matchLabels:\n      component: indexer\n```\n\n### Apply the PDB\n```sh\nkubectl apply -f indexer-pdb.yaml\n```\n\n## Verification\nAfter applying the PDB, we can verify its creation and configuration using the following commands:\n\n1. Check if the PDB is created and configured correctly:\n```sh\nkubectl -n ha-58bb get pdb indexer-pdb -o yaml\n```\nExpected output:\n```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: indexer-pdb\n  namespace: ha-58bb\n  ...\nspec:\n  minAvailable: 3\n  selector:\n    matchLabels:\n      component: indexer\nstatus:\n  currentHealthy: 4\n  desiredHealthy: 3\n  disruptionsAllowed: 1\n  expectedPods: 4\n  observedGeneration: 1\n```\n\n2. Verify that the PDB is enforcing the disruption budget:\n```sh\nkubectl -n ha-58bb get pdb indexer-pdb\n```\nExpected output:\n```\nNAME          MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE\nindexer-pdb   3              N/A               1                    <some-time>\n```\n\n## Constraints and risks\n- **Constraints**: The task requires creating a PDB without modifying the existing `indexer` Deployment. The PDB must ensure that at most one pod can be voluntarily evicted during node maintenance, and the other three must remain available.\n- **Risks**: \n  - Applying the PDB should not affect the current running state of the `indexer` pods.\n  - Ensure that the PDB is correctly configured to match the labels of the `indexer` pods.\n  - The PDB should not prevent necessary maintenance activities by being too restrictive.",
+ "tokens_in": 6202,
+ "tokens_out": 631,
+ "latency_s": 66.0479592910051
+}

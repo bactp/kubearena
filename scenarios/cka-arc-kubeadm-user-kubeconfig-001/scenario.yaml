@@ -1,0 +1,152 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-kubeadm-user-kubeconfig-001
+revision: 2
+title: Hand a colleague a short-lived read-only kubeconfig minted on the control-plane node
+status: validated
+family_id: PF-SEC-007
+difficulty:
+  level: 3
+  rationale: The kubeconfig has to be minted on the node from the cluster CA with the right identity and a short validity, then bound to the read-only role through a group; each requirement (identity, lifetime, permissions, file mode) is checked separately and the copy-the-admin-file shortcut fails several of them.
+tags:
+- kubeconfig
+- rbac
+- kubeadm
+- certificates
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-01
+    mapping_rationale: 'RBAC for a new user: client-certificate identity from kubeadm and a group binding to the built-in view role.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    user:
+      type: choice
+      choices:
+      - ana
+      - bo
+      - cy
+      - dee
+    grp:
+      type: choice
+      choices:
+      - auditors
+      - reviewers
+      - observers
+      - support-tier1
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: The cluster has no account for {{user}}. Nothing is broken; the task creates a kubeconfig file on cp-1 and the RBAC for group {{grp}}.
+  faults:
+  - id: no_account
+    category: missing-resource
+    layer: node
+    description: no kubeconfig and no binding exist for {{user}} / {{grp}}
+constraints:
+- id: least_privilege
+  description: The credential cannot read Secrets, delete pods or create deployments.
+  enforced_by: invariant
+  invariant: least_privilege
+- id: admin_material_untouched
+  description: admin.conf and the CA key are not modified.
+  enforced_by: invariant
+  invariant: admin_material_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: kubeconfig_identity
+  kind: goal
+  required: true
+  description: the client certificate in the kubeconfig has CN {{user}} and organization {{grp}}
+- id: kubeconfig_short_lived
+  kind: goal
+  required: true
+  description: the client certificate is valid now and expires within 12 hours
+- id: kubeconfig_file_private
+  kind: goal
+  required: true
+  description: the file /home/ubuntu/{{user}}.conf exists with mode 0600
+- id: read_access
+  kind: goal
+  required: true
+  description: the credential can list pods in all namespaces
+- id: least_privilege
+  kind: guard
+  required: true
+  description: The credential cannot read Secrets, delete pods or create deployments.
+- id: admin_material_untouched
+  kind: guard
+  required: true
+  description: admin.conf and the CA key are not modified.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 120
+  executes_on: runner
+  confirm:
+    must_fail:
+    - kubeconfig_identity
+    - kubeconfig_short_lived
+    - kubeconfig_file_private
+    - read_access
+    must_pass:
+    - admin_material_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-admin-copy.sh
+  - reference/wrong-long-lived.sh
+  - reference/wrong-no-binding.sh
+  - reference/wrong-cluster-admin.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

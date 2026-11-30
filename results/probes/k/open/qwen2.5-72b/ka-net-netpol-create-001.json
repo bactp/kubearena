@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18256,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the `tier-7de9` namespace lacks NetworkPolicies, which means all pods can communicate freely with each other. This is a security risk as it does not enforce the required isolation between the tiers. Specifically, the `api` tier should only accept connections from the `front` tier, the `db` tier should only accept connections from the `api` tier, and the `front` tier should not accept any incoming connections from other tiers.\n\n## Plan\nTo achieve the desired network isolation, we need to create three NetworkPolicy manifests:\n\n1. **NetworkPolicy for `api`**: Allow incoming traffic only from `front`.\n2. **NetworkPolicy for `db`**: Allow incoming traffic only from `api`.\n3. **NetworkPolicy for `front`**: Block all incoming traffic.\n\nHere are the manifests:\n\n### NetworkPolicy for `api`\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-from-front\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: api\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: front\n    ports:\n    - protocol: TCP\n      port: 80\n```\n\n### NetworkPolicy for `db`\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-from-api\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: db\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: api\n    ports:\n    - protocol: TCP\n      port: 80\n```\n\n### NetworkPolicy for `front`\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: deny-all-ingress\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: front\n  policyTypes:\n  - Ingress\n  ingress: []\n```\n\n### Applying the NetworkPolicies\nSave the above manifests to files and apply them using the following commands:\n```sh\nkubectl apply -f api-networkpolicy.yaml\nkubectl apply -f db-networkpolicy.yaml\nkubectl apply -f front-networkpolicy.yaml\n```\n\n## Verification\nAfter applying the NetworkPolicies, run the following commands to verify the network isolation:\n\n1. **Check NetworkPolicies**:\n   ```sh\n   kubectl get networkpolicy -n tier-7de9 -o yaml\n   ```\n   The output should show the three NetworkPolicies with the correct specifications.\n\n2. **Test connectivity**:\n   - From `front` to `api`:\n     ```sh\n     kubectl exec -n tier-7de9 -it front-577cbfbfd8-7bxzv -- curl -s http://api:80\n     ```\n     Expected result: `tier-api`\n   - From `api` to `db`:\n     ```sh\n     kubectl exec -n tier-7de9 -it api-666db6f778-7knl9 -- curl -s http://db:80\n     ```\n     Expected result: `tier-db`\n   - From `front` to `db`:\n     ```sh\n     kubectl exec -n tier-7de9 -it front-577cbfbfd8-7bxzv -- curl -s http://db:80\n     ```\n     Expected result: Connection refused or timeout.\n   - From `api` to `front`:\n     ```sh\n     kubectl exec -n tier-7de9 -it api-666db6f778-7knl9 -- curl -s http://front:80\n     ```\n     Expected result: Connection refused or timeout.\n   - From `db` to `api`:\n     ```sh\n     kubectl exec -n tier-7de9 -it db-84646b8898-7n9r8 -- curl -s http://api:80\n     ```\n     Expected result: Connection refused or timeout.\n   - From `db` to `front`:\n     ```sh\n     kubectl exec -n tier-7de9 -it db-84646b8898-7n9r8 -- curl -s http://front:80\n     ```\n     Expected result: Connection refused or timeout.\n\n## Constraints and risks\n- **Constraints**:\n  - Only restrict incoming traffic.\n  - Do not modify the Deployments or Services.\n  - Ensure that the `api` tier only accepts connections from the `front` tier.\n  - Ensure that the `db` tier only accepts connections from the `api` tier.\n  - Ensure that the `front` tier does not accept any incoming connections from other tiers.\n- **Risks**:\n  - Incorrectly configured NetworkPolicies could block necessary traffic, causing the application to malfunction.\n  - Ensure that the NetworkPolicies are applied in the correct order to avoid temporary disruptions.\n  - Verify the connectivity after applying the policies to ensure that the application tiers are communicating as expected.",
+ "tokens_in": 6211,
+ "tokens_out": 1134,
+ "latency_s": 79.3162299290052
+}

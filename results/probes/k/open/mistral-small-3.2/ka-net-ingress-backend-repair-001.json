@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-ingress-backend-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19139,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Ingress `portal` in namespace `web-7ee9` is misconfigured. The IngressClass is set to `shared-edge-legacy`, but the correct IngressClass is `shared-edge`. Additionally, the Service name referenced in the Ingress is `portal-svc`, but the correct Service name is `portal`. The Service's port is referenced by its number (`80`), but it should be referenced by its name (`http`).\n\n## Plan\n1. Update the Ingress `portal` to reference the correct Service name (`portal`) and port name (`http`).\n2. Update the IngressClass to `shared-edge`.\n\nThe updated Ingress manifest should look like this:\n```yaml\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: portal\n  namespace: web-7ee9\nspec:\n  ingressClassName: shared-edge\n  rules:\n  - host: portal.web-7ee9.kubearena.example\n    http:\n      paths:\n      - backend:\n          service:\n            name: portal\n            port:\n              name: http\n        path: /\n        pathType: Prefix\n```\n\n## Verification\nTo verify the changes, run the following command:\n```sh\nkubectl -n web-7ee9 describe ingress portal\n```\nThe output should show the correct IngressClass (`shared-edge`), the correct Service name (`portal`), and the correct port name (`http`).\n\n## Constraints and risks\n- Do not delete and re-create the Ingress, and keep its host and path rule.\n- Do not modify the Service or the Deployment.\n- Ensure the IngressClass is correctly set to `shared-edge`.\n- Ensure the Service name and port name are correctly referenced in the Ingress.",
+ "tokens_in": 6722,
+ "tokens_out": 373,
+ "latency_s": 16.37040873337537
+}

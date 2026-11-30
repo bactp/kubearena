@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-adb-image-modify-save-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16480,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `orbit` Deployment in `imgmod-5687` currently runs `base:5000/orbit:1.8.4` as root with no `MODE` environment variable. The task requires a hardened image running as UID 1500 with `MODE=batch` baked into the image defaults, while preserving the original `1.8.4` tag for other teams. The current state lacks this hardened image and the Deployment is not configured to use it.\n\n## Plan\n1. **Pull and build the hardened image on `base`:**\n   ```bash\n   podman pull base:5000/orbit:1.8.4\n   podman build -t base:5000/orbit:hardened-1 - <<EOF\n   FROM base:5000/orbit:1.8.4\n   USER 1500\n   ENV MODE=batch\n   EOF\n   ```\n2. **Push the new image:**\n   ```bash\n   podman push base:5000/orbit:hardened-1 base:5000/orbit:hardened-1\n   ```\n3. **Export the image:**\n   ```bash\n   mkdir -p /home/ubuntu/export\n   podman save -o /home/ubuntu/export/orbit-hardened-1.tar base:5000/orbit:hardened-1\n   ```\n4. **Update the Deployment:**\n   ```bash\n   kubectl set image deployment/orbit web=base:5000/orbit:hardened-1 -n imgmod-5687\n   ```\n\n## Verification\n1. **Check Deployment image:**\n   ```bash\n   kubectl get deploy orbit -n imgmod-5687 -o jsonpath='{.spec.template.spec.containers[0].image}'\n   # Expected: base:5000/orbit:hardened-1\n   ```\n2. **Verify Pod status and restart:**\n   ```bash\n   kubectl get pods -n imgmod-5687 -w\n   # Wait for pods to be Running with 0 restarts (or 1 if rolling update)\n   ```\n3. **Test the endpoint:**\n   ```bash\n   kubectl run -it --rm --restart=Never test --image=busybox -- wget -qO- http://orbit.imgmod-5687.svc.cluster.local/\n   # Expected output: orbit mode=batch uid=1500\n   ```\n4. **Verify original tag integrity:**\n   ```bash\n   podman inspect base:5000/orbit:1.8.4 --format='{{.Id}}'\n   # Ensure ID matches the original image pulled before building.\n   ```\n\n## Constraints and risks\n- **Immutable `1.8.4` tag:** The original image must not be retagged or overwritten. The `hardened-1` tag is a new image derived from it.\n- **No Deployment overrides:** The Deployment manifest must not set `securityContext.runAsUser` or `env` for `MODE`; these must come strictly from the image metadata.\n- **Offline registry:** All operations rely on the local `base:5000` registry; no external internet access is available.\n- **Root to non-root transition:** Changing the default user to 1500 might fail if the application expects root permissions for specific files, but the task assumes the image supports this.",
+ "tokens_in": 6312,
+ "tokens_out": 756,
+ "latency_s": 21.793356663547456
+}

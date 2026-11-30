@@ -1,0 +1,148 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-net-netpol-and-or-peers-001
+revision: 1
+title: An ingress NetworkPolicy that ORs a namespace and a pod selector where it should AND them
+status: validated
+family_id: PF-NET-004
+difficulty:
+  level: 2
+  rationale: The policy looks right when read quickly; the defect is one YAML list dash that turns "pod AND namespace" into "pod OR namespace". Removing either peer or the policy is caught by probes from four clients.
+tags:
+- networkpolicy
+- namespaceselector
+- podselector
+- peer-semantics
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-02
+    mapping_rationale: Defining and enforcing Network Policies; the precise semantics of combined namespace and pod selectors in one peer.
+  ckad:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKAD-SNW-01
+    mapping_rationale: 'NetworkPolicy basics: how peers in a from list combine.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features:
+  - networkpolicy
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: vault-
+    app:
+      type: choice
+      choices:
+      - ledger
+      - payroll
+      - patients
+      - contracts
+    port:
+      type: port
+      min: 8000
+      max: 8999
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Namespace {{ns}} runs {{app}} (Service port 80 to {{port}}) and a role=api pod. {{ns}}-prod (env=prod) runs role=api and role=batch pods; {{ns}}-staging (env=staging) runs a role=api pod. Policy {{app}}-ingress lists namespaceSelector env=prod and podSelector role=api as two separate peers, so prod batch pods and the api pod of {{ns}} get in.
+  fixtures:
+  - fixtures/workloads.yaml
+  - fixtures/policy.yaml
+  faults:
+  - id: peers_ored
+    category: network-policy
+    layer: network
+    description: namespaceSelector and podSelector are two peers (OR) instead of one peer (AND)
+constraints:
+- id: keep_policy_and_labels
+  description: Edit the existing policy; do not delete it or change labels of pods or namespaces.
+  enforced_by: invariant
+  invariant: policy_and_labels_kept
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: other_roles_blocked
+  kind: goal
+  required: true
+  description: A role=batch pod in {{ns}}-prod is blocked
+- id: other_namespaces_blocked
+  kind: goal
+  required: true
+  description: The role=api pod in {{ns}} (no env=prod label) is blocked
+- id: staging_stays_blocked
+  kind: guard
+  required: true
+  description: The role=api pod in {{ns}}-staging stays blocked
+- id: prod_api_allowed
+  kind: guard
+  required: true
+  description: The role=api pod in {{ns}}-prod still gets HTTP 200
+- id: policy_and_labels_kept
+  kind: guard
+  required: true
+  description: The policy keeps its UID and podSelector; namespace and client labels are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - other_roles_blocked
+    - other_namespaces_blocked
+    must_pass:
+    - staging_stays_blocked
+    - prod_api_allowed
+    - policy_and_labels_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 60
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-drop-namespace-peer.sh
+  - reference/wrong-drop-pod-peer.sh
+  - reference/wrong-add-and-peer.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-reclaim-retain-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15217,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nBoth PersistentVolumes `orders-pv-delta` (used by the valuable claim `orders-data`) and `orders-pv-sigma` (used by the disposable claim `orders-cache`) have the reclaim policy **Delete**. With this setting, when the bound PVC is deleted the PV (and its data) are automatically deleted. The requirement is to keep the data of `orders-data` even if its PVC is removed, while leaving the cache PV unchanged. No other resources are mis\u2011configured.\n\n**## Plan**  \n\n1. **Patch the PV for the valuable claim** to change its reclaim policy to `Retain` (the only change needed).  \n   ```bash\n   kubectl patch pv orders-pv-delta \\\n     -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}' \\\n     --type=merge\n   ```\n\n   *Why this command?*  \n   - `patch` updates only the `spec.persistentVolumeReclaimPolicy` field.  \n   - The PV is already bound; changing the policy does not affect the existing binding.  \n   - No need to touch the PVC, the cache PV, or any other objects.\n\n2. **(Optional sanity check)** \u2013 ensure the PVC still has the protection finalizer (it already does) so that accidental deletion of the PVC will be blocked until the user removes the finalizer, giving an extra safety net.\n\n**## Verification**  \n\n```bash\n# 1. Verify the reclaim policy of the data PV\nkubectl get pv orders-pv-delta -o jsonpath='{.spec.persistentVolumeReclaimPolicy}'\n# Expected output: Retain\n\n# 2. Verify the cache PV is unchanged\nkubectl get pv orders-pv-sigma -o jsonpath='{.spec.persistentVolumeReclaimPolicy}'\n# Expected output: Delete\n\n# 3. Verify both PVCs remain bound\nkubectl get pvc -n keep-5687\n# Expected output:\n# NAME           STATUS   VOLUME            CAPACITY   ACCESS MODES   STORAGECLASS   AGE\n# orders-cache   Bound    orders-pv-sigma   1Gi        RWO            manual         \u2026\n# orders-data    Bound    orders-pv-delta   1Gi        RWO            manual         \u2026\n```\n\nIf the above commands return the expected values, the task is complete.\n\n**## Constraints and risks**  \n\n- **Only** modify `orders-pv-delta`; `orders-pv-sigma` must stay with `Delete`.  \n- Do **not** delete or recreate any PVCs or PVs; the binding must remain intact.  \n- Changing the reclaim policy on a bound PV is safe and does not affect running workloads.  \n- No changes to storage classes, deployments, or other resources are permitted.  \n- The PVC `orders-data` already has the `kubernetes.io/pvc-protection` finalizer, which prevents accidental deletion; this remains unchanged.  \n\nBy applying the single `kubectl patch` command, we satisfy the requirement while respecting all constraints.",
+ "tokens_in": 4896,
+ "tokens_out": 916,
+ "latency_s": 12.334228413179517
+}

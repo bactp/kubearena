@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-traffic-policy-local-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20942,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the configuration of the `weather` Service. The `externalTrafficPolicy` and `internalTrafficPolicy` are both set to `Local`. This means that traffic to the NodePort service will only be routed to the local node where the service is running, which is why the `monitor` pod on `cp-1` cannot reach the `weather` service. Similarly, requests from your workstation to `http://cp-1:31519/` fail because `cp-1` does not have any `weather` pods running.\n\n## Plan\nTo make the `weather` service reachable from all nodes and through the NodePort on all nodes, we need to change the `externalTrafficPolicy` and `internalTrafficPolicy` to `Cluster`. This will allow traffic to be routed to any node where the `weather` pods are running.\n\n### Steps\n1. **Edit the Service Manifest**:\n   - Change `externalTrafficPolicy` to `Cluster`.\n   - Change `internalTrafficPolicy` to `Cluster`.\n\n### Commands\n```yaml\napiVersion: v1\nkind: Service\nmetadata:\n  name: weather\n  namespace: geo-7ee9\nspec:\n  clusterIP: 10.97.80.79\n  clusterIPs:\n  - 10.97.80.79\n  externalTrafficPolicy: Cluster\n  internalTrafficPolicy: Cluster\n  ipFamilies:\n  - IPv4\n  ipFamilyPolicy: SingleStack\n  ports:\n  - name: http\n    nodePort: 31519\n    port: 80\n    protocol: TCP\n    targetPort: 8346\n  selector:\n    app: weather\n  sessionAffinity: None\n  type: NodePort\n```\n\n### Apply the Changes\n```sh\nkubectl -n geo-7ee9 apply -f weather-service.yaml\n```\n\n## Verification\n### Commands\n1. **Check the Service Configuration**:\n   ```sh\n   kubectl -n geo-7ee9 get service weather -o yaml\n   ```\n   - Ensure `externalTrafficPolicy` and `internalTrafficPolicy` are set to `Cluster`.\n\n2. **Test Connectivity from the `monitor` Pod**:\n   ```sh\n   kubectl -n geo-7ee9 exec -it monitor-76f57fc7f9-l2bg2 -- wget -O- http://weather.geo-7ee9.svc.cluster.local/\n   ```\n   - The command should return `weather-ok`.\n\n3. **Test Connectivity from Your Workstation**:\n   - Access `http://w-1:31519/` and `http://cp-1:31519/` from your workstation.\n   - Both URLs should return `weather-ok`.\n\n### Expected Results\n- The `weather` Service manifest should show `externalTrafficPolicy: Cluster` and `internalTrafficPolicy: Cluster`.\n- The `wget` command from the `monitor` pod should return `weather-ok`.\n- Both `http://w-1:31519/` and `http://cp-1:31519/` should return `weather-ok` from your workstation.\n\n## Constraints and Risks\n- **Constraints**:\n  - Do not change the placement of the `weather` pods (they must remain on `w-1`).\n  - Keep the Service's name, ClusterIP, type, and node port unchanged.\n- **Risks**:\n  - Changing the traffic policies to `Cluster` might introduce additional network latency due to cross-node traffic.\n  - Ensure that the network policies and firewall rules allow traffic between nodes.\n  - Verify that the `weather` application can handle the increased load if traffic is distributed across nodes.",
+ "tokens_in": 7200,
+ "tokens_out": 803,
+ "latency_s": 59.114218078000704
+}

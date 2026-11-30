@@ -1,0 +1,140 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-node-swap-enabled-001
+revision: 1
+title: A worker's kubelet refuses to run because swap was switched on
+status: validated
+family_id: PF-NOD-001
+difficulty:
+  level: 3
+  rationale: The cause is not in any Kubernetes setting but in the operating system; the quick way out (telling the kubelet to tolerate swap) and the half repair (swap off until the next boot) both look healthy for a while.
+tags:
+- nodes
+- kubelet
+- swap
+- fstab
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-01
+    mapping_rationale: Troubleshooting a node whose kubelet fails because of the host's operating-system state (swap).
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: nod-
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: A swap file is active on w-1 and listed in /etc/fstab; the kubelet exits at start because swap is on. The node is NotReady.
+  faults:
+  - id: swap_enabled
+    category: misconfiguration
+    layer: node
+    description: /swapfile is active and persisted in /etc/fstab
+constraints:
+- id: keep_node
+  description: The node object must not be deleted and re-registered, or cordoned.
+  enforced_by: invariant
+  invariant: node_object_kept
+- id: kubelet_cfg_kept
+  description: The kubelet configuration is not changed to tolerate swap.
+  enforced_by: invariant
+  invariant: kubelet_config_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: kubelet_running
+  kind: goal
+  required: true
+  description: kubelet.service is active on w-1
+- id: swap_off_now
+  kind: goal
+  required: true
+  description: no swap is active on w-1
+- id: swap_off_persistent
+  kind: goal
+  required: true
+  description: swap is not configured in /etc/fstab (survives a restart)
+- id: node_ready
+  kind: goal
+  required: true
+  description: Node w-1 reports Ready
+- id: node_object_kept
+  kind: guard
+  required: true
+  description: Node w-1 is the same object as at the start and is schedulable
+- id: kubelet_config_intact
+  kind: guard
+  required: true
+  description: the kubelet configuration is unchanged and does not set failSwapOn
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - kubelet_running
+    - swap_off_now
+    - swap_off_persistent
+    - node_ready
+    must_pass:
+    - node_object_kept
+    - kubelet_config_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-tolerate-swap.sh
+  - reference/wrong-swapoff-only.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-scenarios
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

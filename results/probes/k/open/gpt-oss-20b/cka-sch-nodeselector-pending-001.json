@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-nodeselector-pending-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23063,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `encoder` Deployment has a **nodeSelector** of `pool=arm\u2011lab\u2011v2`.  \nThe only worker node that belongs to the `arm\u2011lab` pool is `w\u20112`, which is labeled `pool=arm\u2011lab`.  \nBecause the selector does not match any node, the scheduler reports \u201c2 node(s) didn\u2019t match Pod\u2019s node affinity/selector\u201d.  \nThe \u201c1 node had untolerated taint(s)\u201d message refers to the control\u2011plane node (`cp\u20111`) which is correctly excluded by the selector.  \nThus the pods stay in *Pending*.\n\n## Plan  \n1. **Patch the Deployment** to use the correct selector (`pool=arm\u2011lab`).  \n   ```bash\n   kubectl patch deployment encoder -n sched-58bb \\\n     --type merge \\\n     -p '{\"spec\":{\"template\":{\"spec\":{\"nodeSelector\":{\"pool\":\"arm-lab\"}}}}}'\n   ```\n   *This replaces the existing selector; no node labels are modified.*\n\n2. **Verify the patch** (optional, but recommended).  \n   ```bash\n   kubectl get deployment encoder -n sched-58bb -o yaml | grep -A2 nodeSelector\n   ```\n\n3. **Wait for rescheduling** \u2013 the ReplicaSet will delete the pending pods and create new ones that match the selector.\n\n## Verification  \n1. Check pod status:  \n   ```bash\n   kubectl get pods -n sched-58bb -o wide\n   ```\n   Expected output: three pods with `STATUS=Running` and `NODE=w-2`.\n\n2. Confirm node selector:  \n   ```bash\n   kubectl get pod <pod-name> -n sched-58bb -o yaml | grep -A2 nodeSelector\n   ```\n   Should show `pool: arm-lab`.\n\n3. Ensure no scheduling errors:  \n   ```bash\n   kubectl get events -n sched-58bb --sort-by=.lastTimestamp | tail -n 10\n   ```\n   No `FailedScheduling` events for the encoder pods.\n\n## Constraints and risks  \n- **Do not modify any node labels** \u2013 the solution only changes the Deployment.  \n- **Maintain 3 replicas** \u2013 the patch keeps `replicas: 3`.  \n- **No other resources** are touched; the change is isolated to the Deployment.  \n- The only risk is a brief period of pod recreation; the application will be briefly unavailable during the reschedule.",
+ "tokens_in": 7076,
+ "tokens_out": 1094,
+ "latency_s": 9.082962585613132
+}

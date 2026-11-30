@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-certs-renew-expiring-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23661,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster is a kubeadm\u2011managed control plane.  \n`kubeadm certs check-expiration` shows three certificates that will expire in <\u202f45\u202fdays:\n\n| Certificate | Expires | Residual | CA |  \n|-------------|---------|----------|----|  \n| apiserver | Nov\u202f21\u202f2026 | 9\u202fd | ca |  \n| apiserver\u2011kubelet\u2011client | Nov\u202f21\u202f2026 | 9\u202fd | ca |  \n| front\u2011proxy\u2011client | Nov\u202f21\u202f2026 | 9\u202fd | front\u2011proxy\u2011ca |  \n\nAll other certs and the CAs are still valid.  \nThe API server is currently restarting (pod status \u201cRunning\u201d \u2192 \u201cReady\u201d is delayed) because the serving cert is about to expire.  The static\u2011pod manifests and the node\u2019s `admin.conf` must stay untouched.\n\n## Plan  \n1. **Renew the three expiring certs** (kubeadm will replace the files and restart the static pods).  \n   ```bash\n   sudo kubeadm certs renew apiserver\n   sudo kubeadm certs renew apiserver-kubelet-client\n   sudo kubeadm certs renew front-proxy-client\n   ```\n2. **Wait for the API server to come back ready**.  \n   ```bash\n   while ! kubectl get pod kube-apiserver-cp-1 -n kube-system -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}' | grep -q True; do sleep 2; done\n   ```\n3. **Verify the new serving cert is in use** (compare serial numbers).  \n   ```bash\n   # serial of file\n   openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -serial\n   # serial presented by API server\n   openssl s_client -connect 127.0.0.1:6443 -servername kubernetes -showcerts 2>/dev/null | \\\n     openssl x509 -noout -serial\n   ```\n   The two serials must match and be different from the pre\u2011renewal value.\n4. **Confirm the certificates are now long\u2011term**.  \n   ```bash\n   sudo kubeadm certs check-expiration\n   ```\n   All three should now show ~364\u202fdays.\n5. **Ensure cluster health**.  \n   ```bash\n   kubectl get nodes\n   kubectl get pods -n kube-system\n   kubectl get svc\n   ```\n   No \u201cFailedCreatePodSandBox\u201d or \u201cUnhealthy\u201d events should appear for the API server or core DNS.\n\n## Verification  \n- `kubeadm certs check-expiration` shows 364\u202fdays for apiserver, apiserver\u2011kubelet\u2011client, front\u2011proxy\u2011client.  \n- `openssl s_client \u2026` serial matches `/etc/kubernetes/pki/apiserver.crt`.  \n- `kubectl get pod kube-apiserver-cp-1 -n kube-system` shows `Ready`.  \n- `kubectl get nodes` returns the node with status `Ready`.  \n- No new events indicating API server or DNS failures.\n\n## Constraints and risks  \n- **Only kubeadm** may be used to rotate certificates; no manual openssl generation.  \n- **CAs and `admin.conf` must remain unchanged**; only the three expiring certs are touched.  \n- The API server\u2019s service names, DNS, and the node\u2019s kubelet configuration must stay functional.  \n- Running the renew commands sequentially may restart the API server multiple times; the plan waits for readiness after each.  \n- If any renewal fails, the API server will be unavailable; the plan includes a readiness loop to detect that.",
+ "tokens_in": 8056,
+ "tokens_out": 2387,
+ "latency_s": 16.976923099718988
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-calico-ippool-encap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20373,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe root cause is the `ipipMode: Never` setting in the `default-ipv4-ippool` Calico resource. The cluster uses Calico for networking. The `checkout` pod (on `cp-1`) and `shipping` pod (on `w-1`) have IPs in the same CIDR (`192.168.0.0/16`) but reside on different nodes. Since the underlying network drops IP-in-IP (protocol 4) packets and does not route pod IPs directly between nodes, Calico must encapsulate traffic. With `ipipMode: Never`, Calico attempts to route packets directly, which fails across nodes. The `worker` pod on `w-1` can reach `shipping` on `w-1` because the traffic stays local to the node.\n\n## Plan\nUpdate the `default-ipv4-ippool` to enable IP-in-IP encapsulation for cross-node traffic.\n\n```bash\nkubectl patch ippool default-ipv4-ippool --type=merge -p '{\"spec\":{\"ipipMode\":\"Always\"}}'\n```\n\n## Verification\n1. Check that the IPPool spec reflects the change:\n   ```bash\n   kubectl get ippool default-ipv4-ippool -o jsonpath='{.spec.ipipMode}'\n   ```\n   Expected output: `Always`\n\n2. Verify Calico nodes are ready (BIRD established):\n   ```bash\n   kubectl get pods -n kube-system -l k8s-app=calico-node -o wide\n   ```\n   Expected: `READY` column shows `1/1` for all nodes.\n\n3. Test connectivity from `checkout` to `shipping`:\n   ```bash\n   kubectl -n shop-58bb exec deploy/checkout -- wget -qO- http://shipping:80\n   ```\n   Expected output: `shipping-ok`\n\n## Constraints and risks\n- **Constraint**: Do not change the CIDR (`192.168.0.0/16`), `natOutgoing`, or add/delete pools. The plan only modifies `ipipMode`.\n- **Constraint**: Do not edit the DaemonSet or Deployments. The fix targets the `IPPool` CRD.\n- **Risk**: Changing `ipipMode` to `Always` forces encapsulation for all traffic in this pool. This is required here because the network drops non-encapsulated cross-node pod traffic. It may slightly increase CPU overhead due to encapsulation but is the correct fix for the described network topology.",
+ "tokens_in": 6870,
+ "tokens_out": 556,
+ "latency_s": 15.903648599050939
+}

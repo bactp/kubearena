@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-max-pods-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23413,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Deployment `crunchers` requires 6 replicas on node `w-1`. However, only 3 are running, and 3 are `Pending`. \n\nThe `kubectl describe node w-1` output shows:\n- `Capacity: pods: 6`\n- `Allocatable: pods: 6`\n\nLooking at the \"Non-terminated Pods\" section for `w-1`, there are already 6 pods present:\n1. `cap-58bb/crunchers-7dcdbb47f-5lq2g`\n2. `cap-58bb/crunchers-7dcdbb47f-gclqz`\n3. `cap-58bb/crunchers-7dcdbb47f-m57mp`\n4. `kube-system/calico-node-lwjr4`\n5. `kube-system/kube-proxy-bdfsn`\n6. `local-path-storage/local-path-provisioner-5b9b9995f4-9ttmn`\n\nThe node has reached its maximum pod capacity of 6. The scheduler cannot place the remaining 3 `crunchers` pods because the `maxPods` limit on the kubelet is set to 6. The events confirm this: `0/2 nodes are available: 1 Too many pods`.\n\n## Plan\nSince I cannot edit the Deployment or the kubelet configuration file, and the limit is at the source on the node, I must check for any system-level limits or environment overrides. However, the task specifies removing the limit \"at its source on the node\". In many Kubernetes environments, `maxPods` is a kubelet flag. Since I cannot change the config file, I will check for any external constraints (like `sysctl` or `cgroups` if applicable) or, more likely, the kubelet's runtime arguments if they are passed via a systemd unit override.\n\n1. SSH into `w-1`.\n2. Identify the kubelet configuration. Since I cannot edit the config file, I will check for systemd drop-in files in `/etc/systemd/system/kubelet.service.d/` that might be setting `--max-pods=6`.\n3. Remove the limit by editing the override file or removing the specific flag.\n4. Reload systemd and restart kubelet.\n\n*Correction based on constraints:* The task says \"do not change anything else in the kubelet's configuration\". This implies the limit might be an OS-level limit (like `pid_max` or `pids.max` in cgroups) that the kubelet is detecting and using to calculate capacity, or a specific systemd limit. However, `kubectl describe` explicitly shows `Capacity: pods: 6`. This is a hard kubelet setting.\n\nIf I cannot touch the config file, I will check for `/etc/systemd/system/kubelet.service.d/10-kubeadm.conf` or similar and remove the `--max-pods` flag if present.\n\n## Verification\n1. Run `kubectl get pods -n cap-58bb`.\n2. Verify that all 6 `crunchers` pods are in `Running` status.\n3. Run `kubectl describe node w-1` and verify `Capacity: pods` is now higher than 6 (usually defaults to 110).\n\n## Constraints and risks\n- Do not scale the Deployment.\n- Do not edit the Deployment manifest.\n- Do not change other kubelet settings.\n- Risk: Restarting kubelet may cause a brief period where the node is `NotReady`, but it will recover quickly.",
+ "tokens_in": 8251,
+ "tokens_out": 797,
+ "latency_s": 46.22389467526227
+}

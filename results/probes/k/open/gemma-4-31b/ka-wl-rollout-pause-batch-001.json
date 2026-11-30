@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-rollout-pause-batch-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16166,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `mailer` Deployment in namespace `roll-5687` is currently at revision 1. It lacks the required environment variable `MSG`, the CPU limit of `100m`, and the specific `serviceAccountName` (`rollout-sa`). To ensure only one rollout occurs (resulting in revision 2), all three changes must be applied in a single atomic update to the Deployment's pod template.\n\n## Plan\nI will use `kubectl patch` to apply all three changes simultaneously. This ensures the Deployment controller sees a single change to the pod template and triggers exactly one rolling update.\n\n```bash\nkubectl patch deployment mailer -n roll-5687 --type='json' -p='[\n  {\n    \"op\": \"add\", \n    \"path\": \"/spec/template/spec/containers/0/env\", \n    \"value\": [{\"name\": \"MSG\", \"value\": \"release-r13\"}]\n  },\n  {\n    \"op\": \"add\", \n    \"path\": \"/spec/template/spec/containers/0/resources\", \n    \"value\": {\"limits\": {\"cpu\": \"100m\"}}\n  },\n  {\n    \"op\": \"add\", \n    \"path\": \"/spec/template/spec/serviceAccountName\", \n    \"value\": \"rollout-sa\"\n  }\n]'\n```\n\n## Verification\n1. **Check Revision**: Verify the deployment has moved to revision 2.\n   `kubectl rollout history deployment/mailer -n roll-5687`\n   *Expected: Revision 2 is the latest.*\n2. **Check Configuration**: Verify the pod template contains all three changes.\n   `kubectl get deployment mailer -n roll-5687 -o yaml`\n   *Expected: `env` contains `MSG: release-r13`, `resources.limits.cpu` is `100m`, and `serviceAccountName` is `rollout-sa`.*\n3. **Check Rollout Status**: Ensure the rollout is complete and not paused.\n   `kubectl rollout status deployment/mailer -n roll-5687`\n   *Expected: \"deployment \"mailer\" successfully rolled out\".*\n\n## Constraints and risks\n- **Single Rollout**: Applying changes via separate `kubectl set` commands would trigger three separate rollouts (revisions 2, 3, and 4). Using a single `patch` or `edit` is mandatory.\n- **ServiceAccount**: The `rollout-sa` must exist (verified in cluster state).\n- **Availability**: The `RollingUpdate` strategy is active; the application will remain available during the transition.",
+ "tokens_in": 5941,
+ "tokens_out": 589,
+ "latency_s": 34.11951096449047
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-cni-config-missing-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22409,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe kubelet on **w\u20111** reports *\u201ccni plugin not initialized\u201d*.  \n`/etc/cni/net.d` contains only the `calico-kubeconfig` file \u2013 the actual CNI\nconfiguration file (`calico.conf`) that Calico writes on start is missing.\nWithout that file the container runtime cannot set up pod networking, so the\nnode stays *NotReady* and the `indexer` pods never get a sandbox.\n\nThe Calico DaemonSet is running (`calico-node-9krw2` is in *Running*), but\nits pod has not yet written the CNI config (likely because it was created\nbefore the node\u2019s CNI directory was populated or because the pod was\nre\u2011started while the node was still un\u2011ready).  Deleting the pod forces the\nDaemonSet to recreate it, which writes the missing `/etc/cni/net.d/calico.conf`\nand brings the node back to *Ready*.\n\n## Plan  \n1. **SSH into the node**  \n   ```bash\n   ssh w-1\n   ```\n\n2. **Delete the Calico pod on w\u20111** \u2013 this will trigger the DaemonSet to\n   create a fresh pod that writes the CNI config.  \n   ```bash\n   kubectl delete pod calico-node-9krw2 -n kube-system\n   ```\n\n3. **Wait for the new pod to start**  \n   ```bash\n   kubectl get pods -n kube-system -w\n   # When calico-node-<new\u2011hash> shows Running, exit the watch\n   ```\n\n4. **Verify the CNI config file is present**  \n   ```bash\n   sudo ls -l /etc/cni/net.d/calico.conf\n   # (should show a 0\u2011size or populated file)\n   ```\n\n5. **Restart kubelet to pick up the new CNI configuration**  \n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n6. **Confirm the node is Ready**  \n   ```bash\n   kubectl get nodes -o wide\n   ```\n\n7. **Check that the `indexer` pods are running**  \n   ```bash\n   kubectl get pods -n cni-58bb\n   ```\n\n## Verification  \n- `kubectl get nodes` shows **w\u20111** with `Ready=True`.  \n- `kubectl get pods -n cni-58bb` shows both `indexer` replicas in `Running`\n  state.  \n- `journalctl -u kubelet -n 20` no longer contains \u201ccni plugin not\n  initialized\u201d or \u201ccontainer runtime network not ready\u201d messages.\n\n## Constraints and risks  \n- **Do not delete the node** \u2013 only the pod is removed.  \n- **Do not edit** the Deployment or the Calico DaemonSet; only the pod is\n  recreated.  \n- Restarting kubelet is safe; it will re\u2011read the CNI config once it exists.  \n- The plan assumes the Calico DaemonSet is correctly configured to write\n  `/etc/cni/net.d/calico.conf` on start, which is the standard behaviour.",
+ "tokens_in": 7506,
+ "tokens_out": 3063,
+ "latency_s": 21.66725657787174
+}

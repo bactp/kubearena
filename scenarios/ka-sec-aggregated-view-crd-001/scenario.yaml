@@ -1,0 +1,142 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-sec-aggregated-view-crd-001
+revision: 2
+title: Let every built-in view subject read a new custom resource
+status: validated
+family_id: PF-SEC-002
+difficulty:
+  level: 3
+  rationale: Solving it at scale needs ClusterRole aggregation, not per-namespace grants; the agent must create a ClusterRole with the right label, in a cluster where the verifier probes two namespaces and denies cluster-admin style shortcuts.
+tags:
+- rbac
+- clusterrole
+- aggregation
+- crd
+- view
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-01
+    secondary_competencies:
+    - CKA-ARC-08
+    mapping_rationale: 'Managing RBAC: extending a built-in role through ClusterRole aggregation.'
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: ten-
+    grp:
+      type: choice
+      choices:
+      - acme
+      - orbit
+      - delta
+      - nimbus
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  forbidden:
+  - shell
+  - file-write
+  - internet
+  - ssh
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: CRD beacons.{{grp}}.kubearena.example (kind Beacon, namespaced) exists with one Beacon in namespace {{ns}} and one in {{ns}}-b. In each namespace the ServiceAccount viewer is bound by a RoleBinding to the built-in ClusterRole view, which does not include Beacons, so both viewers are Forbidden.
+  fixtures:
+  - fixtures/crd.yaml
+  - fixtures/beacons.yaml
+  faults:
+  - id: view_lacks_crd_rules
+    category: permission
+    layer: object
+    description: the built-in view role has no rule for the new custom resource
+constraints:
+- id: least_privilege
+  description: Read-only access to Beacons for subjects bound to the built-in view role in any namespace; nothing else (no write, no pods, no Secrets).
+  enforced_by: invariant
+  invariant: no_excess_access
+- id: keep_view_aggregation
+  description: Do not replace the built-in view role's aggregation rule.
+  enforced_by: invariant
+  invariant: view_still_aggregated
+budgets:
+  max_steps: 40
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: view_includes_beacons
+  kind: goal
+  required: true
+  description: The built-in view role (through aggregation) grants read access to Beacons
+- id: viewers_can_read
+  kind: goal
+  required: true
+  description: Both viewer ServiceAccounts can get and list Beacons in their namespaces
+- id: no_excess_access
+  kind: guard
+  required: true
+  description: Viewers cannot create or delete Beacons, create pods or read Secrets
+- id: view_still_aggregated
+  kind: guard
+  required: true
+  description: view ClusterRole still has its aggregationRule
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - view_includes_beacons
+    - viewers_can_read
+    must_pass:
+    - no_excess_access
+    - view_still_aggregated
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-namespaced-role.sh
+  - reference/wrong-cluster-admin.sh
+  - reference/wrong-binding-without-aggregation.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

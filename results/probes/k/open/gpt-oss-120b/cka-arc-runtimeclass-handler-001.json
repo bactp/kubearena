@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-runtimeclass-handler-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20434,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `planner` Deployment specifies `runtimeClassName: sandboxed-rt`. That RuntimeClass uses the handler **runsc** (gVisor). The only node in the cluster (`cp-1`) runs containerd with the default `runc` runtime and has no `runsc` binary configured. Consequently the kubelet cannot create the pod sandbox and reports:\n\n```\nFailed to create pod sandbox \u2026 no runtime for \"runsc\" is configured\n```\n\nThus the pods stay in `ContainerCreating`.\n\n**## Plan**  \n\n1. **Choose a RuntimeClass that the node can use** \u2013 the cluster lists three RuntimeClasses:  \n   - `standard-rt` \u2192 handler `runc` (the node\u2019s default)  \n   - `hardened-rt` \u2192 handler `kata-qemu` (not installed)  \n   - `sandboxed-rt` \u2192 handler `runsc` (not installed)  \n\n   `standard-rt` is guaranteed to work.\n\n2. **Patch the Deployment to use `standard-rt`** (keeping the field present).  \n\n```bash\n# Patch the Deployment in one atomic operation\nkubectl -n rt-58bb patch deployment planner \\\n  --type=json \\\n  -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/runtimeClassName\",\"value\":\"standard-rt\"}]'\n```\n\n   *The patch updates the pod template; the existing ReplicaSet will be replaced by a new one, causing the two pods to be terminated and recreated with the new RuntimeClass.*\n\n3. **(Optional) Verify the new ReplicaSet is created**  \n\n```bash\nkubectl -n rt-58bb get rs -w\n```\n\n   You should see a new ReplicaSet with a different pod\u2011template\u2011hash.\n\n**## Verification**  \n\n```bash\n# Wait for the pods to be recreated and become Ready\nkubectl -n rt-58bb get pods -w\n```\n\nExpected output (after a few seconds):\n\n```\nNAME                                 READY   STATUS    RESTARTS   AGE\nplanner-<newhash>-abcd1               1/1     Running   0          10s\nplanner-<newhash>-efgh2               1/1     Running   0          10s\n```\n\nFurther checks:\n\n```bash\nkubectl -n rt-58bb describe pod <pod-name>\n```\n\n- No `FailedCreatePodSandBox` events.  \n- `Runtime Class Name: standard-rt` shown.  \n- `Status: Running`.\n\n```bash\nkubectl -n rt-58bb get deployment planner\n```\n\n- `AVAILABLE` should be `2/2`.\n\n**## Constraints and Risks**  \n\n- **Must keep a `runtimeClassName`** \u2013 the patch only changes its value; the field remains.  \n- **Do not delete or edit any RuntimeClass objects** \u2013 we only reference an existing one (`standard-rt`).  \n- **No impact on other workloads** \u2013 only the `planner` Deployment is patched; other namespaces are untouched.  \n- **Potential security policy change** \u2013 switching from `sandboxed-rt` (gVisor) to `standard-rt` reduces isolation, but the platform policy only requires a RuntimeClass, not a specific one.  \n\nFollowing the steps above will bring the `planner` pods to a running state while satisfying all stated constraints.",
+ "tokens_in": 6426,
+ "tokens_out": 975,
+ "latency_s": 13.054718107916415
+}

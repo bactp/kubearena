@@ -1,0 +1,66 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-etcd-snapshot-select-001
+criteria:
+- id: approved_is_good
+  invariant: right_snapshot_approved
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: |-
+      n=0; g=
+      for f in /var/backups/etcd/archive/*.db; do
+        if etcdutl snapshot status "$f" >/dev/null 2>&1 && grep -q 'rel-{{marker}}-{{ns}}' "$f"; then g=$f; n=$((n + 1)); fi
+      done
+      [ "$n" = 1 ] && cmp -s "$g" /var/backups/etcd/approved.db && echo approved_ok
+    stdout_regex: ^approved_ok$
+    timeout_seconds: 90
+- id: approved_regular
+  invariant: right_snapshot_approved
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: stat -c %F /var/backups/etcd/approved.db
+    stdout_regex: ^regular file$
+    timeout_seconds: 30
+- id: archive_complete
+  invariant: archive_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: ls /var/backups/etcd/archive | tr '\n' ' '
+    stdout_regex: ^snap-a\.db snap-b\.db snap-c\.db\s*$
+    timeout_seconds: 30
+- id: etcd_manifest
+  invariant: etcd_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/etcd.yaml, unchanged: true}
+- id: etcd_healthy
+  invariant: etcd_untouched
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key endpoint health 2>&1
+    stdout_regex: is healthy
+    timeout_seconds: 60
+- id: release_cm
+  invariant: etcd_untouched
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get configmap release -o jsonpath='{.data.state}'
+    stdout_regex: ^rel-{{marker}}-{{ns}}$
+    timeout_seconds: 30

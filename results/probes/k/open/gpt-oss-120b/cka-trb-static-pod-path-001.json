@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-static-pod-path-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22794,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`sys-reporter` is a static pod. The kubelet creates a *mirror* pod whose name is `<static\u2011pod\u2011name>-<node\u2011name>`.  \n\n* On the control\u2011plane node **cp\u20111** the kubelet is configured (via `/var/lib/kubelet/config.yaml`) to watch `/etc/kubernetes/manifests`.  \n  The file `sys-reporter.yaml` is present there, so the cp\u20111 kubelet creates the mirror pod **sys-reporter\u2011cp\u20111**.  \n\n* On the worker **w\u20111** the kubelet\u2019s `staticPodPath` (checked with `grep staticPodPath \u2026/config.yaml`) is **/etc/kubernetes/node-pods**.  \n  No `sys-reporter` manifest exists in that directory, therefore the w\u20111 kubelet never creates the required pod **sys-reporter\u2011w\u20111**.  \n\nThe root cause is simply that the static\u2011pod manifest was placed on the wrong node\u2019s static\u2011pod directory.\n\n---\n\n**## Plan**  \n\n1. **Inspect the current manifest** (to keep it unchanged).  \n   ```bash\n   ssh cp-1 -- sudo cat /etc/kubernetes/manifests/sys-reporter.yaml\n   ```\n2. **Copy the manifest to the worker\u2019s static\u2011pod directory** (preserving ownership/permissions).  \n   ```bash\n   ssh cp-1 -- sudo cp /etc/kubernetes/manifests/sys-reporter.yaml /tmp/\n   ssh w-1  -- sudo mkdir -p /etc/kubernetes/node-pods\n   scp /tmp/sys-reporter.yaml w-1:/tmp/\n   ssh w-1  -- sudo cp /tmp/sys-reporter.yaml /etc/kubernetes/node-pods/\n   ssh w-1  -- sudo chown root:root /etc/kubernetes/node-pods/sys-reporter.yaml\n   ssh w-1  -- sudo chmod 0644 /etc/kubernetes/node-pods/sys-reporter.yaml\n   ```\n   *The kubelet on w\u20111 watches this directory and will automatically create the mirror pod **sys-reporter\u2011w\u20111**.*\n\n3. **Remove the manifest from the control\u2011plane node** so its kubelet stops managing the pod.  \n   ```bash\n   ssh cp-1 -- sudo rm -f /etc/kubernetes/manifests/sys-reporter.yaml\n   ```\n   The cp\u20111 kubelet will delete the mirror pod **sys-reporter\u2011cp\u20111** shortly after.\n\n4. **Give the kubelet a moment to reconcile** (\u224810\u202fs).  \n\n5. **(Optional) Clean up the temporary copy**.  \n   ```bash\n   ssh cp-1 -- sudo rm -f /tmp/sys-reporter.yaml\n   ssh w-1  -- sudo rm -f /tmp/sys-reporter.yaml\n   ```\n\nNo kubelet configuration changes, no API\u2011server objects, and no modifications to other static\u2011pod manifests are required, preserving all existing static pods (e.g., `metrics\u2011relay\u2011w\u20111`).\n\n---\n\n**## Verification**  \n\n```bash\n# 1. Confirm the pod now runs on w\u20111 and is Ready\nkubectl -n agent-7ee9 get pods -o wide | grep sys-reporter\n# Expected output:\n# sys-reporter-w-1   1/1   Running   0   <age>   192.168.1.xx   w-1   <none>   <none>\n\n# 2. Ensure the pod on cp\u20111 is gone\nkubectl -n agent-7ee9 get pod sys-reporter-cp-1\n# Expected: No resources found\n\n# 3. Verify the static\u2011pod file locations\nssh w-1 -- sudo ls -l /etc/kubernetes/node-pods/sys-reporter.yaml\nssh cp-1 -- sudo test ! -e /etc/kubernetes/manifests/sys-reporter.yaml && echo \"removed\"\n# Expected: file listed on w\u20111, \u201cremoved\u201d on cp\u20111\n\n# 4. Check that other static pods are still running (e.g., metrics\u2011relay\u2011w\u20111)\nkubectl -n agent-7ee9 get pod metrics-relay-w-1 -o wide\n# Should show Ready on w\u20111\n```\n\nAll commands should succeed, confirming the agent now runs as a static pod on the intended worker node and no longer runs on the control\u2011plane node.\n\n---\n\n**## Constraints and Risks**  \n\n* **Do not modify kubelet configuration** \u2013 we only move the manifest.  \n* **Do not create the pod via the API** \u2013 we rely on static\u2011pod mechanism.  \n* **Preserve other static pods** \u2013 we only add/remove the `sys-reporter.yaml` file; other files in `/etc/kubernetes/node-pods` (on w\u20111) and `/etc/kubernetes/manifests` (on cp\u20111) remain untouched.  \n* **Minimal downtime** \u2013 the pod will be recreated on w\u20111 before being deleted on cp\u20111, so at most a brief restart period.  \n* **Permissions** \u2013 the manifest must be owned by `root:root` and readable (0644) for the kubelet to load it.  \n\nFollowing the plan respects all constraints and restores the correct static\u2011pod placement.",
+ "tokens_in": 7881,
+ "tokens_out": 1822,
+ "latency_s": 24.56680168863386
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-adb-deployment-named-port-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15011,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `api-5687` contains a ReplicaSet `ledger-v1` running the old API version with labels `app=ledger,track=legacy`. The Service `ledger` is configured to select pods with labels `app=ledger,track=stable` and target port `http-api`. Currently, no pods match the Service selector, so the Service has no endpoints. The task requires creating a new Deployment `ledger` that matches the Service selector, exposes the correct port, and adheres to specific update and retention policies, without affecting the existing `ledger-v1` ReplicaSet.\n\n## Plan\nCreate the Deployment `ledger` using the following manifest. This ensures the pods are selected by the Service, the port is correctly named, and the update strategy meets the availability and rollout constraints.\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ledger\n  namespace: api-5687\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: ledger\n      track: stable\n  template:\n    metadata:\n      labels:\n        app: ledger\n        track: stable\n    spec:\n      containers:\n      - name: api\n        image: registry.k8s.io/e2e-test-images/agnhost:2.53\n        args: [\"netexec\", \"--http-port=8285\"]\n        ports:\n        - name: http-api\n          containerPort: 8285\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxUnavailable: 0\n      maxSurge: 1\n  revisionHistoryLimit: 3\n  minReadySeconds: 7\n```\n\nApply the manifest:\n```bash\nkubectl apply -f - <<EOF\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ledger\n  namespace: api-5687\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: ledger\n      track: stable\n  template:\n    metadata:\n      labels:\n        app: ledger\n        track: stable\n    spec:\n      containers:\n      - name: api\n        image: registry.k8s.io/e2e-test-images/agnhost:2.53\n        args: [\"netexec\", \"--http-port=8285\"]\n        ports:\n        - name: http-api\n          containerPort: 8285\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxUnavailable: 0\n      maxSurge: 1\n  revisionHistoryLimit: 3\n  minReadySeconds: 7\nEOF\n```\n\n## Verification\n1. Check Deployment status:\n   ```bash\n   kubectl -n api-5687 get deploy ledger\n   ```\n   Expected: `3/3` available.\n\n2. Verify pods have correct labels and are ready:\n   ```bash\n   kubectl -n api-5687 get pods -l app=ledger,track=stable\n   ```\n   Expected: 3 pods in `Running` and `Ready` state.\n\n3. Confirm Service endpoints:\n   ```bash\n   kubectl -n api-5687 get endpoints ledger\n   ```\n   Expected: 3 IPs listed under `Endpoints`.\n\n4. Test connectivity:\n   ```bash\n   kubectl -n api-5687 run --rm -it --restart=Never test --image=busybox -- wget -qO- http://ledger/hostname\n   ```\n   Expected: Output is the hostname of one of the new pods.\n\n5. Ensure old ReplicaSet is untouched:\n   ```bash\n   kubectl -n api-5687 get rs ledger-v1\n   ```\n   Expected: Still exists with 2 replicas.\n\n## Constraints and risks\n- **Do not modify** the Service `ledger` or the ReplicaSet `ledger-v1`.\n- The Deployment must use labels `app=ledger,track=stable` to match the Service selector.\n- The container port must be named `http-api` to match the Service `targetPort`.\n- Update strategy must ensure zero downtime (`maxUnavailable: 0`) and limit surge to 1 (`maxSurge: 1`).\n- `minReadySeconds: 7` ensures pods are considered available only after being ready for 7 seconds.\n- `revisionHistoryLimit: 3` keeps at most 3 old ReplicaSets for rollbacks.\n- Risk: If the Deployment is misconfigured (e.g., wrong labels), the Service will not route traffic to the new pods.",
+ "tokens_in": 5702,
+ "tokens_out": 1016,
+ "latency_s": 29.194658926688135
+}

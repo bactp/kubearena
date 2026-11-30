@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-kubelet-apiserver-port-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21396,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe kubelet on **w\u20111** is unable to register with the API server:\n\n```\nPost \"https://10.244.2.143:8443/api/v1/nodes\": dial tcp 10.244.2.143:8443: connect: connection refused\n```\n\nThe API server is running on the control\u2011plane node **cp\u20111** at its pod IP **10.244.2.143**.  \nKubernetes\u2019 default API port is **6443**, not 8443.  \nThe kubelet\u2019s configuration file `/etc/kubernetes/kubelet.conf` contains:\n\n```\nserver: https://10.244.2.143:8443\n```\n\nThus the kubelet is trying to reach a port that the API server is not listening on, causing the connection to be refused.  \nBecause the kubelet never registers, the node remains `NotReady` and the pod with `nodeSelector kubernetes.io/hostname: w-1` cannot be scheduled (the node has an implicit NoSchedule taint while NotReady).\n\n## Plan  \n1. **Edit kubelet config**  \n   ```bash\n   sudo sed -i 's|https://10\\.244\\.2\\.143:8443|https://10.244.2.143:6443|g' /etc/kubernetes/kubelet.conf\n   ```\n   (Alternatively use `sudo vi /etc/kubernetes/kubelet.conf` and change the `server:` line.)\n\n2. **Restart kubelet**  \n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n3. **Verify node registration**  \n   ```bash\n   kubectl get nodes -o wide\n   ```\n   The node `w-1` should now show `Ready`.\n\n4. **Check pod scheduling**  \n   ```bash\n   kubectl get pods -n kcp-7ee9 -o wide\n   ```\n   The `relay` pod should transition to `Running` on `w-1`.\n\n5. **Confirm persistence**  \n   Reboot `w-1` (or simulate with `sudo systemctl restart kubelet` again) and run the above checks to ensure the node stays `Ready`.\n\n## Verification  \n- `kubectl get nodes -o wide` shows `w-1 Ready`.\n- `kubectl describe node w-1 | grep -i condition` shows `Ready: True`.\n- `kubectl get pods -n kcp-7ee9` shows `relay-5c79b5f67d-wfkvt Running` on node `w-1`.\n- After a reboot, the same status persists.\n\n## Constraints and risks  \n- **Do not delete or re\u2011register the node**; only modify the kubelet\u2019s existing credentials and config.  \n- The kubelet must keep its current client certificate and key; only the server URL changes.  \n- The change must survive a node restart; editing `/etc/kubernetes/kubelet.conf` satisfies this.  \n- No other cluster components (API server, etcd, control plane) are touched.  \n- Ensure the new port (6443) is reachable from `w-1`; if a firewall blocks it, adjust accordingly.",
+ "tokens_in": 7321,
+ "tokens_out": 4085,
+ "latency_s": 34.0166121693328
+}

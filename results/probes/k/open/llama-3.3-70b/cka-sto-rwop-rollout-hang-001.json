@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-rwop-rollout-hang-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21394,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Deployment `wiki` in namespace `rwop-58bb` is stuck in an update process. The root cause is that the PersistentVolumeClaim `wiki-data` has a `ReadWriteOncePod` access mode, which means it can only be mounted by one pod at a time. When the Deployment tries to scale up a new replica set with the updated image, the new pod cannot be scheduled because the PVC is already in use by the existing pod.\n\n## Plan\nTo resolve this issue, we need to update the Deployment strategy to allow for a rolling update without requiring multiple pods to access the PVC simultaneously. We can achieve this by setting `maxSurge` to 0 and `maxUnavailable` to 1, which will ensure that the new pod is not created until the old pod is terminated.\n\n```yml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: wiki\nspec:\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxSurge: 0\n      maxUnavailable: 1\n```\n\nWe also need to update the Deployment to use the new image with release `7.2`. Since we cannot run commands, we assume the correct image is already specified in the Deployment manifest.\n\n## Verification\nTo verify that the update is complete, we would run the following commands:\n```bash\nkubectl get deployments -n rwop-58bb\nkubectl get pods -n rwop-58bb -l app=wiki\nkubectl exec -n rwop-58bb -it <pod_name> -- cat /data/release.txt\n```\nThe output should show that the Deployment has been updated to the new image, the new pod is running, and the `release.txt` file contains the expected release version `7.2`.\n\n## Constraints and risks\nThe constraints of this task are:\n* The journal must never be mounted by two pods at the same time.\n* The PersistentVolumeClaim `wiki-data` must not be deleted, re-created, or replaced.\n* The Deployment must not be rolled back.\n* The update must be done without breaking the existing application.\nThe risks of this task are:\n* If the update fails, the application may become unavailable.\n* If the PVC is not properly configured, the update may fail or cause data corruption.\n* If the Deployment strategy is not correctly set, the update may not complete successfully.",
+ "tokens_in": 6632,
+ "tokens_out": 491,
+ "latency_s": 33.94241656921804
+}

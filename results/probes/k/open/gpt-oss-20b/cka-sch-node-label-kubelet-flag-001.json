@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-label-kubelet-flag-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23705,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `webapp` Deployment uses `nodeSelector: tier=web`.  \nNode **w\u20111** is the only worker, but its kubelet was started with  \n`--node-labels=tier=batch` (see `/var/lib/kubelet/kubeadm\u2011flags.env`).  \nThus the node never advertises `tier=web`, so the scheduler cannot place the\npods and they remain *Pending* (events show \u201cdidn\u2019t match Pod's node\naffinity/selector\u201d).  \nThe source of the wrong label is the kubelet flag file; correcting it will\nmake the node register with the proper label on the next restart.\n\n## Plan  \n1. **SSH into the node**  \n   ```bash\n   ssh w-1\n   ```\n\n2. **Edit the kubelet flag file** \u2013 replace the wrong label with the\n   correct one.  \n   ```bash\n   sudo sed -i 's/tier=batch/tier=web/' /var/lib/kubelet/kubeadm-flags.env\n   ```\n\n3. **Restart kubelet** so it re\u2011registers with the updated flag.  \n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n4. **Verify the node label** after the restart.  \n   ```bash\n   kubectl get node w-1 --show-labels\n   ```\n\n5. **Check pod scheduling** \u2013 the two `webapp` pods should now transition\n   to *Running*.  \n   ```bash\n   kubectl get pods -n lbl-58bb\n   ```\n\n*(No changes to the Deployment or other cluster objects are made.)*\n\n## Verification  \n- `kubectl get node w-1 --show-labels` should list `tier=web`.  \n- `kubectl get pods -n lbl-58bb` should show both `webapp` pods with\n  `STATUS: Running`.  \n- `kubectl describe pod <pod>` should show the pod scheduled on `w-1`\n  and no scheduling errors.\n\n## Constraints and risks  \n- Only the kubelet flag file is modified; the Deployment remains untouched.  \n- Restarting kubelet is safe on a single worker node and will not affect\n  control\u2011plane components.  \n- No taints or tolerations are altered, so existing workloads remain\n  unaffected.",
+ "tokens_in": 7958,
+ "tokens_out": 1310,
+ "latency_s": 9.512294163927436
+}

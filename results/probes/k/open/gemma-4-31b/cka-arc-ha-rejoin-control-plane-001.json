@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23678,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is currently running with only two control-plane nodes (`cp-1`, `cp-2`). Node `cp-3` was previously removed via `kubeadm reset` and its etcd member was deleted. The current state shows `cp-3` is not in the node list, but some pods (like `calico-node` and `search`) are still attempting to run or are terminating on it, indicating a partial cleanup or a stale state in the API server. To restore high availability, `cp-3` must be rejoined as a control-plane node with a stacked etcd member. Since bootstrap tokens have expired and certificates are missing, a new join token and a certificate key must be generated.\n\n## Plan\n1. **On `cp-1`**: Generate a new join token for the control-plane and a certificate key to allow `kubeadm` to distribute certificates.\n   ```bash\n   sudo kubeadm token create --print-join-command\n   sudo kubeadm init phase upload-certs --upload-certs\n   ```\n   *Capture the join command and the `certificate-key` from the output.*\n\n2. **On `cp-3`**: Ensure the node is clean and join it to the cluster using the captured token and key.\n   ```bash\n   sudo kubeadm join k8s-api:6443 --token <token> \\\n     --discovery-token-ca-cert-hash <hash> \\\n     --control-plane --certificate-key <key>\n   ```\n\n## Verification\n1. **Check Nodes**: Run `kubectl get nodes`. `cp-3` should be listed as `Ready` with the `control-plane` role.\n2. **Check Control Plane Pods**: Run `kubectl get pods -n kube-system -o wide`. Verify that `kube-apiserver-cp-3`, `kube-controller-manager-cp-3`, `kube-scheduler-cp-3`, and `etcd-cp-3` are all `Running` on `cp-3`.\n3. **Check etcd Health**: Run `kubectl exec -n kube-system etcd-cp-1 -- etcdctl member list`. Verify there are 3 members.\n4. **Check Workload**: Run `kubectl get pods -n ha-58bb -o wide`. Verify the `search` pods are `Running`.\n\n## Constraints and risks\n- **Workload Continuity**: The `search` workload in `ha-58bb` must remain running. Joining a node should not disrupt existing pods on `cp-1` and `cp-2`.\n- **Certificate Distribution**: Must use `--certificate-key` (uploaded via `kubeadm`) rather than manual `scp` of files.\n- **Token Expiry**: The generated token is temporary and will expire, satisfying the requirement.\n- **Etcd Quorum**: With 2/3 members currently active, the cluster is functional but lacks fault tolerance. Adding the 3rd member restores the quorum.",
+ "tokens_in": 9252,
+ "tokens_out": 649,
+ "latency_s": 42.608623628504574
+}

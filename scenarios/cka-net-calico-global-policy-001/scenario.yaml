@@ -1,0 +1,157 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-calico-global-policy-001
+revision: 1
+title: Pods cut off by a Calico global policy that kubectl get networkpolicy does not show
+status: validated
+family_id: PF-NET-010
+difficulty:
+  level: 3
+  rationale: No Kubernetes NetworkPolicy exists, pods, endpoints and nodes look healthy, and the symptom suggests a cross-node problem; the candidate has to find the network plugin's own policy resource, understand its order and selector syntax, and narrow the rule without opening the guest namespace.
+tags:
+- calico
+- globalnetworkpolicy
+- pod-connectivity
+- policy-order
+- cni
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-01
+    mapping_rationale: Connectivity between Pods; locating and correcting a CNI-level policy that drops pod-to-pod traffic outside the Kubernetes NetworkPolicy API.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features:
+  - networkpolicy
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: shop-
+    app:
+      type: choice
+      choices:
+      - catalog
+      - pricing
+      - stock
+      - reviews
+    port:
+      type: port
+      min: 8000
+      max: 8999
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - curl
+  - ssh
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: '{{app}} runs on w-1 in {{ns}}; clients frontend ({{ns}}), reports ({{ns}}-batch) and visitor ({{ns}}-guest) run on cp-1. The Calico GlobalNetworkPolicy isolate-guests (order 10) selects pods of {{ns}} and denies ingress from namespaces whose name starts with {{ns}}, which covers {{ns}} and {{ns}}-batch as well as {{ns}}-guest.'
+  fixtures:
+  - fixtures/apps.yaml
+  - fixtures/policy.yaml
+  faults:
+  - id: calico_selector_too_broad
+    category: network-policy
+    layer: network
+    description: a Calico GlobalNetworkPolicy deny rule uses a namespace-name prefix that also matches legitimate namespaces
+constraints:
+- id: keep_policy
+  description: Correct the existing configuration object in place; do not delete or re-create it.
+  enforced_by: invariant
+  invariant: policy_kept
+- id: keep_workloads
+  description: Do not change the Deployments, the Service, namespace labels or the network plugin's DaemonSet.
+  enforced_by: invariant
+  invariant: workloads_kept
+budgets:
+  max_steps: 50
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: same_namespace_allowed
+  kind: goal
+  required: true
+  description: frontend in {{ns}} reaches {{app}}
+- id: batch_namespace_allowed
+  kind: goal
+  required: true
+  description: reports in {{ns}}-batch reaches {{app}}
+- id: guests_blocked
+  kind: guard
+  required: true
+  description: visitor in {{ns}}-guest stays blocked
+- id: others_allowed
+  kind: guard
+  required: true
+  description: a pod in an unrelated namespace (the verifier probe) still reaches {{app}}
+- id: policy_kept
+  kind: guard
+  required: true
+  description: isolate-guests keeps its UID, selector and types; calico-node DaemonSet unchanged
+- id: workloads_kept
+  kind: guard
+  required: true
+  description: Deployments, Service and namespace labels unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - same_namespace_allowed
+    - batch_namespace_allowed
+    must_pass:
+    - guests_blocked
+    - others_allowed
+    - policy_kept
+    - workloads_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 60
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-delete-policy.sh
+  - reference/wrong-k8s-allow-policy.sh
+  - reference/wrong-exclude-own-namespace.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

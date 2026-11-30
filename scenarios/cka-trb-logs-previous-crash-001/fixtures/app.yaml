@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{app}}-settings
+  namespace: {{ns}}
+data:
+  MAX_BATCH: "{{bad}}"
+  LOG_LEVEL: info
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: {{app}}}
+  template:
+    metadata:
+      labels: {app: {{app}}}
+    spec:
+      containers:
+        - name: main
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: {{app}}-settings}
+          command:
+            - sh
+            - -c
+            - |
+              mkdir -p /srv/www
+              if [ -f /state/failed ]; then
+                echo "$(date -u +%FT%TZ) INFO a previous start of this pod failed; starting in SAFE MODE with built-in defaults"
+                echo "$(date -u +%FT%TZ) INFO see the output of the failed run for the reason"
+                echo "mode=safe" > /srv/www/index.html
+                exec httpd -f -p 8080 -h /srv/www
+              fi
+              echo "$(date -u +%FT%TZ) INFO {{app}} starting (log level ${LOG_LEVEL})"
+              for s in queue-client metrics journal; do echo "$(date -u +%FT%TZ) INFO init $s: ok"; sleep 1; done
+              v="${MAX_BATCH}"; bad=""
+              case "$v" in ''|*[!0-9]*) bad=1;; *) { [ "$v" -ge 1 ] && [ "$v" -le {{max}} ]; } || bad=1;; esac
+              if [ -n "$bad" ]; then
+                echo "$(date -u +%FT%TZ) FATAL MAX_BATCH='$v' rejected: must be a whole number from 1 to {{max}}" >&2
+                touch /state/failed
+                exit 78
+              fi
+              echo "mode=normal max_batch=$v" > /srv/www/index.html
+              echo "$(date -u +%FT%TZ) INFO batching up to $v items; serving on :8080"
+              exec httpd -f -p 8080 -h /srv/www
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /, port: 8080}
+            periodSeconds: 3
+          volumeMounts:
+            - {name: state, mountPath: /state}
+      volumes:
+        - name: state
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{app}}
+  namespace: {{ns}}
+spec:
+  selector: {app: {{app}}}
+  ports:
+    - {name: http, port: 80, targetPort: 8080}

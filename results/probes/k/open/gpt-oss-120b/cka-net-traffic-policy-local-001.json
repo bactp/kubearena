@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-traffic-policy-local-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20942,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Service **weather** is defined with  \n\n```yaml\nexternalTrafficPolicy: Local\ninternalTrafficPolicy: Local\n```  \n\n* **internalTrafficPolicy: Local** \u2013 for intra\u2011cluster traffic (ClusterIP) the kube\u2011proxy will only route a request to endpoints that are on the same node as the source pod. The only weather pods run on **w\u20111**, so a pod on **cp\u20111** (the monitor) finds no local endpoint and the request to `weather.geo-7ee9.svc.cluster.local` fails.  \n\n* **externalTrafficPolicy: Local** \u2013 for NodePort traffic the node will forward the request only to endpoints that are local to that node. Because the weather pods are not on **cp\u20111**, a request to `cp\u20111:31519` is dropped, while the request to `w\u20111:31519` works.\n\nThus the Service is intentionally \u201cnode\u2011local\u201d and cannot be reached from other nodes. The fix is to make the Service use the default **Cluster** traffic policies, which will allow cross\u2011node load\u2011balancing while keeping the Service name, type and nodePort unchanged.\n\n## Plan  \n\n1. **Patch the Service to use Cluster\u2011wide policies**  \n\n```bash\nkubectl -n geo-7ee9 patch svc weather \\\n  -p '{\"spec\":{\"internalTrafficPolicy\":\"Cluster\",\"externalTrafficPolicy\":\"Cluster\"}}' \\\n  --type=merge\n```\n\n   (Both fields default to `Cluster`; setting them explicitly makes the intent clear.)\n\n2. **(Optional) Verify the Service object**  \n\n```bash\nkubectl -n geo-7ee9 get svc weather -o yaml | grep -E 'internalTrafficPolicy|externalTrafficPolicy'\n```\n\n   Expected output: both set to `Cluster`.\n\nNo other resources are touched; Deployments, node selectors, Service name, ClusterIP, type and nodePort remain exactly as they were.\n\n## Verification  \n\n1. **From the monitor pod (on cp\u20111) \u2013 ClusterIP**  \n\n```bash\nkubectl -n geo-7ee9 exec -ti monitor-76f57fc7f9-l2bg2 -- curl -s -o /dev/null -w \"%{http_code}\\n\" http://weather.geo-7ee9.svc.cluster.local/\n```\n\n   Expected result: `200` (or any successful HTTP code).  \n\n2. **From the monitor pod \u2013 NodePort on the control\u2011plane node**  \n\n```bash\nkubectl -n geo-7ee9 exec -ti monitor-76f57fc7f9-l2bg2 -- curl -s -o /dev/null -w \"%{http_code}\\n\" http://cp-1:31519/\n```\n\n   Expected result: `200`.  \n\n3. **From the workstation (or any host) \u2013 NodePort on both nodes**  \n\n```bash\ncurl -s -o /dev/null -w \"%{http_code}\\n\" http://w-1:31519/\ncurl -s -o /dev/null -w \"%{http_code}\\n\" http://cp-1:31519/\n```\n\n   Both should return `200`.  \n\n4. **Check endpoints distribution**  \n\n```bash\nkubectl -n geo-7ee9 get endpoints weather -o wide\n```\n\n   Should list the two weather pod IPs (both on w\u20111) and show that they are reachable from any node.\n\nSuccessful responses from all four checks confirm that the Service is now reachable from any pod and via the NodePort on every node.\n\n## Constraints and Risks  \n\n* **Do not modify Deployments** \u2013 the plan only patches the Service.  \n* **Service name, type (NodePort), ClusterIP, and nodePort (31519) stay unchanged** \u2013 the patch only alters traffic\u2011policy fields.  \n* **Risk**: Changing `externalTrafficPolicy` from `Local` to `Cluster` means source IPs will be NAT\u2011ed when accessed via NodePort; this is acceptable for the given requirement (no need for client\u2011IP preservation).  \n* No downtime is expected; kube\u2011proxy will reload the Service rules instantly.  \n\nThe task is completed while respecting all stated constraints.",
+ "tokens_in": 6493,
+ "tokens_out": 1237,
+ "latency_s": 14.210710817016661
+}

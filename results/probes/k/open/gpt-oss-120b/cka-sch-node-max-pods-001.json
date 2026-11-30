@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-max-pods-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23413,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe node\u202f`w-1` reports a pod capacity of **6** and its allocatable pods are also **6**. Three of those slots are already used by system pods (`calico-node`, `kube-proxy`, `local-path-provisioner`). The remaining three slots are taken by the three running `crunchers` pods. The other three `crunchers` pods stay *Pending* with the scheduler message **\u201cToo many pods\u201d**.  \n\nThe pod capacity is derived from the kubelet\u2019s `maxPods` setting. In this cluster the kubelet on\u202f`w-1` has been started with `--max-pods=6` (or an equivalent entry in its config file), which limits the node to only six pods total. This is the root cause; the Deployment itself is fine.\n\n**## Plan**  \n\n1. **SSH to the node and locate the kubelet configuration**  \n   ```bash\n   ssh w-1\n   sudo -i\n   # The kubelet config used by kubeadm is usually at /var/lib/kubelet/config.yaml\n   # or the flag is set in a systemd drop\u2011in.\n   ```\n\n2. **If the flag is in the systemd unit, edit it**  \n   ```bash\n   # Check the unit for a --max-pods argument\n   grep -R -- '--max-pods' /etc/systemd/system/kubelet.service.d/ /etc/systemd/system/kubelet.service\n   ```\n   *If found (e.g. in `/etc/systemd/system/kubelet.service.d/10-kubeadm.conf`):*  \n   ```bash\n   sudo cp /etc/systemd/system/kubelet.service.d/10-kubeadm.conf \\\n           /etc/systemd/system/kubelet.service.d/10-kubeadm.conf.bak\n   sudo sed -i 's/--max-pods=6/--max-pods=110/' /etc/systemd/system/kubelet.service.d/10-kubeadm.conf\n   sudo systemctl daemon-reload\n   ```\n\n3. **If the flag is in the kubelet config file, edit that**  \n   ```bash\n   sudo cp /var/lib/kubelet/config.yaml /var/lib/kubelet/config.yaml.bak\n   sudo sed -i 's/^maxPods: *6$/maxPods: 110/' /var/lib/kubelet/config.yaml\n   ```\n\n4. **Restart the kubelet** (the same command works for either case)  \n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n5. **Leave the node to re\u2011register its new capacity** \u2013 the kubelet will report the updated pod limit to the API server automatically.\n\n**## Verification**  \n\n1. Confirm the node now reports a larger pod capacity:  \n   ```bash\n   kubectl get node w-1 -o jsonpath='{.status.capacity.pods}'\n   # Expected output: 110 (or any value >6)\n   ```\n\n2. Watch the pending pods become scheduled and run:  \n   ```bash\n   kubectl get pods -n cap-58bb -w\n   # All six crunchers should reach STATUS=Running\n   ```\n\n3. Ensure the Deployment reports full availability:  \n   ```bash\n   kubectl -n cap-58bb get deployment crunchers\n   # READY should be 6/6, AVAILABLE 6\n   ```\n\n4. Verify that existing system pods are still healthy:  \n   ```bash\n   kubectl get pods -A -o wide | grep w-1\n   ```\n\n**## Constraints and risks**  \n\n- **Do not modify the Deployment** (replicas, nodeSelector, etc.).  \n- **Do not change any other kubelet settings**; only the `maxPods` source is altered.  \n- Restarting the kubelet will briefly restart the static pods it manages (e.g., `kube-proxy`, `calico-node`), but they will be recreated automatically; this is acceptable for the task.  \n- All changes are made locally on node\u202f`w-1` with `sudo`; no cluster\u2011wide configuration is touched.  \n- Backups of the original files are created before editing to allow rollback if needed.  ",
+ "tokens_in": 7587,
+ "tokens_out": 1532,
+ "latency_s": 20.64362956210971
+}

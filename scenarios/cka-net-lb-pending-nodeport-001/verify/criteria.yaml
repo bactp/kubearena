@@ -1,0 +1,55 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-lb-pending-nodeport-001
+criteria:
+- id: nodeport_from_workstation
+  invariant: reachable_on_node_port
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: base
+    root: false
+    cmd: curl -s -m 4 http://cp-1:{{np}}/
+    stdout_regex: ^{{app}}-edge-ok\s*$
+    timeout_seconds: 20
+- id: service_is_loadbalancer
+  invariant: service_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.field
+    resource: {kind: Service, name: '{{app}}-lb', namespace: '{{ns}}'}
+    jsonpath: .spec.type
+    op: eq
+    value: LoadBalancer
+- id: service_identity
+  invariant: service_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Service, name: '{{app}}-lb', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.clusterIP, .spec.selector]
+    baseline: post-setup
+- id: single_service
+  invariant: service_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.count
+    resource: {kind: Service, namespace: '{{ns}}'}
+    op: eq
+    value: 1
+- id: deployment_unchanged
+  invariant: deployment_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template, .spec.replicas]
+    baseline: post-setup

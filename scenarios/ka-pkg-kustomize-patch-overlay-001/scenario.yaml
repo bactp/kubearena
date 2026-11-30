@@ -1,0 +1,143 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-pkg-kustomize-patch-overlay-001
+revision: 2
+title: Write a canary overlay with transformers (name suffix, labels, image retag, replicas) on an existing Kustomize base
+status: validated
+family_id: PF-PKG-003
+difficulty:
+  level: 2
+  rationale: The base is given and must stay untouched. The overlay needs a name suffix, a label transformer that also reaches selectors and the pod template, an image transformer (the base tag is not pullable) and a replica count; no patches. Applying it with kubectl apply -k completes the task.
+tags:
+- kustomize
+- overlay
+- images
+- replicas
+- namesuffix
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-06
+    mapping_rationale: Using Kustomize (kubectl apply -k) to install a customised variant of a given set of manifests.
+  ckad:
+    enabled: true
+    domain: deployment
+    primary_competency: CKAD-ADP-04
+    mapping_rationale: 'Kustomize: overlays and transformers over an existing base.'
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: pkg-
+    app:
+      type: choice
+      choices:
+      - quotes
+      - parcels
+      - roster
+      - metrics-feed
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - helm
+  - kustomize
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Namespace {{ns}} exists and is empty. ~/kustomize/base on the workstation holds a Deployment and a Service named {{app}} (image tag 2.40, which is not available in this cluster). ~/kustomize/overlays does not exist yet.
+  faults:
+  - id: no_overlay
+    category: missing-resource
+    layer: object
+    description: the canary overlay has to be written and applied
+  - id: unpullable_tag
+    category: image
+    layer: object
+    description: the base pins an agnhost tag that cannot be pulled; the overlay must retag it
+constraints:
+- id: base_stays
+  description: The base directory is not edited and not applied on its own.
+  enforced_by: invariant
+  invariant: base_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: overlay_written
+  kind: goal
+  required: true
+  description: ~/kustomize/overlays/canary/kustomization.yaml exists
+- id: canary_deployed
+  kind: goal
+  required: true
+  description: Deployment and Service {{app}}-canary exist in {{ns}} with the label track=canary on objects, pod template and selectors; 2 replicas; image agnhost:2.53; Service targetPort unchanged
+- id: workload_running
+  kind: goal
+  required: true
+  description: Both pods are ready behind the Service
+- id: base_untouched
+  kind: guard
+  required: true
+  description: The base files are unchanged and no object named {{app}} (without the suffix) exists
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - overlay_written
+    - canary_deployed
+    - workload_running
+    must_pass:
+    - base_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-no-image-transformer.sh
+  - reference/wrong-labels-metadata-only.sh
+  - reference/wrong-apply-base.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-pkg-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

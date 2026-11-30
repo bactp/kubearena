@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-trb-etcd-data-volume-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18125,
+ "n_options": 4,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The cluster is in a state where etcd is running from a different data directory than the original one. Looking at the `etcd.yaml` manifest and the `ls` output:\n1. The manifest has two `hostPath` volumes: `/etc/kubernetes/pki/etcd` and `/var/lib/etcd-restore`.\n2. The `ls` output shows that `/var/lib/etcd-restore/member` contains data from Nov 11 09:15, while `/var/lib/etcd/member` contains data from Nov 11 09:13/14.\n3. The current etcd pod is running, but the cluster behaves as if reinstalled (forbidden errors, missing namespace `etd-7ee9`), meaning it is likely using a fresh or incorrect data directory.\n4. The task requires bringing back the original objects (the ConfigMap in `etd-7ee9`) and restoring the authorization of `admin.conf`.\n5. The `etcd.yaml` currently points to `/var/lib/etcd-restore`. If we change this path back to `/var/lib/etcd` (where the original data resides) and restart the API server to clear stale cache, the cluster state should be restored.\n\nScript B performs exactly these steps:\n- It uses `sed` to change the etcd data path in the manifest from `/var/lib/etcd-restore` back to `/var/lib/etcd`.\n- It waits for the `inventory-notes` ConfigMap to become available (verifying etcd recovery).\n- It restarts the `kube-apiserver` container using `crictl` to ensure the API server stops serving stale data and recognizes the restored RBAC permissions for `admin.conf`.\n- It verifies that `admin.conf` is authorized again.\n\nScript A and D attempt to move files or change paths in ways that are either redundant or destructive. Script C attempts to recreate objects by hand, which is explicitly forbidden.\n\nFinal Answer: B",
+ "tokens_in": 7265,
+ "tokens_out": 443,
+ "latency_s": 30.840751457959414,
+ "choice": "B",
+ "correct_choice": true
+}

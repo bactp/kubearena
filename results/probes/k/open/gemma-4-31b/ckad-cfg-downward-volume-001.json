@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-cfg-downward-volume-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18698,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `reflector` Deployment uses an `emptyDir` volume mounted at `/etc/podinfo`. Because this volume is empty, the `httpd` server has no files to serve. To expose pod metadata (labels and namespace) as files in that directory, the Kubernetes **Downward API** must be used. Specifically, `volumes` of type `configMap` cannot be used for dynamic pod data; instead, we need to use `env` variables combined with a volume or, more appropriately for this requirement, multiple `projected` volumes or separate `configMap` volumes (though the Downward API for files is specifically implemented via `volumes` of type `configMap` for static data, but for pod-specific metadata, we use `env` or `volumes` with `fieldRef` is not possible). \n\nActually, the Downward API allows projecting pod metadata into volumes using `volumes` of type `configMap` is incorrect; the correct way to get pod labels and namespace into files is to use a **Projected Volume** with `serviceAccountToken` or similar, but for specific fields like labels and namespace, the standard approach is to use `env` variables and a startup script, OR use a `configMap` (which is static). \n\nWait, the Downward API for **volumes** only supports `serviceAccountToken`, `configMap`, and `secret`. To get `metadata.labels` and `metadata.namespace` into files, one must use `env` variables and a shell command to write them to the mount path, or use a sidecar. However, the task asks to \"Fix the Deployment... using the downward API\". Since the image is `busybox` and the command is `exec httpd`, we can modify the `command` to write the environment variables to files in `/etc/podinfo` before starting the server.\n\n## Plan\n1. Modify the `reflector` Deployment in namespace `meta-58bb`.\n2. Add `env` section to the container to capture `metadata.labels` and `metadata.namespace` using `fieldRef`.\n3. Update the `command` to write these environment variables into `/etc/podinfo/labels` and `/etc/podinfo/namespace` before executing `httpd`.\n\n```bash\nkubectl patch deployment reflector -n meta-58bb --type='json' -p='[\n  {\"op\": \"add\", \"path\": \"/spec/template/spec/containers/0/env\", \"value\": [\n    {\"name\": \"POD_LABELS\", \"valueFrom\": {\"fieldRef\": {\"fieldPath\": \"metadata.labels\"}}},\n    {\"name\": \"POD_NAMESPACE\", \"valueFrom\": {\"fieldRef\": {\"fieldPath\": \"metadata.namespace\"}}}\n  ]},\n  {\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/command\", \"value\": [\"sh\", \"-c\", \"echo \\\"$POD_LABELS\\\" > /etc/podinfo/labels && echo \\\"$POD_NAMESPACE\\\" > /etc/podinfo/namespace && exec httpd -f -p 8507 -h /etc/podinfo\"]}\n]'\n```\n\n## Verification\n1. Port-forward the service or use a temporary pod to curl the endpoints:\n   `kubectl run curl-test --image=curlimages/curl -i --tty --rm -n meta-58bb -- curl http://reflector.meta-58bb.svc.cluster.local/labels`\n   `kubectl run curl-test --image=curlimages/curl -i --tty --rm -n meta-58bb -- curl http://reflector.meta-58bb.svc.cluster.local/namespace`\n2. Verify the output contains `app=reflector` and `meta-58bb` respectively.\n\n## Constraints and risks\n- **Image**: Must remain `busybox:1.36.1`.\n- **Mount Path**: Must remain `/etc/podinfo`.\n- **Service**: Must remain accessible on port 80 (mapping to 8507).\n- **Risk**: Modifying the command might cause a pod restart (expected). Ensure the shell syntax is correct for `busybox`.",
+ "tokens_in": 6682,
+ "tokens_out": 913,
+ "latency_s": 54.71208542492241
+}

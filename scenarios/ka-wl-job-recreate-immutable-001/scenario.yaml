@@ -1,0 +1,126 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-wl-job-recreate-immutable-001
+revision: 2
+title: Widen a finished Job whose completions field is immutable
+status: validated
+family_id: PF-WKL-005
+difficulty:
+  level: 2
+  rationale: 'Patching spec.completions is rejected by the API; the Job must be recreated with the same name, labels, image and command, which needs the old object exported or rewritten as a manifest.'
+tags:
+- job
+- immutable-field
+- replace
+- manifest
+profiles:
+  cka:
+    enabled: true
+    domain: workloads-scheduling
+    primary_competency: CKA-WLS-04
+    mapping_rationale: 'Batch workloads: knowing which Job fields are immutable and how to recreate the object.'
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-02
+    mapping_rationale: 'Adjusting a Job: `completions` of a non-indexed Job and the pod template cannot be edited in place, so the Job is recreated.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: jb-}
+    job: {type: choice, choices: [reindex, rollup, nightly-export, compactor]}
+    tag: {type: choice, choices: [cycle-41, cycle-52, cycle-63]}
+    team: {type: choice, choices: [data-platform, billing, search]}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Namespace {{ns}} has a finished Job {{job}} (2 completions, 2 parallel, label team={{team}}) that printed batch={{tag}}. The data set grew; the Job must cover 5 shards, but spec.completions is immutable.'
+  fixtures:
+  - fixtures/job.yaml
+  faults:
+  - id: immutable_spec
+    category: misconfiguration
+    layer: object
+    description: 'completions is 2 and cannot be patched'
+constraints:
+- id: keep_identity
+  description: 'The Job keeps its name, its label team={{team}}, image and command.'
+  enforced_by: invariant
+  invariant: identity_kept
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: job_widened
+  kind: goal
+  required: true
+  description: 'Job {{job}} has completions 5 and parallelism 5'
+- id: job_finished
+  kind: goal
+  required: true
+  description: 'The new Job ran to completion with 5 succeeded pods'
+- id: identity_kept
+  kind: guard
+  required: true
+  description: 'Name, label team={{team}}, image and command are unchanged'
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - job_widened
+    - job_finished
+    must_pass:
+    - identity_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-patch-in-place.sh
+  - reference/wrong-new-name.sh
+  - reference/wrong-lost-label.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

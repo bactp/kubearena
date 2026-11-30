@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-trb-controller-manager-flag-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23947,
+ "n_options": 4,
+ "correct": "B",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The problem is that the `kube-controller-manager` is running but not creating pods for the `ReplicaSet`. In Kubernetes, the `kube-controller-manager` manages various controllers. If the `replicaset-controller` is disabled, the `ReplicaSet` will exist (created by the `deployment-controller`), but it will never actually create the pods it is supposed to manage.\n\nLooking at the provided state:\n1. The `Deployment` created a `ReplicaSet` (`inventory-7dc797d879`).\n2. The `ReplicaSet` has `DESIRED: 2` but `CURRENT: 0`.\n3. There are no events in the `ctl-58bb` namespace indicating that the `ReplicaSet` tried to create pods and failed.\n4. This behavior is a classic symptom of the `replicaset-controller` being disabled via the `--controllers` flag in the `kube-controller-manager` manifest.\n\nScript B removes the line that explicitly disables the `replicaset` controller (`- --controllers=*,-replicaset`), allowing the controller manager to resume its default behavior of managing ReplicaSets.\n\nScript A would remove the controller manager entirely. Script C creates pods manually, which is explicitly forbidden. Script D replaces the disabled `replicaset` controller with a disabled `deployment` controller, which would break the Deployment's ability to create ReplicaSets in the first place.\n\nTherefore, Script B is the correct repair.\n\nFinal Answer: B",
+ "tokens_in": 9854,
+ "tokens_out": 319,
+ "latency_s": 23.30214422941208,
+ "choice": "B",
+ "correct_choice": true
+}

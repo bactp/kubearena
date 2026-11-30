@@ -1,0 +1,28 @@
+{
+ "scenario_id": "ckad-obs-cli-queries-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18739,
+ "n_options": 4,
+ "correct": "D",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "To determine the correct script, let's analyze the requirements based on the captured cluster state for namespace `qry-5687`:\n\n1.  **`notReady`**: Pods that are **not Ready**.\n    *   `lane-api`: 1/1 Ready\n    *   `lane-batch`: 0/1 Ready (Pending)\n    *   `lane-cache`: 1/1 Ready\n    *   `lane-queue`: 1/1 Ready\n    *   *Wait*, looking closer at the `kubectl get pods` output: `lane-batch` is `0/1`. The others are `1/1`.\n    *   However, looking at the events: `lane-api` and `lane-queue` both have \"Readiness probe failed\" warnings. But the `get pods` output (which is the source of truth for the `READY` column) shows them as `1/1`.\n    *   Wait, let's re-examine `kubectl -n qry-5687 get pods -o wide`:\n        *   `lane-api`: 1/1\n        *   `lane-batch`: 0/1\n        *   `lane-cache`: 1/1\n        *   `lane-queue`: 1/1\n    *   Only `lane-batch` is not Ready.\n    *   *Correction*: Let's check the `get pods` output again. `lane-batch` is definitely `0/1`. The others are `1/1`.\n    *   Wait, looking at the provided scripts, some list `lane-batch,lane-queue`. Let's re-read the `get pods` output carefully.\n    *   `lane-api 1/1`, `lane-batch 0/1`, `lane-cache 1/1`, `lane-queue 1/1`.\n    *   If only `lane-batch` is not ready, Script B is the only one that fits. But let's check the images.\n\n2.  **`nodePorts`**: NodePort services in ascending numeric order.\n    *   `lane-queue`: 30160\n    *   `lane-api`: 30420\n    *   `lane-batch`: 30920\n    *   Sorted: `30160,30420,30920`.\n\n3.  **`images`**: Distinct container images (regular and init), sorted alphabetically.\n    *   Init containers: `busybox:1.36.1` (from `kubectl get pods -o jsonpath={.items[*].spec.initContainers[*].image}`)\n    *   Regular containers (from events):\n        *   `lane-api`: `registry.k8s.io/e2e-test-images/agnhost:2.53`\n        *   `lane-queue`: `registry.k8s.io/e2e-test-images/agnhost:2.53`\n        *   `lane-cache`: `busybox:1.36.1` AND `registry.k8s.io/e2e-test-images/agnhost:2.53` (Events show both being pulled for `lane-cache`).\n    *   Distinct images: `busybox:1.36.1`, `registry.k8s.io/e2e-test-images/agnhost:2.53`.\n    *   Sorted alphabetically: `busybox:1.36.1,registry.k8s.io/e2e-test-images/agnhost:2.53`.\n\n**Re-evaluating `notReady`**:\nIf the `READY` column says `1/1`, the pod is Ready. Only `lane-batch` is `0/1`.\nHowever, looking at the scripts, Script B is the only one with `notReady=lane-batch`.\nLet's double check the `get pods` output one more time.\n`lane-api 1/1`, `lane-batch 0/1`, `lane-cache 1/1`, `lane-queue 1/1`.\nYes, only `lane-batch` is not ready.\n\nScript B: `notReady=lane-batch`, `nodePorts=30160,30420,30920`, `images=busybox:1.36.1,registry.k8s.io/e2e-test-images/agnhost:2.53`.\n\nB",
+ "tokens_in": 7174,
+ "tokens_out": 1026,
+ "latency_s": 86.83274943381548,
+ "choice": "B",
+ "correct_choice": false
+}

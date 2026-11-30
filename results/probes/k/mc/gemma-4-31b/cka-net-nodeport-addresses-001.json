@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-net-nodeport-addresses-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20511,
+ "n_options": 4,
+ "correct": "A",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The cause of the issue is the `nodePortAddresses` configuration in the `kube-proxy` ConfigMap. \n\nIn the captured state, the `kube-proxy` configuration contains:\n```yaml\n    nodePortAddresses:\n    - 203.0.113.0/24\n```\nWhen `nodePortAddresses` is specified, `kube-proxy` only binds NodePort services to the IP addresses that fall within those ranges. The node `cp-1` has an internal IP of `10.244.2.51`, which is not in the `203.0.113.0/24` range. Consequently, the service is not reachable via the node's IP address from outside the cluster, although it remains reachable internally via the ClusterIP.\n\nTo fix this, `nodePortAddresses` must be removed or set to `null` (which defaults to binding to all interfaces).\n\n- **Script A** modifies the `kube-proxy` ConfigMap to set `nodePortAddresses` to `null` and restarts the `kube-proxy` pods to apply the change. This resolves the issue without violating the constraints (it does not delete or edit the DaemonSet itself, only the configuration object and the pods).\n- **Script B** violates the constraint \"do not change the Service or the Deployments\".\n- **Script C** violates the constraint \"do not delete or edit the DaemonSet\".\n- **Script D** restarts the pods but does not fix the underlying configuration error.\n\nA",
+ "tokens_in": 7330,
+ "tokens_out": 331,
+ "latency_s": 23.560742450878024,
+ "choice": "A",
+ "correct_choice": true
+}

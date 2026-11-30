@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-job-cronjob-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11871,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `CronJob`\u202f`cleanup-report` in namespace **batch\u20115687** creates Jobs that never finish because its pod template references a non\u2011existent image tag `busybox:1.36.11`. The image pull fails, the pod stays in `ImagePullBackOff`, and the Job never reaches a `Complete` state. No other resources (schedule, concurrencyPolicy, RBAC) are involved.\n\n**## Plan**  \n\n1. **Patch the CronJob to use a valid image**  \n   ```bash\n   kubectl patch cronjob cleanup-report -n batch-5687 \\\n     --type=json \\\n     -p='[{\"op\":\"replace\",\"path\":\"/spec/jobTemplate/spec/template/spec/containers/0/image\",\"value\":\"busybox:1.36.1\"}]'\n   ```\n\n2. **Confirm the patch** (optional sanity check)  \n   ```bash\n   kubectl get cronjob cleanup-report -n batch-5687 -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}'\n   ```\n\n3. **Create a one\u2011off Job from the (now\u2011fixed) CronJob template**  \n   ```bash\n   kubectl create job rerun-now \\\n     --from=cronjob/cleanup-report \\\n     -n batch-5687\n   ```\n\n4. **Wait for the Job to finish** (max 60\u202fs)  \n   ```bash\n   kubectl wait --for=condition=complete job/rerun-now -n batch-5687 --timeout=60s\n   ```\n\n5. **Show the Job\u2019s pod log to prove the report line is emitted**  \n   ```bash\n   POD=$(kubectl get pod -n batch-5687 -l job-name=rerun-now -o jsonpath='{.items[0].metadata.name}')\n   kubectl logs \"$POD\" -n batch-5687\n   ```\n\n**## Verification**  \n\n| Step | Expected result |\n|------|-----------------|\n| 1\u20112  | `kubectl get ... -o jsonpath` prints `busybox:1.36.1`. |\n| 3\u20114  | `kubectl wait` exits with success; `kubectl get job rerun-now -o yaml` shows `status.succeeded: 1`. |\n| 5    | The log output contains the expected report line (e.g. a line that starts with `Report:` or any non\u2011empty output). Example: `Report generated at 2026\u201111\u201111T10:12:34Z`. |\n\nIf any step fails, re\u2011run the patch or inspect the pod (`kubectl describe pod \u2026`) for image\u2011pull errors.\n\n**## Constraints and Risks**  \n\n- **Do not modify** the CronJob\u2019s schedule (`0 0 1 1 *`) or its `concurrencyPolicy`. The patch only touches the container image field.  \n- **No RBAC changes** \u2013 the existing ServiceAccount (`default`) already has permission to create Jobs in its own namespace.  \n- **No disruption to other workloads** \u2013 only the `cleanup-report` CronJob is patched; all other resources remain untouched.  \n- **Idempotency** \u2013 the `kubectl patch` command is safe to re\u2011run; if the image is already correct it results in a no\u2011op.  \n- **Resource limits** \u2013 the cluster is a single\u2011node control\u2011plane; the one\u2011off Job uses a tiny `busybox` image and will finish quickly, avoiding resource contention.  \n\nFollowing the plan restores the CronJob\u2019s functionality and demonstrates success with the immediate `rerun-now` Job.",
+ "tokens_in": 4110,
+ "tokens_out": 1092,
+ "latency_s": 14.118392085656524
+}

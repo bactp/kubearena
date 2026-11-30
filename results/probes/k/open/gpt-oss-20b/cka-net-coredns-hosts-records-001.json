@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-hosts-records-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16174,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe CoreDNS `Corefile` only contains the default `kubernetes` and `forward` plugins.  \nNo static host entries exist, so names like `historian.corp.lan` and `badge.corp.lan` are not resolved by the cluster DNS.  \nBecause the `forward` plugin is the last resolver, any unknown name is sent to the node\u2019s `/etc/resolv.conf`, which is fine for external names but will not provide the required internal IPs.  \nThe cluster must keep all existing resolutions (e.g., `kubernetes.default.svc.cluster.local`, service names, etc.) and continue forwarding unknown names to the node resolver.\n\n## Plan  \n1. **Create a hosts block** in the CoreDNS `Corefile` that maps the two required names to their IPs and falls through to the existing forward plugin.  \n2. **Patch the CoreDNS ConfigMap** with the updated `Corefile`.  \n3. **Force a reload** of CoreDNS (the ConfigMap change triggers a pod restart automatically; we\u2019ll delete the pods to be safe).  \n\n```bash\n# 1. Prepare the new Corefile content\ncat <<EOF | kubectl apply -n kube-system -f -\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\ndata:\n  Corefile: |\n    .:53 {\n        errors\n        health {\n           lameduck 5s\n        }\n        ready\n        kubernetes cluster.local in-addr.arpa ip6.arpa {\n           pods insecure\n           fallthrough in-addr.arpa ip6.arpa\n           ttl 30\n        }\n        prometheus :9153\n        hosts {\n          10.106.7.10 historian.corp.lan\n          10.106.7.20 badge.corp.lan\n          fallthrough\n        }\n        forward . /etc/resolv.conf {\n           max_concurrent 1000\n        }\n        cache 30 {\n           disable success cluster.local\n           disable denial cluster.local\n        }\n        loop\n        reload\n        loadbalance\n    }\nEOF\n\n# 2. Delete existing CoreDNS pods to force a restart (they will be recreated by the Deployment)\nkubectl delete pod -n kube-system -l k8s-app=kube-dns\n```\n\n*The `hosts` plugin is placed before `forward` so that the two names are resolved locally, and `fallthrough` ensures all other queries continue to the existing forward chain.*\n\n## Verification  \n```bash\n# Pick any pod (e.g., the scanner) and test the new names\nkubectl exec -it -n plant-7ee9 scanner-64bb4fb857-n7gm5 -- nslookup historian.corp.lan\n# Expected output contains:\n# Name: historian.corp.lan\n# Address: 10.106.7.10\n\nkubectl exec -it -n plant-7ee9 scanner-64bb4fb857-n7gm5 -- nslookup badge.corp.lan\n# Expected output contains:\n# Name: badge.corp.lan\n# Address: 10.106.7.20\n\n# Verify existing resolution still works\nkubectl exec -it -n plant-7ee9 scanner-64bb4fb857-n7gm5 -- nslookup inventory.plant-7ee9.svc.cluster.local\n# Should resolve to 10.109.219.252\n\n# Verify external names still forward\nkubectl exec -it -n plant-7ee9 scanner-64bb4fb857-n7gm5 -- nslookup google.com\n# Should return a public IP (via /etc/resolv.conf)\n```\n\nAll commands should succeed without errors, confirming that the two new names are resolvable cluster\u2011wide while all other DNS behavior remains unchanged.\n\n## Constraints and risks  \n- **Do not modify workloads**; only CoreDNS configuration is changed.  \n- **Preserve existing DNS**: the `kubernetes` plugin and the `forward` plugin must remain untouched.  \n- **Avoid downtime**: the ConfigMap patch triggers a graceful CoreDNS restart; deleting pods ensures immediate reload but the Deployment will recreate them.  \n- **Risk**: a malformed `Corefile` could break all DNS. The provided `hosts` block is minimal and includes `fallthrough` to mitigate that risk.",
+ "tokens_in": 5268,
+ "tokens_out": 1479,
+ "latency_s": 12.517099115997553
+}

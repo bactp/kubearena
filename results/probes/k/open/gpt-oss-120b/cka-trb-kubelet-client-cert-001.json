@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-kubelet-client-cert-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20539,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe kubelet on `w-1` aborts because its client certificate is missing.  \n`/etc/kubernetes/kubelet.conf` points to the *current* client cert/key at  \n`/var/lib/kubelet/pki/kubelet-client-current.pem`. That path is a symlink that now points to a deleted file (`kubelet-client-2026-01-09-22-08-17.pem`). A fresh cert (`kubelet-client-2026-11-11-09-12-50.pem`) exists, but the symlink was not updated during the cleanup. Consequently the kubelet cannot load its bootstrap kubeconfig and the node stays **NotReady**, preventing the `relay` pod (which is node\u2011pinned) from being scheduled.\n\n**## Plan**  \n\n1. **Identify the newest client cert**  \n   ```bash\n   ssh w-1 -- sudo ls -1t /var/lib/kubelet/pki/kubelet-client-*.pem\n   ```\n   (the first line will be the newest \u2013 in the captured state it is `kubelet-client-2026-11-11-09-12-50.pem`).\n\n2. **Re\u2011point the \u201ccurrent\u201d symlink to the existing cert**  \n   ```bash\n   ssh w-1 -- sudo ln -sf \\\n     /var/lib/kubelet/pki/kubelet-client-2026-11-11-09-12-50.pem \\\n     /var/lib/kubelet/pki/kubelet-client-current.pem\n   ```\n\n3. **Verify ownership/permissions** (kubelet runs as root, but keep the default 600 for the key and 644 for the cert)  \n   ```bash\n   ssh w-1 -- sudo chmod 600 /var/lib/kubelet/pki/kubelet-client-current.pem\n   ssh w-1 -- sudo chown root:root /var/lib/kubelet/pki/kubelet-client-current.pem\n   ```\n\n4. **Restart the kubelet service**  \n   ```bash\n   ssh w-1 -- sudo systemctl restart kubelet\n   ```\n\n5. **(Optional) Ensure the symlink survives a reboot** \u2013 the symlink is a regular file in `/var/lib/kubelet/pki`; it will be persisted across reboots. No further action is required.\n\n**## Verification**  \n\n1. Check kubelet status on the node:  \n   ```bash\n   ssh w-1 -- sudo systemctl status kubelet -n 5\n   ```\n   *Expected:* \u201cactive (running)\u201d with no error lines about missing certs.\n\n2. Verify the node becomes Ready:  \n   ```bash\n   kubectl get nodes w-1\n   ```\n   *Expected:* `STATUS` = `Ready`.\n\n3. Confirm the `relay` pod is scheduled onto `w-1` and runs:  \n   ```bash\n   kubectl get pod -n kcc-58bb -w\n   ```\n   *Expected:* pod moves from `Pending` to `Running` on node `w-1`.\n\n4. Ensure the pod\u2019s container is alive:  \n   ```bash\n   kubectl logs -n kcc-58bb relay-$(kubectl get pod -n kcc-58bb -o name | cut -d/ -f2) \n   ```\n   *Expected:* output contains `relay up`.\n\n**## Constraints and risks**  \n\n- **Do not delete or re\u2011register the node** \u2013 we only adjust the existing certificate symlink.  \n- **Do not modify** `/etc/kubernetes/kubelet.conf`, the kubelet\u2019s configuration file, or the cluster CA ConfigMap.  \n- **Do not change** any kubelet command\u2011line flags or systemd unit files.  \n- The fix only touches files under `/var/lib/kubelet/pki`, which are safe to edit and persist across reboots.  \n- Permissions are kept as root\u2011owned 600/600 to avoid security regressions.  \n\nFollowing these steps restores the kubelet\u2019s ability to authenticate to the API server, brings the node back to `Ready`, and allows the `relay` pod to run on its intended worker node.",
+ "tokens_in": 6830,
+ "tokens_out": 1444,
+ "latency_s": 16.250734455883503
+}

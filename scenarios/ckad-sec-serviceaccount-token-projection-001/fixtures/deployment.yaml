@@ -1,0 +1,16 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{app}}, namespace: {{ns}}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: {{app}}}
+  template:
+    metadata:
+      labels: {app: {{app}}}
+    spec:
+      containers:
+        - name: main
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "if [ -s /var/run/tokens/token ]; then echo projected=yes; else echo projected=no; fi; if [ -e /var/run/secrets/kubernetes.io/serviceaccount/token ]; then echo default=present; else echo default=none; fi; exec sleep 86400"]

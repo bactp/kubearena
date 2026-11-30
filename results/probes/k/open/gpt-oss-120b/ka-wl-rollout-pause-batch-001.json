@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-rollout-pause-batch-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16166,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe `mailer` Deployment (revision\u202f1) is missing the three required changes:  \n\n1. No `env` entry for `MSG`.  \n2. No CPU limit (`resources.limits.cpu`).  \n3. No `serviceAccountName` (defaults to the `default` SA).  \n\nApplying each change separately would create three successive ReplicaSet revisions (2,\u202f3,\u202f4). The task requires **exactly one** new revision (revision\u202f2) that contains all three updates and is fully rolled out, with the Deployment not left in a paused state.\n\n**## Plan**  \n\n1. **Create a single manifest that contains all three modifications** (environment variable, CPU limit, service\u2011account).  \n   ```bash\n   cat <<'EOF' > /tmp/mailer-update.yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: mailer\n     namespace: roll-5687\n   spec:\n     template:\n       spec:\n         serviceAccountName: rollout-sa          # 3\ufe0f\u20e3\n         containers:\n         - name: web\n           env:\n           - name: MSG\n             value: \"release-r13\"                # 1\ufe0f\u20e3\n           resources:\n             limits:\n               cpu: \"100m\"                       # 2\ufe0f\u20e3\n   EOF\n   ```\n\n2. **Apply the manifest in one operation** (this creates a single new ReplicaSet \u2192 revision\u202f2).  \n   ```bash\n   kubectl apply -f /tmp/mailer-update.yaml\n   ```\n\n3. **Ensure the Deployment is not paused** (it isn\u2019t, but confirm).  \n   ```bash\n   kubectl rollout resume deployment/mailer -n roll-5687\n   ```\n\n4. **Wait for the rollout to finish**.  \n   ```bash\n   kubectl rollout status deployment/mailer -n roll-5687 --timeout=60s\n   ```\n\n**## Verification**  \n\n1. **Check the revision number** \u2013 should be `2`.  \n   ```bash\n   kubectl get deployment mailer -n roll-5687 -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}'\n   ```\n   Expected output: `2`\n\n2. **Confirm the new ReplicaSet is the only updated one**.  \n   ```bash\n   kubectl get rs -n roll-5687 -o wide | grep mailer\n   ```\n   The `AGE` of the new RS should be recent (seconds/minutes) and its `DESIRED/READY` columns show `3/3`.\n\n3. **Validate the three changes are present**:  \n   ```bash\n   kubectl get deployment mailer -n roll-5687 -o yaml | grep -A5 'serviceAccountName\\|env\\|limits'\n   ```\n   Expected snippets:\n   ```yaml\n   serviceAccountName: rollout-sa\n   env:\n   - name: MSG\n     value: \"release-r13\"\n   resources:\n     limits:\n       cpu: \"100m\"\n   ```\n\n4. **Confirm pods are running with the new spec** (pick one pod).  \n   ```bash\n   POD=$(kubectl get pods -n roll-5687 -l app=mailer -o name | head -n1)\n   kubectl exec -n roll-5687 $POD -- printenv MSG\n   ```\n   Output: `release-r13`  \n\n   ```bash\n   kubectl top pod -n roll-5687 $POD\n   ```\n   CPU usage should be limited to \u2264\u202f100\u202fm (the limit is enforced by the scheduler).\n\n5. **Ensure the Deployment is not paused**.  \n   ```bash\n   kubectl get deployment mailer -n roll-5687 -o jsonpath='{.spec.paused}'\n   ```\n   Expected output: `false`\n\nAll checks passing means the task is complete: a single rollout (revision\u202f2) containing the env var, CPU limit, and service\u2011account, fully rolled out and un\u2011paused.\n\n**## Constraints and risks**  \n\n- **Single rollout**: Must not apply changes separately; the combined manifest guarantees one revision.  \n- **No downtime**: The default RollingUpdate strategy (maxSurge\u202f25\u202f% / maxUnavailable\u202f25\u202f%) ensures at most one pod is unavailable during the update.  \n- **Preserve existing replica count** (3) and selector (`app=mailer`). The manifest only patches the pod template; it does not alter replicas or selector.  \n- **Do not delete or recreate the Deployment** \u2013 using `kubectl apply`/`patch` updates in\u2011place, preserving history and other resources.  \n- **ServiceAccount existence**: `rollout-sa` already exists, so setting `serviceAccountName` is safe.  \n- **Resource limits**: Adding a CPU limit of `100m` is within the cluster\u2019s capacity (single\u2011node control\u2011plane).  \n\nFollowing the plan respects all requirements and leaves the cluster in the desired state.",
+ "tokens_in": 5425,
+ "tokens_out": 1298,
+ "latency_s": 13.90678265504539
+}

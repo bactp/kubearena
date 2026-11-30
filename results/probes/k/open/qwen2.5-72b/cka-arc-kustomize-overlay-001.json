@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kustomize-overlay-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11476,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster shows that the `prod-58bb` namespace exists but contains only a `ConfigMap` (`kube-root-ca.crt`) and a `ServiceAccount` (`default`). There are no existing Deployments, Services, or ConfigMaps related to the `scheduler` application. The task requires creating an overlay that modifies the base Kustomize configuration to place resources in the `prod-58bb` namespace, prefix names with `prod-`, add labels, set replicas, update the image tag, and modify the ConfigMap content.\n\n## Plan\n1. **Create the Overlay Directory**:\n   ```sh\n   mkdir -p ~/kustomize/overlays/prod\n   ```\n\n2. **Create the `kustomization.yaml` File**:\n   ```yaml\n   apiVersion: kustomize.config.k8s.io/v1beta1\n   kind: Kustomization\n   resources:\n   - ../../base\n   namespace: prod-58bb\n   namePrefix: prod-\n   commonLabels:\n     env: prod\n   replicas:\n   - name: scheduler\n     count: 3\n   images:\n   - name: busybox\n     newTag: 1.36.1\n   configMapGenerator:\n   - name: scheduler-settings\n     literals:\n     - LOG_LEVEL=warn\n   ```\n\n3. **Deploy the Overlay**:\n   ```sh\n   kubectl apply -k ~/kustomize/overlays/prod\n   ```\n\n## Verification\n1. **Check the Applied Resources**:\n   ```sh\n   kubectl get all -n prod-58bb\n   ```\n   Expected Output:\n   ```yaml\n   NAME                              READY   STATUS    RESTARTS   AGE\n   pod/prod-scheduler-<hash>-<id>     1/1     Running   0          <age>\n   pod/prod-scheduler-<hash>-<id>     1/1     Running   0          <age>\n   pod/prod-scheduler-<hash>-<id>     1/1     Running   0          <age>\n\n   NAME                      READY   UP-TO-DATE   AVAILABLE   AGE\n   deployment.apps/prod-scheduler   3/3         3            3           <age>\n\n   NAME                                 DESIRED   CURRENT   READY   AGE\n   replicaset.apps/prod-scheduler-<hash>   3         3         3       <age>\n\n   NAME                       TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE\n   service/prod-scheduler      ClusterIP   <ip>            <none>        <ports>    <age>\n   ```\n\n2. **Verify the ConfigMap Content**:\n   ```sh\n   kubectl get configmap prod-scheduler-settings -n prod-58bb -o yaml\n   ```\n   Expected Output:\n   ```yaml\n   apiVersion: v1\n   data:\n     LOG_LEVEL: warn\n   kind: ConfigMap\n   metadata:\n     name: prod-scheduler-settings\n     namespace: prod-58bb\n     labels:\n       env: prod\n   ```\n\n3. **Verify the Labels**:\n   ```sh\n   kubectl get deployment prod-scheduler -n prod-58bb -o yaml\n   ```\n   Expected Output:\n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: prod-scheduler\n     namespace: prod-58bb\n     labels:\n       env: prod\n   spec:\n     replicas: 3\n     selector:\n       matchLabels:\n         app: prod-scheduler\n         env: prod\n     template:\n       metadata:\n         labels:\n           app: prod-scheduler\n           env: prod\n       spec:\n         containers:\n         - name: scheduler\n           image: busybox:1.36.1\n           envFrom:\n           - configMapRef:\n               name: prod-scheduler-settings\n   ```\n\n## Constraints and risks\n- **Namespace and Name Prefix**: Ensure that all resources are placed in the `prod-58bb` namespace and prefixed with `prod-`.\n- **Labels**: All objects, including pod templates and selectors, must have the label `env=prod`.\n- **Replicas**: The Deployment must run 3 replicas.\n- **Image Tag**: The image tag must be updated to `1.36.1`.\n- **ConfigMap Content**: The generated ConfigMap must have `LOG_LEVEL=warn`.\n- **No Changes to Base**: The base Kustomize files in `~/kustomize/base` must remain unchanged.\n- **Cluster Stability**: Avoid any actions that could disrupt the cluster's stability, especially given the recent issues with Calico network plugins.\n- **Resource Conflicts**: Ensure that the new resources do not conflict with existing resources in the `prod-58bb` namespace.",
+ "tokens_in": 4360,
+ "tokens_out": 1037,
+ "latency_s": 72.86342331600463
+}

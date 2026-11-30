@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-endpointslice-external-backend-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17718,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \n`billing\u2011legacy` is a headless Service (no selector) that relies on a hand\u2011written EndpointSlice.  \nThe slice that exists (`billing-legacy-legacy`) is **not associated with the Service** because it lacks the required label  \n\n```\nkubernetes.io/service-name: billing-legacy\n```  \n\nWithout this label the kube\u2011proxy does not program any iptables rules, so traffic sent to the Service IP (10.103.67.178:80) is dropped. The address/port inside the slice are correct, but the Service never sees them.\n\n## Plan  \n\n1. **Delete the broken EndpointSlice** (optional \u2013 we can also patch it, but recreation is clearer).  \n   ```bash\n   kubectl -n erp-58bb delete endpointslice billing-legacy-legacy\n   ```\n\n2. **Create a new EndpointSlice** that:  \n   * is labelled `kubernetes.io/service-name: billing-legacy` (so the Service picks it up)  \n   * carries the external address of the workstation (`<WORKSTATION_IP>`) \u2013 the IP that pods can reach (e.g. the node\u2019s IP on the pod network, 10.244.2.109, or any routable address you have for the workstation).  \n   * advertises port\u202f8603 with name `http`.  \n\n   ```yaml\n   apiVersion: discovery.k8s.io/v1\n   kind: EndpointSlice\n   metadata:\n     name: billing-legacy\n     namespace: erp-58bb\n     labels:\n       kubernetes.io/service-name: billing-legacy\n   addressType: IPv4\n   ports:\n   - name: http\n     protocol: TCP\n     port: 8603\n   endpoints:\n   - addresses:\n     - <WORKSTATION_IP>   # replace with the IP reachable from the cluster\n   ```\n   Apply it:\n\n   ```bash\n   cat <<EOF | kubectl apply -f -\n   apiVersion: discovery.k8s.io/v1\n   kind: EndpointSlice\n   metadata:\n     name: billing-legacy\n     namespace: erp-58bb\n     labels:\n       kubernetes.io/service-name: billing-legacy\n   addressType: IPv4\n   ports:\n   - name: http\n     protocol: TCP\n     port: 8603\n   endpoints:\n   - addresses:\n     - <WORKSTATION_IP>\n   EOF\n   ```\n\n   *(If the workstation is reachable via a DNS name, you can use that name instead of a raw IP.)*\n\n3. **(Optional) Verify that the Service still has the same ClusterIP** \u2013 no change required.\n\n## Verification  \n\n1. Confirm the EndpointSlice is correctly labelled and contains the right address:  \n\n   ```bash\n   kubectl -n erp-58bb get endpointslice billing-legacy -o yaml\n   ```\n\n   Look for `labels.kubernetes.io/service-name: billing-legacy` and the expected address.\n\n2. From the `reports` pod, curl the Service:  \n\n   ```bash\n   POD=$(kubectl -n erp-58bb get pod -l app=reports -o jsonpath='{.items[0].metadata.name}')\n   kubectl -n erp-58bb exec \"$POD\" -- curl -s -o /dev/null -w \"%{http_code}\" http://billing-legacy.erp-58bb.svc.cluster.local/\n   ```\n\n   Expected output: `200` (or whatever the legacy server returns).  \n\n3. Check iptables/NAT rules on the node (optional) to see that the Service IP is DNAT\u2011ed to `<WORKSTATION_IP>:8603`.\n\nIf the curl returns the expected HTTP response, the Service now correctly forwards traffic to the legacy server on the workstation.\n\n## Constraints and Risks  \n\n* **Do not modify the Service** \u2013 we keep its name, type, ClusterIP, and `targetPort`.  \n* **No copy of the server** is run inside the cluster; we only adjust the EndpointSlice.  \n* The only change is the creation of a new EndpointSlice with the proper label; existing workloads are unaffected.  \n* Ensure the chosen `<WORKSTATION_IP>` is routable from all cluster nodes; otherwise the Service will still be unreachable.  \n* Deleting the old EndpointSlice is safe because it was not being used by the Service.  ",
+ "tokens_in": 5843,
+ "tokens_out": 2236,
+ "latency_s": 29.56157868541777
+}

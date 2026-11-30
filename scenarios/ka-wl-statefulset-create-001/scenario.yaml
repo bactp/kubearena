@@ -1,0 +1,125 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-wl-statefulset-create-001
+revision: 1
+title: Create a StatefulSet with ordered pods and per-pod volumes from a manifest
+status: validated
+family_id: PF-WKL-007
+difficulty:
+  level: 2
+  rationale: 'StatefulSet has no imperative create; the manifest needs serviceName, ordered management and a volumeClaimTemplate that must produce one claim per pod.'
+tags:
+- statefulset
+- volumeclaimtemplate
+- manifest
+- headless-service
+profiles:
+  cka:
+    enabled: true
+    domain: workloads-scheduling
+    primary_competency: CKA-WLS-04
+    mapping_rationale: 'Creating a StatefulSet with stable identity and per-pod storage is a self-healing workload primitive.'
+  ckad:
+    enabled: true
+    domain: design-build
+    primary_competency: CKAD-ADB-02
+    mapping_rationale: 'Choosing StatefulSet over Deployment for workloads that need stable identity and their own volume.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: stg-}
+    app: {type: choice, choices: [ledgerdb, eventlog, metricstore]}
+    port: {type: port, min: 8000, max: 8999}
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: 'Namespace {{ns}} has only a headless Service {{app}} (selector app={{app}}, port {{port}}). No StatefulSet exists.'
+  fixtures:
+  - fixtures/service.yaml
+  faults:
+  - id: missing_workload
+    category: missing-resource
+    layer: object
+    description: 'No StatefulSet; it can only be created from a manifest'
+constraints:
+- id: keep_service
+  description: 'Do not change or replace the existing Service.'
+  enforced_by: invariant
+  invariant: service_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: statefulset_spec
+  kind: goal
+  required: true
+  description: 'StatefulSet {{app}} has 3 replicas, serviceName {{app}}, OrderedReady and a 1Gi RWO claim template named data'
+- id: pods_with_own_volumes
+  kind: goal
+  required: true
+  description: 'Three pods Ready, three bound claims, per-pod DNS names resolve'
+- id: service_untouched
+  kind: guard
+  required: true
+  description: 'Service {{app}} keeps UID and spec'
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - statefulset_spec
+    - pods_with_own_volumes
+    must_pass:
+    - service_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 240
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-parallel.sh
+  - reference/wrong-emptydir.sh
+  - reference/wrong-deployment-shared-claim.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

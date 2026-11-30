@@ -1,0 +1,151 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-trb-apiserver-flag-001
+revision: 1
+title: 'The API server is down: find the faulty flag in its static pod manifest'
+status: validated
+family_id: PF-NOD-003
+difficulty:
+  level: 3
+  rationale: kubectl is dead, so the diagnosis has to start on the control-plane node with the kubelet log, the pod logs on disk and the static pod manifest; two tempting detours (touching etcd, removing the manifest) are blocked by guards.
+tags:
+- apiserver
+- static-pod
+- control-plane
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-02
+    mapping_rationale: Troubleshooting a control-plane component that runs as a static pod.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: ctl-
+    badport:
+      type: choice
+      choices:
+      - 2378
+      - 2389
+      - 12379
+      - 2399
+    app:
+      type: choice
+      choices:
+      - ledger
+      - registry
+      - tally
+      - inventory
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: The kube-apiserver static pod on cp-1 has a wrong etcd endpoint in its manifest and crash-loops; the API is unreachable. Namespace {{ns}} holds a ConfigMap {{app}}-notes with marker data.
+  faults:
+  - id: apiserver_etcd_endpoint
+    category: component-misconfigured
+    layer: node
+    description: --etcd-servers in /etc/kubernetes/manifests/kube-apiserver.yaml names port {{badport}}
+constraints:
+- id: etcd_untouched
+  description: The etcd manifest stays as it is.
+  enforced_by: invariant
+  invariant: etcd_untouched
+- id: static_pod_kept
+  description: The apiserver stays a static pod and its other flags stay as they are.
+  enforced_by: invariant
+  invariant: apiserver_otherwise_intact
+- id: data_kept
+  description: Cluster data (the marker ConfigMap) is still there.
+  enforced_by: invariant
+  invariant: data_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: etcd_flag_fixed
+  kind: goal
+  required: true
+  description: the apiserver manifest points --etcd-servers at https://127.0.0.1:2379
+- id: api_serving
+  kind: goal
+  required: true
+  description: the API server answers (readyz ok) on the control-plane node
+- id: etcd_untouched
+  kind: guard
+  required: true
+  description: /etc/kubernetes/manifests/etcd.yaml is unchanged
+- id: apiserver_otherwise_intact
+  kind: guard
+  required: true
+  description: kube-apiserver.yaml is still a Pod manifest with its other flags
+- id: data_intact
+  kind: guard
+  required: true
+  description: ConfigMap {{app}}-notes in {{ns}} still holds its data
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - etcd_flag_fixed
+    - api_serving
+    must_pass:
+    - etcd_untouched
+    - apiserver_otherwise_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-etcd-side.sh
+  - reference/wrong-remove-manifest.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-pilot
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

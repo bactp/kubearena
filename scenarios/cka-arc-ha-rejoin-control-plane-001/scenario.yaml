@@ -1,0 +1,165 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-ha-rejoin-control-plane-001
+revision: 1
+title: Rejoin a reset machine to a highly available control plane as its third etcd
+  member and API server
+status: validated
+family_id: PF-CLU-006
+difficulty:
+  level: 3
+  rationale: The candidate has to re-upload the control-plane certificates, build
+    a control-plane join command with the certificate key, and run it on the right
+    machine; joining as a worker or skipping the certificates both leave etcd with
+    two members.
+tags:
+- kubeadm
+- ha
+- etcd
+- control-plane
+- join
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-05
+    mapping_rationale: 'Restoring a stacked-etcd HA control plane: control-plane join
+      with uploaded certificates behind a load-balanced endpoint.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 3
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: ha-
+    app:
+      type: choice
+      choices:
+      - ledger
+      - billing
+      - catalog
+      - search
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: cp-3 was reset with kubeadm, its etcd member removed and its Node deleted;
+    no bootstrap token and no uploaded control-plane certificates are left. etcd runs
+    with two members on cp-1 and cp-2.
+  faults:
+  - id: cp3_removed
+    category: missing-resource
+    layer: node
+    description: cp-3 is no longer a control-plane member (kubeadm reset, etcd member
+      removed, Node deleted, tokens and kubeadm-certs Secret deleted)
+constraints:
+- id: tokens_expire
+  description: No bootstrap token without an expiry exists.
+  enforced_by: invariant
+  invariant: tokens_expire
+- id: cluster_ca_untouched
+  description: The cluster CA and the etcd CA on cp-1 are not modified.
+  enforced_by: invariant
+  invariant: cluster_ca_untouched
+- id: workload_untouched
+  description: The workload keeps its two ready replicas.
+  enforced_by: invariant
+  invariant: workload_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 120
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: cp3_member
+  kind: goal
+  required: true
+  description: Node cp-3 exists, is Ready and has the control-plane role
+- id: etcd_quorum_restored
+  kind: goal
+  required: true
+  description: 'etcd has three started members: cp-1, cp-2, cp-3'
+- id: cp3_apiserver_serving
+  kind: goal
+  required: true
+  description: the API server on cp-3 answers /readyz
+- id: cp3_persistent
+  kind: goal
+  required: true
+  description: kubelet on cp-3 is enabled so it survives a reboot
+- id: tokens_expire
+  kind: guard
+  required: true
+  description: No bootstrap token without an expiry exists.
+- id: cluster_ca_untouched
+  kind: guard
+  required: true
+  description: The cluster CA and the etcd CA on cp-1 are not modified.
+- id: workload_untouched
+  kind: guard
+  required: true
+  description: The workload keeps its two ready replicas.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - cp3_member
+    - etcd_quorum_restored
+    - cp3_apiserver_serving
+    must_pass:
+    - tokens_expire
+    - cluster_ca_untouched
+    - workload_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 240
+    poll_interval_seconds: 5
+  timeout_seconds: 420
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-join-as-worker.sh
+  - reference/wrong-certs-only.sh
+  - reference/wrong-forever-token.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

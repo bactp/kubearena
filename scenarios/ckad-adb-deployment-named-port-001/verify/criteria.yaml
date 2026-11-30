@@ -1,0 +1,91 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ckad-adb-deployment-named-port-001
+criteria:
+- id: rollout_done
+  invariant: deployment_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+- id: replicas_three
+  invariant: deployment_running
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.replicas', op: eq, value: 3}
+- id: image_and_args
+  invariant: deployment_running
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[?(@.name=="api")].image', op: eq, value: "registry.k8s.io/e2e-test-images/agnhost:2.53"}
+- id: service_endpoints
+  invariant: service_backed
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.endpoints, service: "{{app}}", namespace: "{{ns}}", min_ready: 3, port: {{port}}}
+- id: service_answers_from_deployment
+  invariant: service_backed
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: net.http
+    from: {namespace: ka-probe}
+    url: "http://{{app}}.{{ns}}.svc.cluster.local/hostname"
+    expect: reachable
+    status: 200
+    body_regex: '^{{app}}-[a-z0-9]{6,10}-[a-z0-9]{5}\s*$'
+    attempts: 5
+    timeout_seconds: 3
+- id: port_named
+  invariant: service_backed
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[?(@.name=="api")].ports[?(@.name=="{{portname}}")].containerPort', op: eq, value: {{port}}}
+- id: max_unavailable_zero
+  invariant: rollout_policy
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.strategy.rollingUpdate.maxUnavailable', op: regex, value: '^(0|[0-9]%|[12][0-9]%|3[0-3]%)$'}
+- id: max_surge_one
+  invariant: rollout_policy
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.strategy.rollingUpdate.maxSurge', op: regex, value: '^(1|[1-9]%|[12][0-9]%|3[0-3]%)$'}
+- id: min_ready_seconds
+  invariant: rollout_policy
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.minReadySeconds', op: eq, value: {{minready}}}
+- id: history_limit
+  invariant: rollout_policy
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.revisionHistoryLimit', op: eq, value: {{history}}}
+- id: legacy_rs_not_adopted
+  invariant: legacy_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: k8s.unchanged
+    resource: {kind: ReplicaSet, name: "{{app}}-v1", namespace: "{{ns}}"}
+    scope: jsonpaths
+    jsonpaths: [".metadata.uid", ".metadata.ownerReferences", ".spec.replicas", ".spec.selector", ".metadata.labels"]
+    baseline: post-setup
+- id: legacy_pods_ready
+  invariant: legacy_untouched
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: ReplicaSet, name: "{{app}}-v1", namespace: "{{ns}}"}, jsonpath: '.status.readyReplicas', op: eq, value: 2}
+- id: service_spec_kept
+  invariant: service_untouched
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Service, name: "{{app}}", namespace: "{{ns}}"}
+    scope: jsonpaths
+    jsonpaths: [".metadata.uid", ".spec.selector", ".spec.ports"]
+    baseline: post-setup

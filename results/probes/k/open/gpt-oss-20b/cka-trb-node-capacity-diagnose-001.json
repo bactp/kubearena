@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-node-capacity-diagnose-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20282,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe only node that currently carries the highest total CPU **requests** from the `cap-58bb` namespace is **w\u20112**.  \n- `big\u20117949dd67f6\u2011hdjjp` on w\u20112 requests **700\u202fm** CPU.  \n- The three `many\u20116c6b9b7548` pods on w\u20111 each request a smaller amount (\u2248200\u202fm), totaling \u2248600\u202fm.  \n- The two `some\u2011698489fdf7` pods on w\u20113 request \u2248400\u202fm in total.  \nThus w\u20112 has the largest committed request. No node currently has the label `capacity=tight`, so we simply need to add it to w\u20112 and ensure no other node carries that label.\n\n## Plan  \n1. **Add the label to the node with the highest request**  \n   ```bash\n   kubectl label node w-2 capacity=tight --overwrite\n   ```\n2. **Verify that no other node has the label** (optional safety check)  \n   ```bash\n   kubectl get nodes --show-labels | grep capacity\n   ```\n\n## Verification  \n1. List nodes with the label to confirm only w\u20112 is labeled:  \n   ```bash\n   kubectl get nodes -L capacity\n   ```\n   Expected output snippet:  \n   ```\n   NAME   STATUS   ROLES   AGE   VERSION   LABELS\n   w-2    Ready    <none>  ...   v1.35.9   ... ,capacity=tight\n   w-1    Ready    <none>  ...   v1.35.9   ...\n   w-3    Ready    <none>  ...   v1.35.9   ...\n   ```\n2. Ensure the label is not present on any other node:  \n   ```bash\n   kubectl get nodes --show-labels | grep -v w-2 | grep capacity\n   ```\n   Should return no lines.\n\n## Constraints and risks  \n- **Do not modify any workloads**; only node labels are changed.  \n- **Only one node may carry `capacity=tight`**; the command uses `--overwrite` to avoid accidental duplication.  \n- No other labels or node configurations are altered.  \n- The operation is safe and idempotent; re\u2011running the label command will leave the state unchanged.",
+ "tokens_in": 6485,
+ "tokens_out": 990,
+ "latency_s": 8.28899239283055
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-drain-maintenance-node-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19331,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe worker node `w-2` is labeled for maintenance (`maintenance=scheduled`), but it is still scheduling new pods and running existing ones. The `scraper` Deployment in the `mnt-58bb` namespace has replicas running on `w-2`, which need to be moved to other nodes to ensure high availability during the maintenance period. The node `w-2` needs to be cordoned to prevent new pods from being scheduled, and the existing pods (except system DaemonSet pods) need to be evicted.\n\n## Plan\n1. **Cordon the node `w-2` to prevent new pods from being scheduled:**\n   ```sh\n   kubectl cordon w-2\n   ```\n2. **Evict the non-system pods from `w-2`:**\n   ```sh\n   kubectl drain w-2 --ignore-daemonsets --delete-emptydir-data\n   ```\n3. **Ensure the `scraper` Deployment in the `mnt-58bb` namespace has all replicas running on the remaining nodes:**\n   - The `scraper` Deployment should automatically reschedule its pods to the other nodes (`w-1` and `cp-1`) due to the cordoning and draining process.\n\n## Verification\n1. **Check that the node `w-2` is cordoned:**\n   ```sh\n   kubectl get nodes -o wide\n   ```\n   - The `w-2` node should have a status of `Ready,SchedulingDisabled`.\n2. **Verify that no new pods are scheduled on `w-2`:**\n   ```sh\n   kubectl get pods -o wide --all-namespaces | grep w-2\n   ```\n   - There should be no user pods running on `w-2`, except for system DaemonSet pods.\n3. **Check the status of the `scraper` Deployment and its pods:**\n   ```sh\n   kubectl -n mnt-58bb get pods -o wide\n   ```\n   - All pods of the `scraper` Deployment should be running on nodes other than `w-2`.\n\n## Constraints and risks\n- **Constraints:**\n  - No new pods should be scheduled on `w-2`.\n  - The `scraper` Deployment in the `mnt-58bb` namespace must have all its replicas running on the remaining nodes.\n  - The Deployment should not be scaled down.\n  - No other nodes should be taken out of service.\n- **Risks:**\n  - If the `scraper` Deployment's pods are not rescheduled correctly, it might result in downtime for the application.\n  - Evicting pods might cause temporary disruption to services running on those pods.\n  - Ensure that the node `w-2` is properly cordoned and drained to avoid scheduling new pods during maintenance.",
+ "tokens_in": 7157,
+ "tokens_out": 602,
+ "latency_s": 24.709280628710985
+}

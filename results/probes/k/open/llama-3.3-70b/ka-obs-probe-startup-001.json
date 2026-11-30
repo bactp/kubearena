@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-obs-probe-startup-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23499,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe pods of the `importer` Deployment in namespace `probe-7ee9` restart over and over and never become Ready because the liveness and readiness probes are failing. The application takes about 25 seconds to start listening, but the probes are checking for readiness and liveness too soon, causing the container to be restarted before it can become ready.\n\n## Plan\nTo fix this issue, we need to adjust the liveness and readiness probes to give the application enough time to start listening. We can do this by increasing the `initialDelaySeconds` and `periodSeconds` of the probes.\n\n1. Update the Deployment with the new probe settings:\n```yml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: importer\n  namespace: probe-7ee9\nspec:\n  selector:\n    matchLabels:\n      app: importer\n  template:\n    metadata:\n      labels:\n        app: importer\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"sleep 25; mkdir -p /tmp/w; echo ok > /tmp/w/healthz; echo started > /tmp/w/index.html; exec httpd -f -p 8346 -h /tmp/w\"]\n        livenessProbe:\n          httpGet:\n            path: /healthz\n            port: 8346\n          initialDelaySeconds: 30\n          periodSeconds: 10\n          failureThreshold: 2\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: 8346\n          initialDelaySeconds: 30\n          periodSeconds: 10\n          failureThreshold: 3\n  replicas: 2\n```\nApply the updated Deployment configuration:\n```bash\nkubectl apply -f deployment.yaml\n```\n## Verification\nTo verify that the pods are now becoming Ready and staying up without restarts, we can check the pod status and the Deployment status:\n```bash\nkubectl get pods -n probe-7ee9\nkubectl get deployment -n probe-7ee9\n```\nThe output should show that the pods are Running and Ready, and the Deployment is Available.\n\n## Constraints and risks\nThe constraints of this task are to keep a liveness probe on `/healthz` and to keep 2 replicas. The risk of not adjusting the probe settings is that the pods will continue to restart and never become Ready, causing the application to be unavailable. By increasing the `initialDelaySeconds` and `periodSeconds` of the probes, we are giving the application enough time to start listening, but we are also increasing the time it takes for the probes to detect a failure, which could potentially lead to a longer downtime in case of a failure.",
+ "tokens_in": 7505,
+ "tokens_out": 581,
+ "latency_s": 39.984659501351416
+}

@@ -1,0 +1,173 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-pkg-helm-upgrade-reuse-values-001
+revision: 1
+title: Scale a Helm release through an upgrade without losing its earlier settings
+status: validated
+family_id: PF-PKG-001
+difficulty:
+  level: 2
+  rationale: A plain `helm upgrade --set` silently resets every value that was given at install time; the candidate must notice this and keep the history of the release intact.
+tags:
+- helm
+- upgrade
+- reuse-values
+- revision
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-06
+    mapping_rationale: Upgrading an installed chart release with a changed value while keeping its configuration.
+  ckad:
+    enabled: true
+    domain: deployment
+    primary_competency: CKAD-ADP-03
+    mapping_rationale: Upgrade an existing Helm release and check its revision history.
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: pkg-
+    rel:
+      type: choice
+      choices:
+      - ferry
+      - harbor-gate
+      - tallyman
+      - courier
+    port:
+      type: port
+      min: 9000
+      max: 9499
+    replicas:
+      type: choice
+      choices:
+      - 3
+      - 4
+    greeting:
+      type: choice
+      choices:
+      - good-morning
+      - standing-by
+      - open-for-business
+    region:
+      type: choice
+      choices:
+      - eu-north
+      - ap-south
+      - us-west
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - helm
+  - kustomize
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Release {{rel}} (revision 1, chart pulse 0.3.0) runs in {{ns}} with 1 replica and non-default values for the Service port, the greeting and the region.
+  faults:
+  - id: scale_needed
+    category: misconfiguration
+    layer: object
+    description: the release runs 1 replica; a naive upgrade would also reset the other values to the chart defaults
+constraints:
+- id: keep_history
+  description: 'The release must stay the same release: no uninstall and reinstall.'
+  enforced_by: invariant
+  invariant: history_kept
+- id: chart_ro
+  description: The chart on the workstation is not modified.
+  enforced_by: invariant
+  invariant: chart_unmodified
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: revision_two
+  kind: goal
+  required: true
+  description: Release {{rel}} is at a new revision with status deployed and revision 1 is superseded
+- id: scaled
+  kind: goal
+  required: true
+  description: The Deployment has {{replicas}} replicas and all of them are ready
+- id: settings_kept
+  kind: goal
+  required: true
+  description: Service port {{port}}, greeting {{greeting}} and region {{region}} from the first install are unchanged
+- id: workload_healthy
+  kind: guard
+  required: true
+  description: The Deployment's rollout is complete
+- id: history_kept
+  kind: guard
+  required: true
+  description: The release Secret of revision 1 is the same object as at the start
+- id: chart_unmodified
+  kind: guard
+  required: true
+  description: The chart files are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - revision_two
+    - scaled
+    must_pass:
+    - settings_kept
+    - workload_healthy
+    - history_kept
+    - chart_unmodified
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-upgrade-without-reuse.sh
+  - reference/wrong-kubectl-scale.sh
+  - reference/wrong-reinstall.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-pkg-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-service-selector-overlap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20998,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the fact that both Services (`billing` and `catalog`) are using the same selector (`app=storefront`), which matches all pods in the namespace, regardless of their component. This causes the Services to route traffic to all pods, not just the ones belonging to their respective applications.\n\n## Plan\nTo fix this, we need to update the Services to use more specific selectors that match only the pods of their respective applications. We can do this by adding the `component` label to the selector.\n\n1. Update the `billing` Service to use the selector `app=storefront,component=billing`.\n2. Update the `catalog` Service to use the selector `app=storefront,component=catalog`.\n\nWe can achieve this by running the following commands:\n```bash\nkubectl patch svc billing -n shop-7ee9 -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"billing\"}}}'\nkubectl patch svc catalog -n shop-7ee9 -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"catalog\"}}}'\n```\n\n## Verification\nTo verify that the changes have taken effect, we can check the updated Services and their selectors:\n```bash\nkubectl get svc -n shop-7ee9 -o yaml\n```\nThis should show the updated selectors for both Services. We can also check the endpoints for each Service to ensure that they are only routing to the correct pods:\n```bash\nkubectl get endpoints -n shop-7ee9\n```\nThis should show that the `billing` Service is only routing to the `billing` pods, and the `catalog` Service is only routing to the `catalog` pods.\n\n## Constraints and risks\nThe constraints of this task are that we cannot delete and re-create the Services, and we cannot change the Deployments (labels, replicas, images). We must also ensure that the Services continue to use the same ports. The main risk is that updating the Services could cause temporary downtime or disruptions to the applications. However, since we are only updating the selectors and not changing the underlying pods or containers, the risk is relatively low.",
+ "tokens_in": 6284,
+ "tokens_out": 438,
+ "latency_s": 29.432516696862876
+}

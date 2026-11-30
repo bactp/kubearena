@@ -1,0 +1,42 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-wl-init-container-pod-create-001
+criteria:
+- id: init_name
+  invariant: pod_wired
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Pod, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.initContainers[0].name', op: eq, value: prep}
+- id: init_mount
+  invariant: pod_wired
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Pod, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.initContainers[0].volumeMounts[0].mountPath', op: eq, value: /work}
+- id: app_mount
+  invariant: pod_wired
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Pod, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.containers[0].volumeMounts[0].mountPath', op: eq, value: /work}
+- id: scratch_is_emptydir
+  invariant: pod_wired
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.field, resource: {kind: Pod, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.volumes[0].emptyDir', op: exists}
+- id: init_exit
+  invariant: handover_worked
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Pod, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.status.initContainerStatuses[0].state.terminated.exitCode', op: eq, value: 0}
+- id: pod_ready
+  invariant: handover_worked
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.condition, resource: {kind: Pod, name: "{{app}}", namespace: "{{ns}}"}, condition: Ready, status: "True"}
+- id: handover_log
+  invariant: handover_worked
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.logs, resource: {kind: Pod, name: "{{app}}", namespace: "{{ns}}"}, container: app, regex: "^token={{token}}$"}

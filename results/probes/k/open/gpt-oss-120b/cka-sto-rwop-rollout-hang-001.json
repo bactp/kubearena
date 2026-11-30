@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-rwop-rollout-hang-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21394,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Deployment\u202f`wiki` is using the default **RollingUpdate** strategy.  \nWhen a new replica set is created (to apply the updated `RELEASE=7.2`), the controller tries to bring up a new pod **before** terminating the old one. Both pods need the same PVC `wiki-data`, which is declared with `accessModes: [ReadWriteOncePod]`. As soon as the old pod (`wiki-697f6dc97f-4gsmt`) is running, the scheduler refuses to place the new pod (`wiki-5f756bbcdb-p59b4`) because the claim is already in\u2011use, producing the \u201cFailedScheduling \u2026 ReadWriteOncePod \u2026 already in\u2011use\u201d event. The Deployment therefore stays in a \u201cprogressing\u201d state with 2 replicas counted but only 1 available, and the update never finishes.\n\n## Plan  \n\n1. **Change the update strategy so the old pod is removed before a new one is created.**  \n   ```bash\n   kubectl -n rwop-58bb patch deployment wiki \\\n     --type='json' -p='[{\"op\":\"replace\",\"path\":\"/spec/strategy\",\"value\":{\"type\":\"Recreate\"}}]'\n   ```\n   *Recreate* guarantees the existing pod is terminated first, freeing the PVC.\n\n2. **Trigger a fresh rollout with the new strategy.**  \n   ```bash\n   # optional \u2013 ensure the Deployment sees the change\n   kubectl -n rwop-58bb rollout restart deployment wiki\n   ```\n\n   The controller will now:\n   * delete the current pod (`wiki-697f6dc97f-4gsmt`);\n   * once the pod terminates and the PVC is released, create a new pod from the updated replica set (which already has `RELEASE=7.2`).\n\n3. **(Alternative \u2013 if you prefer to keep RollingUpdate)**  \n   Patch the strategy to `maxSurge: 0` and `maxUnavailable: 1` so the old pod is removed first:\n   ```bash\n   kubectl -n rwop-58bb patch deployment wiki \\\n     --type='json' -p='[{\"op\":\"replace\",\"path\":\"/spec/strategy\",\"value\":{\"type\":\"RollingUpdate\",\"rollingUpdate\":{\"maxSurge\":0,\"maxUnavailable\":1}}}]'\n   ```\n\n   Then restart the rollout as in step\u202f2.\n\n4. **Confirm the new pod is running and serving release\u202f7.2.**  \n\n## Verification  \n\n```bash\n# 1. Wait for rollout to finish\nkubectl -n rwop-58bb rollout status deployment/wiki --watch\n\n# 2. List pods \u2013 only one should be Running\nkubectl -n rwop-58bb get pods -l app=wiki -o wide\n\n# 3. Check the served release file\nPOD=$(kubectl -n rwop-58bb get pod -l app=wiki -o jsonpath='{.items[0].metadata.name}')\nkubectl -n rwop-58bb exec \"$POD\" -- cat /data/release.txt\n```\n\nExpected results:  \n\n* `rollout status` reports *successfully rolled out*.  \n* `kubectl get pods` shows a single pod in `Running` state (e.g. `wiki-xxxxxx-xxxxx`).  \n* The `release.txt` content is `7.2`.\n\n## Constraints and Risks  \n\n* **PVC integrity** \u2013 The claim `wiki-data` must never be bound to two pods simultaneously. The Recreate (or maxSurge\u202f0) strategy guarantees exclusive access.  \n* **No PVC recreation** \u2013 We never delete or replace `wiki-data`; it stays bound to the same PV.  \n* **Single replica** \u2013 The Deployment continues to have `replicas: 1`; we never scale up.  \n* **No rollback** \u2013 We keep the updated image/command (`RELEASE=7.2`).  \n* **Application continuity** \u2013 A brief downtime is unavoidable because the pod must be terminated before the new one starts; this is acceptable given the RWOP limitation.  \n\nBy switching to a non\u2011overlapping update strategy, future releases will complete without the scheduling dead\u2011lock caused by the `ReadWriteOncePod` claim.",
+ "tokens_in": 6660,
+ "tokens_out": 1312,
+ "latency_s": 17.599780870601535
+}

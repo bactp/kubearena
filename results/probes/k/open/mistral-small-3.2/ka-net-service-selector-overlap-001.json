@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-service-selector-overlap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20998,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that both Services `billing` and `catalog` are using the same selector `app=storefront`, which causes them to route traffic to all pods with that label, including those of the other application. The root cause is the misconfiguration of the Service selectors, which should be more specific to target only the intended pods.\n\n## Plan\n1. Update the selector for the `billing` Service to include `component=billing`:\n   ```yaml\n   kubectl -n shop-7ee9 patch svc billing -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"billing\"}}}'\n   ```\n2. Update the selector for the `catalog` Service to include `component=catalog`:\n   ```yaml\n   kubectl -n shop-7ee9 patch svc catalog -p '{\"spec\":{\"selector\":{\"app\":\"storefront\",\"component\":\"catalog\"}}}'\n   ```\n\n## Verification\n1. Check the updated selectors for the Services:\n   ```sh\n   kubectl -n shop-7ee9 get svc billing -o yaml\n   kubectl -n shop-7ee9 get svc catalog -o yaml\n   ```\n   Expected output should show the updated selectors:\n   ```yaml\n   selector:\n     app: storefront\n     component: billing\n   ```\n   for the `billing` Service and\n   ```yaml\n   selector:\n     app: storefront\n     component: catalog\n   ```\n   for the `catalog` Service.\n\n2. Verify the Endpoints to ensure they are correctly mapping to the respective pods:\n   ```sh\n   kubectl -n shop-7ee9 get endpoints\n   ```\n   Expected output should show separate Endpoints for each Service, with only the relevant pods listed under each.\n\n## Constraints and risks\n- **Constraints**:\n  - Do not delete and re-create the Services; keep their ports.\n  - Do not change the Deployments (labels, replicas, images).\n- **Risks**:\n  - Incorrectly updating the selectors could result in Services not routing to any pods, causing downtime.\n  - Ensure the selectors match the labels on the pods to avoid misrouting traffic.",
+ "tokens_in": 7189,
+ "tokens_out": 459,
+ "latency_s": 21.100399792194366
+}

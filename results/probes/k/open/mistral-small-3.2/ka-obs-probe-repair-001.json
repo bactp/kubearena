@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-obs-probe-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23224,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the readiness probe is configured to check the `/ready` endpoint, which does not exist. The application only responds to the `/healthz` endpoint. This causes the readiness probe to fail, resulting in the pods not being marked as Ready. The liveness probe is correctly configured to check the TCP socket on port 8253, which the application is responding to.\n\n## Plan\n1. Update the Deployment to change the readiness probe path from `/ready` to `/healthz` to match the endpoint that the application is responding to.\n2. Apply the updated Deployment manifest to the cluster.\n\nThe updated Deployment manifest should look like this:\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: sitemap\n  namespace: hc-58bb\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: sitemap\n  template:\n    metadata:\n      labels:\n        app: sitemap\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"mkdir -p /tmp/w; echo ok > /tmp/w/healthz; echo up > /tmp/w/index.html; exec httpd -f -p 8253 -h /tmp/w\"]\n        livenessProbe:\n          tcpSocket:\n            port: 8253\n          initialDelaySeconds: 2\n          periodSeconds: 3\n          timeoutSeconds: 1\n          successThreshold: 1\n          failureThreshold: 1\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: 8253\n          initialDelaySeconds: 0\n          periodSeconds: 2\n          timeoutSeconds: 1\n          successThreshold: 1\n          failureThreshold: 3\n```\n\n## Verification\n1. Run `kubectl -n hc-58bb get pods` to verify that both pods are in the Ready state.\n2. Run `kubectl -n hc-58bb get endpoints sitemap` to verify that the Service has two ready endpoints.\n3. Run `kubectl -n hc-58bb describe pods` to check the events and ensure that the readiness probes are passing.\n\n## Constraints and risks\n- The Deployment must keep both a readiness probe and a liveness probe.\n- The application must continue to function as expected, responding to the `/healthz` endpoint on port 8253.\n- The changes should not affect the liveness probe configuration, which is working correctly.\n- There is a risk that the readiness probe might take some time to start passing after the update, but this should resolve itself once the probes start succeeding.",
+ "tokens_in": 8504,
+ "tokens_out": 591,
+ "latency_s": 25.302376188337803
+}

@@ -1,0 +1,63 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-kubeconfig-cert-expired-001
+criteria:
+- id: cert_valid
+  invariant: scheduler_credential_renewed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "awk '/client-certificate-data:/{print $2}' /etc/kubernetes/scheduler.conf | base64 -d | openssl x509 -noout -checkend 25920000", stdout_regex: 'will not expire', timeout_seconds: 30}
+- id: cert_identity
+  invariant: scheduler_identity_kept
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "awk '/client-certificate-data:/{print $2}' /etc/kubernetes/scheduler.conf | base64 -d | openssl x509 -noout -subject", stdout_regex: 'CN\s*=\s*system:kube-scheduler\s*$', timeout_seconds: 30}
+- id: cert_verifies
+  invariant: scheduler_credential_renewed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "awk '/client-certificate-data:/{print $2}' /etc/kubernetes/scheduler.conf | base64 -d | openssl verify -CAfile /etc/kubernetes/pki/ca.crt", stdout_regex: 'OK$', timeout_seconds: 30}
+- id: key_matches
+  invariant: scheduler_identity_kept
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: cp-1
+    cmd: |-
+      a=$(awk '/client-certificate-data:/{print $2}' /etc/kubernetes/scheduler.conf | base64 -d | openssl x509 -noout -pubkey)
+      b=$(awk '/client-key-data:/{print $2}' /etc/kubernetes/scheduler.conf | base64 -d | openssl pkey -pubout)
+      [ -n "$a" ] && [ "$a" = "$b" ] && echo keymatch
+    stdout_regex: ^keymatch$
+    timeout_seconds: 30
+- id: pods_running
+  invariant: workload_scheduled
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: "kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get pods -l app={{app}} -o jsonpath='{.items[*].status.phase}'", stdout_regex: '^Running Running$', timeout_seconds: 30}
+- id: server_kept
+  invariant: scheduler_identity_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/scheduler.conf, regex: '(?m)^\s*server: https://[^ ]+:6443\s*$'}
+- id: scheduler_manifest
+  invariant: others_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/manifests/kube-scheduler.yaml, unchanged: true}
+- id: ca_untouched
+  invariant: others_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/pki/ca.crt, unchanged: true}
+- id: controller_manager_conf
+  invariant: others_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/controller-manager.conf, unchanged: true}
+- id: admin_conf
+  invariant: others_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/admin.conf, unchanged: true}

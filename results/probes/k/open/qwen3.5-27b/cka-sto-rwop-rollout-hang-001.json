@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-sto-rwop-rollout-hang-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21394,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe deployment update is stuck because the new ReplicaSet (`wiki-5f756bbcdb`) created a pod that cannot be scheduled. The PVC `wiki-data` uses `ReadWriteOncePod` (RWOP) access mode, which binds the volume to a specific node (`cp-1`) and allows only one pod on that node to mount it. The old pod (`wiki-697f6dc97f-4gsmt`) is still running and holding the volume lock. The new pod is stuck in `Pending` because the scheduler cannot place it on `cp-1` (volume in use) and there are no other nodes. The Deployment's `maxUnavailable: 25%` (effectively 0 for 1 replica) prevents the old pod from terminating until the new one is ready, creating a deadlock.\n\n## Plan\n1. **Force the old pod to terminate** to release the RWOP volume lock, allowing the new pod to schedule.\n   ```bash\n   kubectl -n rwop-58bb delete pod wiki-697f6dc97f-4gsmt --force --grace-period=0\n   ```\n2. **Wait for the new pod** to become Running and Ready.\n   ```bash\n   kubectl -n rwop-58bb wait --for=condition=ready pod -l app=wiki --timeout=60s\n   ```\n3. **Prevent future hangs** by changing the Deployment strategy to `Recreate`. This ensures the old pod is deleted before the new one is created, avoiding the RWOP conflict.\n   ```bash\n   kubectl -n rwop-58bb patch deployment wiki --type=merge -p '{\"spec\":{\"strategy\":{\"type\":\"Recreate\"}}}'\n   ```\n\n## Verification\n1. Verify the new pod is running and the old one is gone:\n   ```bash\n   kubectl -n rwop-58bb get pods -l app=wiki\n   # Expected: 1 pod, Status Running, READY 1/1\n   ```\n2. Verify the release version is 7.2:\n   ```bash\n   kubectl -n rwop-58bb exec -it $(kubectl -n rwop-58bb get pod -l app=wiki -o jsonpath='{.items[0].metadata.name}') -- cat /data/release.txt\n   # Expected: 7.2\n   ```\n3. Verify the Deployment strategy is now `Recreate`:\n   ```bash\n   kubectl -n rwop-58bb get deployment wiki -o jsonpath='{.spec.strategy.type}'\n   # Expected: Recreate\n   ```\n\n## Constraints and risks\n- **RWOP Constraint**: The PVC `wiki-data` must not be deleted or replaced. The solution relies on the existing volume and its binding to `cp-1`.\n- **No Rollback**: We are not reverting to the previous image; we are forcing the current update to complete.\n- **Single Replica**: The `Recreate` strategy is safe for 1 replica and prevents the \"two pods trying to mount\" deadlock.\n- **Risk**: Forcing the pod deletion (`--force`) causes an immediate termination. If the application has unsaved in-memory state, it will be lost, but the journal on disk is preserved.",
+ "tokens_in": 7328,
+ "tokens_out": 716,
+ "latency_s": 23.868197719566524
+}

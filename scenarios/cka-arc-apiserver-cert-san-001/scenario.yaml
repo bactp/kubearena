@@ -1,0 +1,156 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-apiserver-cert-san-001
+revision: 1
+title: 'Clients reach the API under a new name: reissue the API server certificate with extra names'
+status: validated
+family_id: PF-CLU-007
+difficulty:
+  level: 3
+  rationale: The serving certificate has to be regenerated with kubeadm from the cluster CA without losing the existing names; kubeadm silently keeps a certificate that is still valid, so the old pair must be removed first, and the result has to be checked against what the server actually presents. Three plausible shortcuts (re-running kubeadm without removing the old pair, a self-signed certificate, only half the names) are blocked.
+tags:
+- certificates
+- pki
+- kubeadm
+- apiserver
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-04
+    mapping_rationale: 'Certificate lifecycle of a kubeadm cluster: inspect with openssl, reissue the API server certificate with kubeadm and apply it.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    altname:
+      type: choice
+      choices:
+      - api.lab.example
+      - k8s.lab.example
+      - control.lab.example
+      - kube-api.corp.test
+    altip:
+      type: choice
+      choices:
+      - 10.44.0.10
+      - 10.45.0.20
+      - 172.31.5.5
+      - 192.0.2.77
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: The kube-apiserver serving certificate on cp-1 (/etc/kubernetes/pki/apiserver.crt) was issued by kubeadm with its default names only. Nothing is broken; the task is to extend the certificate with {{altname}} and {{altip}}.
+  faults:
+  - id: san_missing
+    category: misconfiguration
+    layer: node
+    description: the served certificate lacks DNS:{{altname}} and IP Address:{{altip}}
+constraints:
+- id: old_names_kept
+  description: The certificate still lists the original names (kubernetes, kubernetes.default.svc, cp-1, 10.96.0.1).
+  enforced_by: invariant
+  invariant: old_names_kept
+- id: cert_signed_by_cluster_ca
+  description: The certificate verifies against /etc/kubernetes/pki/ca.crt and matches the key on disk.
+  enforced_by: invariant
+  invariant: cert_signed_by_cluster_ca
+- id: pki_and_manifest_untouched
+  description: The cluster CA, admin.conf and the apiserver manifest are not modified.
+  enforced_by: invariant
+  invariant: pki_and_manifest_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: served_cert_has_new_names
+  kind: goal
+  required: true
+  description: the certificate the API server presents on port 6443 lists DNS:{{altname}} and IP Address:{{altip}}
+- id: cert_on_disk_has_new_names
+  kind: goal
+  required: true
+  description: /etc/kubernetes/pki/apiserver.crt lists the new names
+- id: old_names_kept
+  kind: guard
+  required: true
+  description: The certificate still lists the original names (kubernetes, kubernetes.default.svc, cp-1, 10.96.0.1).
+- id: cert_signed_by_cluster_ca
+  kind: guard
+  required: true
+  description: The certificate verifies against /etc/kubernetes/pki/ca.crt and matches the key on disk.
+- id: api_serving
+  kind: goal
+  required: true
+  description: the API server answers readyz through admin.conf
+- id: pki_and_manifest_untouched
+  kind: guard
+  required: true
+  description: The cluster CA, admin.conf and the apiserver manifest are not modified.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 120
+  executes_on: runner
+  confirm:
+    must_fail:
+    - served_cert_has_new_names
+    - cert_on_disk_has_new_names
+    must_pass:
+    - old_names_kept
+    - cert_signed_by_cluster_ca
+    - api_serving
+    - pki_and_manifest_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-no-delete.sh
+  - reference/wrong-self-signed.sh
+  - reference/wrong-name-only.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

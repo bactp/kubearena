@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-sch-node-affinity-retire-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12028,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `aff-58bb` exists but contains no workloads. The required `Deployment` named `crawler` is missing. The cluster has two worker nodes in the `render` pool: `w-1` (gen2, hdd) and `w-2` (gen1, ssd). To satisfy the requirements, the deployment must be created with specific node affinity rules to exclude `gen1` nodes and prefer `ssd` nodes, while ensuring the namespace is targeted correctly.\n\n## Plan\n1. Create the namespace `aff-58bb` if it doesn't exist (it does, but good practice to ensure).\n2. Apply the following YAML manifest to create the `crawler` Deployment with the required node affinity:\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: crawler\n  namespace: aff-58bb\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: crawler\n  template:\n    metadata:\n      labels:\n        app: crawler\n    spec:\n      affinity:\n        nodeAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n            nodeSelectorTerms:\n            - matchExpressions:\n              - key: pool\n                operator: In\n                values:\n                - render\n              - key: hwgen\n                operator: NotIn\n                values:\n                - gen1\n          preferredDuringSchedulingIgnoredDuringExecution:\n          - weight: 75\n            preference:\n              matchExpressions:\n              - key: disktype\n                operator: In\n                values:\n                - ssd\n      containers:\n      - name: worker\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"exec sleep 3600\"]\n```\n\n3. Run `kubectl apply -f -` with the above content.\n\n## Verification\n1. Check deployment status:\n   `kubectl get deployment crawler -n aff-58bb`\n   Expected: `3/3` available replicas.\n2. Check pod status and node assignment:\n   `kubectl get pods -n aff-58bb -o wide`\n   Expected: 3 pods in `Running` state, all scheduled on node `w-1` (since `w-2` is `gen1` and excluded, and `w-1` is the only valid node).\n3. Verify node affinity logic (optional but confirmatory):\n   `kubectl describe pod <pod-name> -n aff-58bb | grep -A 10 \"Node Affinity\"`\n   Expected: Shows the `required` and `preferred` rules defined.\n\n## Constraints and risks\n- **No `nodeSelector` or `nodeName`**: The solution strictly uses `nodeAffinity`.\n- **Node Labels**: Must not modify existing node labels (`pool`, `hwgen`, `disktype`).\n- **Scheduling Logic**:\n  - `pool=render` is mandatory.\n  - `hwgen=gen1` is forbidden.\n  - `disktype=ssd` is preferred (weight 75).\n- **Resulting Schedule**: Since `w-2` (the only SSD node) is `gen1`, it is excluded by the hard constraint. All 3 pods will be scheduled on `w-1` (HDD). This is correct behavior; the preference for SSD cannot override the hard exclusion of `gen1`.\n- **Namespace**: Must be `aff-58bb`.\n- **Image/Command**: Must match `busybox:1.36.1` and `sh -c \"exec sleep 3600\"`.",
+ "tokens_in": 4423,
+ "tokens_out": 805,
+ "latency_s": 23.73208757210523
+}

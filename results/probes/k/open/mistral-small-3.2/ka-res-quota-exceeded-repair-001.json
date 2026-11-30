@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-quota-exceeded-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19743,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the Deployment `exporter` in namespace `team-58bb` is failing to create any pods due to exceeding the ResourceQuota limits. The ResourceQuota `compute` in the namespace has limits set to 1 CPU and 1Gi memory for both requests and limits. However, the Deployment's pod template requests 600m CPU and 64Mi memory, and has limits set to 600m CPU and 2Gi memory. Since the Deployment is trying to run 4 replicas, the total requested resources exceed the quota.\n\n## Plan\nTo resolve this issue, we need to reduce the resource requests and limits of the Deployment's pod template to fit within the ResourceQuota constraints. We can do this by editing the Deployment manifest to set the requests and limits to values that, when multiplied by 4 replicas, do not exceed the quota.\n\n1. Edit the Deployment manifest to reduce the resource requests and limits:\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: exporter\n  namespace: team-58bb\nspec:\n  replicas: 4\n  template:\n    spec:\n      containers:\n      - name: worker\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"exec sleep 86400\"]\n        resources:\n          requests:\n            cpu: \"250m\"\n            memory: \"128Mi\"\n          limits:\n            cpu: \"250m\"\n            memory: \"256Mi\"\n```\n\n## Verification\nAfter applying the changes, verify that the pods are running and the resources are within the quota:\n```sh\nkubectl -n team-58bb get pods\nkubectl -n team-58bb describe deployment exporter\nkubectl -n team-58bb describe resourcequota compute\n```\nThe output should show 4 pods in the Running state, and the resource usage should be within the limits specified in the ResourceQuota.\n\n## Constraints and risks\n- The namespace's ResourceQuota was set by the platform team and must not be changed or deleted.\n- The Deployment must keep the number of replicas at 4.\n- Reducing the resource requests and limits too much might cause the pods to run out of resources and crash, but the values proposed should be safe given the quota constraints.",
+ "tokens_in": 7092,
+ "tokens_out": 503,
+ "latency_s": 21.65312772616744
+}

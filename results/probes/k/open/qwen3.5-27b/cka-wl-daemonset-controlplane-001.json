@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-wl-daemonset-controlplane-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20423,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe DaemonSet `auditd` in namespace `node-58bb` is missing from the control-plane node `cp-1`. The root cause is that the control-plane node has the taint `node-role.kubernetes.io/control-plane:NoSchedule`. By default, DaemonSets do not tolerate this taint, so the scheduler skips the control-plane node. The current DaemonSet manifest lacks a `tolerations` section to allow scheduling on tainted nodes.\n\n## Plan\n1. Edit the DaemonSet to add a toleration for the control-plane taint.\n2. Apply the updated manifest.\n\nCommand to apply the fix:\n```bash\nkubectl patch daemonset auditd -n node-58bb --type=merge -p='{\"spec\":{\"template\":{\"spec\":{\"tolerations\":[{\"key\":\"node-role.kubernetes.io/control-plane\",\"operator\":\"Exists\",\"effect\":\"NoSchedule\"}]}}}}'\n```\n\n## Verification\n1. Check the DaemonSet status to ensure `DESIRED` matches the total node count (2).\n   ```bash\n   kubectl get daemonset auditd -n node-58bb\n   ```\n   Expected output: `DESIRED` should be `2`, `CURRENT` should be `2`.\n\n2. Verify the pod is running on the control-plane node.\n   ```bash\n   kubectl get pods -n node-58bb -o wide\n   ```\n   Expected output: Two pods listed, one on `w-1` and one on `cp-1`.\n\n## Constraints and risks\n- **Do not change node taints**: The task explicitly forbids removing the `NoSchedule` taint from `cp-1`. The solution must use tolerations instead.\n- **DaemonSet behavior**: Adding tolerations ensures the DaemonSet schedules on all nodes, including tainted ones, without affecting other workloads.\n- **Risk**: If the DaemonSet has resource requests that exceed the control-plane node's capacity, it might fail to schedule even with tolerations. However, the current pod uses `busybox` with minimal resources, so this is unlikely.",
+ "tokens_in": 7121,
+ "tokens_out": 450,
+ "latency_s": 15.217160725034773
+}

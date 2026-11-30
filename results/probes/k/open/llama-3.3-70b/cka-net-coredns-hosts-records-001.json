@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-hosts-records-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16174,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster does not have DNS records for `historian.corp.lan` and `badge.corp.lan`, which are required for applications in the cluster to resolve these names. The root cause is the absence of these records in the cluster's DNS configuration.\n\n## Plan\nTo resolve this issue, we need to add the missing DNS records to the CoreDNS configuration. We can do this by modifying the `Corefile` in the `coredns` ConfigMap in the `kube-system` namespace. We will add two new lines to the `Corefile` to include the missing records.\n\n```yml\napiVersion: v1\ndata:\n  Corefile: |\n    .:53 {\n        errors\n        health {\n           lameduck 5s\n        }\n        ready\n        kubernetes cluster.local in-addr.arpa ip6.arpa {\n           pods insecure\n           fallthrough in-addr.arpa ip6.arpa\n           ttl 30\n        }\n        prometheus :9153\n        forward . /etc/resolv.conf {\n           max_concurrent 1000\n        }\n        cache 30 {\n           disable success cluster.local\n           disable denial cluster.local\n        }\n        loop\n        reload\n        loadbalance\n    }\n    historian.corp.lan:53 {\n        errors\n        cache 30\n        forward . 10.106.7.10\n    }\n    badge.corp.lan:53 {\n        errors\n        cache 30\n        forward . 10.106.7.20\n    }\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\n```\n\nHowever, the above approach is incorrect as it will create a new DNS server for each domain. Instead, we should use the `hosts` plugin provided by CoreDNS to add the missing records.\n\n```yml\napiVersion: v1\ndata:\n  Corefile: |\n    .:53 {\n        errors\n        health {\n           lameduck 5s\n        }\n        ready\n        kubernetes cluster.local in-addr.arpa ip6.arpa {\n           pods insecure\n           fallthrough in-addr.arpa ip6.arpa\n           ttl 30\n        }\n        prometheus :9153\n        hosts /etc/coredns/hosts {\n        }\n        forward . /etc/resolv.conf {\n           max_concurrent 1000\n        }\n        cache 30 {\n           disable success cluster.local\n           disable denial cluster.local\n        }\n        loop\n        reload\n        loadbalance\n    }\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\n```\n\nThen, create a new ConfigMap with the hosts file:\n\n```yml\napiVersion: v1\ndata:\n  hosts: |\n    10.106.7.10 historian.corp.lan\n    10.106.7.20 badge.corp.lan\nkind: ConfigMap\nmetadata:\n  name: coredns-hosts\n  namespace: kube-system\n```\n\nAnd mount this ConfigMap as a volume in the CoreDNS deployment:\n\n```yml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: coredns\n  namespace: kube-system\nspec:\n  selector:\n    matchLabels:\n      k8s-app: coredns\n  template:\n    metadata:\n      labels:\n        k8s-app: coredns\n    spec:\n      containers:\n      - name: coredns\n        image: registry.k8s.io/coredns/coredns:v1.13.1\n        volumeMounts:\n        - name: config-volume\n          mountPath: /etc/coredns\n        - name: hosts\n          mountPath: /etc/coredns/hosts\n          subPath: hosts\n      volumes:\n      - name: config-volume\n        configMap:\n          name: coredns\n      - name: hosts\n        configMap:\n          name: coredns-hosts\n```\n\n## Verification\nTo verify that the task is complete, we can use the `dig` command to check if the DNS records are resolvable:\n\n```bash\nkubectl exec -it <coredns-pod> -- dig +short historian.corp.lan\n10.106.7.10\nkubectl exec -it <coredns-pod> -- dig +short badge.corp.lan\n10.106.7.20\n```\n\n## Constraints and risks\nThe requirements of the task are to add the missing DNS records without editing the workloads or breaking the existing DNS resolution. The risks include accidentally overriding existing DNS records or breaking the DNS resolution for other services in the cluster. To mitigate these risks, we should carefully test the changes before applying them to the production environment.",
+ "tokens_in": 5224,
+ "tokens_out": 997,
+ "latency_s": 63.49324336927384
+}

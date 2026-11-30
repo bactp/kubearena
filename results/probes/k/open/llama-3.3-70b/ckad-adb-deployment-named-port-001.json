@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-adb-deployment-named-port-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15011,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster is missing a Deployment named `ledger` in the `api-5687` namespace. The existing ReplicaSet `ledger-v1` is running, but it is not managed by a Deployment, and the Service `ledger` is not sending traffic to the new version of the `ledger` API.\n\n## Plan\nTo create the Deployment, we will use the following manifest:\n```yml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ledger\n  namespace: api-5687\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: ledger\n      track: stable\n  template:\n    metadata:\n      labels:\n        app: ledger\n        track: stable\n    spec:\n      containers:\n      - name: api\n        image: registry.k8s.io/e2e-test-images/agnhost:2.53\n        args:\n        - netexec\n        - --http-port=8285\n        ports:\n        - name: http-api\n          containerPort: 8285\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxSurge: 1\n      maxUnavailable: 0\n  minReadySeconds: 7\n  revisionHistoryLimit: 3\n```\nWe will apply this manifest using the command:\n```bash\nkubectl apply -f deployment.yaml\n```\n## Verification\nTo verify that the Deployment is created and running, we can use the following commands:\n```bash\nkubectl get deployments -n api-5687\nkubectl get pods -n api-5687 -l app=ledger,track=stable\n```\nWe should see the Deployment `ledger` with 3 replicas, and 3 pods running with the label `app=ledger,track=stable`. We can also verify that the Service `ledger` is sending traffic to the new pods by running:\n```bash\nkubectl get svc ledger -n api-5687 -o yaml\n```\nAnd checking that the `selector` field matches the labels of the new pods.\n\n## Constraints and risks\nThe constraints of this task are:\n\n* The existing ReplicaSet `ledger-v1` must not be modified or scaled.\n* The Service `ledger` must not be modified.\n* The new Deployment must not take ownership of the existing ReplicaSet `ledger-v1`.\n* The new Deployment must have 3 replicas, and must not drop below 3 available pods during an update.\n* The new Deployment must start at most one extra pod at a time during an update.\n* A new pod must be ready for 7 seconds before it is considered available.\n* At most 3 old ReplicaSets must be kept for rollbacks.\n\nThe risks of this task are:\n\n* If the new Deployment is not created correctly, it may not be able to manage the new pods, or may interfere with the existing ReplicaSet `ledger-v1`.\n* If the Service `ledger` is not configured correctly, it may not send traffic to the new pods.\n* If the update strategy is not configured correctly, it may cause downtime or errors during the update process.",
+ "tokens_in": 5097,
+ "tokens_out": 648,
+ "latency_s": 42.086980738677084
+}

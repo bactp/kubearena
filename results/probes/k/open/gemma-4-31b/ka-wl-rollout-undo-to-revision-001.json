@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-rollout-undo-to-revision-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21479,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `invoicer` Deployment is stuck during a rolling update to revision 3. The current pod template uses image `busybox:1.36.99`, which does not exist (as seen in the events: `Pulling image \"busybox:1.36.99\"`), causing the new pods to stay in `ContainerCreating` or `ImagePullBackOff`.\n\nThe target release `jade-1` corresponds to **Revision 1**, as confirmed by `kubectl rollout history deployment/invoicer --revision=1`, where the environment variable `MSG` is set to `jade-1` and the image is the valid `busybox:1.36.1`.\n\n## Plan\nRoll back the `invoicer` Deployment to revision 1 to restore the `jade-1` release and resolve the image pull error.\n\n```bash\nkubectl -n rel-7ee9 rollout undo deployment/invoicer --to-revision=1\n```\n\n## Verification\n1. Check the rollout status to ensure it completes:\n   ```bash\n   kubectl -n rel-7ee9 rollout status deployment/invoicer\n   ```\n   *Expected result: `deployment \"invoicer\" successfully rolled out`*\n\n2. Verify the pods are running and the image is correct:\n   ```bash\n   kubectl -n rel-7ee9 get pods\n   ```\n   *Expected result: 3 pods running with the template hash associated with revision 1.*\n\n3. Verify the banner content (simulated via pod check):\n   ```bash\n   kubectl -n rel-7ee9 get deployment invoicer -o yaml | grep \"value: jade-1\"\n   ```\n   *Expected result: The `MSG` environment variable is `jade-1`.*\n\n## Constraints and risks\n- **Constraints**: The Deployment is not deleted/re-created, and the replica count remains at 3.\n- **Risks**: Rolling back will terminate the currently running pods (which are actually from an intermediate revision 2, as seen in the `invoicer-6598c4bddb` ReplicaSet). This is acceptable as the goal is to return to the `jade-1` state.",
+ "tokens_in": 8002,
+ "tokens_out": 480,
+ "latency_s": 28.795211516320705
+}

@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-trb-node-unschedulable-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23854,
+ "n_options": 3,
+ "correct": "A",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The analysis of the cluster state reveals the following:\n1.  **Node `w-1`** is marked as `SchedulingDisabled` (cordoned). The `kubectl describe nodes` output shows it has the label `hold=cordon` and the taint `node.kubernetes.io/unschedulable:NoSchedule`.\n2.  **Node `w-2`** is `Ready` and not cordoned, but the `etl-batch` pods are still `Pending`. The event logs state: `0/3 nodes are available: 1 node(s) were unschedulable, 2 node(s) had untolerated taint(s)`.\n3.  Since `cp-1` has the control-plane taint (which we must keep) and `w-1` is unschedulable, the \"2 node(s) had untolerated taint(s)\" implies that **`w-2`** also has a taint that is preventing the pods from scheduling.\n4.  Looking at the candidate scripts, **Script A** addresses both issues: it uncordons nodes with the label `hold=cordon` (fixing `w-1`) and removes a taint (`team.example/freeze`) from nodes with the label `hold=taint` (fixing `w-2`).\n5.  Script B violates the constraint to keep the control-plane taint.\n6.  Script C violates the constraint to not modify the Deployment.\n\nA",
+ "tokens_in": 8223,
+ "tokens_out": 316,
+ "latency_s": 24.02115719486028,
+ "choice": "A",
+ "correct_choice": true
+}

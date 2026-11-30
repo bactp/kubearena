@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-nodeport-expose-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15597,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `pastebin` Deployment is healthy and its pods expose an HTTP server on port **8346** (via the `httpd` command).  \nHowever, there is **no Service** that forwards traffic to those pods, so the application is not reachable from outside the cluster.  \nThe task requires a `NodePort` Service named `pastebin-public` that maps external port **80** to the container port **8346** and uses node port **30454**.  \nNo changes to the Deployment are allowed, so we only need to create the Service.\n\n## Plan  \n1. **Verify node\u2011port availability** (optional but recommended)  \n   ```bash\n   kubectl get svc -A | grep 30454\n   ```  \n   Ensure nothing else uses 30454.\n\n2. **Create the Service manifest** (`pastebin-public.yaml`):\n\n   ```yaml\n   apiVersion: v1\n   kind: Service\n   metadata:\n     name: pastebin-public\n     namespace: pub-7ee9\n   spec:\n     type: NodePort\n     selector:\n       app: pastebin\n     ports:\n     - name: http\n       protocol: TCP\n       port: 80          # Service port\n       targetPort: 8346  # Pod container port\n       nodePort: 30454   # External node port\n   ```\n\n3. **Apply the Service**  \n   ```bash\n   kubectl apply -f pastebin-public.yaml\n   ```\n\n4. **Confirm the Service is created**  \n   ```bash\n   kubectl get svc pastebin-public -n pub-7ee9 -o wide\n   ```\n\n5. **Check endpoints**  \n   ```bash\n   kubectl get endpoints pastebin-public -n pub-7ee9\n   ```\n\n6. **Test reachability** (from any node or a pod with network access)  \n   ```bash\n   curl -I http://<node-ip>:30454\n   # Expected: HTTP/1.1 200 OK and body containing \"exposed-ok\"\n   ```\n\n## Verification  \n- `kubectl get svc pastebin-public -n pub-7ee9` shows `TYPE NodePort`, `PORTS 80:30454/TCP`, and `SELECTOR app=pastebin`.  \n- `kubectl get endpoints pastebin-public -n pub-7ee9` lists two ready endpoints (the two pod IPs).  \n- A `curl` to `http://<node-ip>:30454` returns a 200 response with the content `exposed-ok`.  \n- No Deployment changes are observed (`kubectl get deployment pastebin -n pub-7ee9 -o yaml` remains unchanged).\n\n## Constraints and risks  \n- **Do not modify** the existing `pastebin` Deployment.  \n- The Service must be **NodePort** with `nodePort: 30454`.  \n- The Service port must be **80** and forward to the container\u2019s **8346**.  \n- Ensure the node port is not already in use; otherwise the apply will fail.  \n- No other resources (Ingress, NetworkPolicy, etc.) should be altered.  \n- The solution must leave the cluster in a stable state with ready endpoints.",
+ "tokens_in": 5174,
+ "tokens_out": 983,
+ "latency_s": 8.3551130220294
+}

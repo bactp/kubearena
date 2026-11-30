@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-containerd-config-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23437,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`containerd` on **w\u20111** fails to start because its TOML configuration cannot be parsed:\n\n```\ncontainerd[3538]: time=\"2026-11-11T09:28:39Z\" level=error msg=\"Failure unmarshaling TOML\" column=29 error=\"toml: expected 'true'\" file=/etc/containerd/config.toml row=109\n```\n\nThe parser stopped at row\u202f109, column\u202f29 \u2013 a boolean value is missing or malformed (e.g. `disabled =` or `true` written as a string). Because `containerd` never creates `/var/run/containerd/containerd.sock`, the kubelet cannot talk to the runtime and marks the node **NotReady**. The cgroup driver is already set to `systemd` in both kubelet and the default containerd config, so we only need to fix the syntax error and restart the service.\n\n---\n\n**## Plan**  \n\n1. **Back up the current config**  \n   ```bash\n   sudo cp /etc/containerd/config.toml /etc/containerd/config.toml.bak\n   ```\n\n2. **Inspect the offending line**  \n   ```bash\n   sudo nl -ba /etc/containerd/config.toml | sed -n '100,120p'\n   ```\n   (Look at line\u202f109; note the key and the missing/incorrect value.)\n\n3. **Correct the boolean** \u2013 assuming the line is something like  \n   `disabled =` or `true = \"yes\"` \u2013 edit it to a proper boolean (`true` or `false`).  \n   Example using `sed` (replace a missing value with `true`):\n   ```bash\n   sudo sed -i '109s/=\\s*$/= true/' /etc/containerd/config.toml\n   ```\n   If the line already contains a value but it is quoted, remove the quotes:\n   ```bash\n   sudo sed -i '109s/=\\s*\".*\"/= true/' /etc/containerd/config.toml\n   ```\n\n4. **Validate the TOML syntax** (optional but safe):\n   ```bash\n   sudo containerd config default > /dev/null 2>&1 && echo \"syntax OK\" || echo \"still broken\"\n   ```\n\n5. **Reload systemd and restart containerd**  \n   ```bash\n   sudo systemctl daemon-reload\n   sudo systemctl restart containerd\n   ```\n\n6. **Verify containerd is running and the socket exists**  \n   ```bash\n   sudo systemctl status containerd -n 5\n   sudo test -S /var/run/containerd/containerd.sock && echo \"socket present\"\n   ```\n\n7. **Restart kubelet** (kubelet will reconnect automatically, but a restart clears any stale state):\n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n8. **Confirm the node becomes Ready** (run from the control\u2011plane or any kubectl\u2011configured host):\n   ```bash\n   kubectl get nodes w-1\n   ```\n\n---\n\n**## Verification**  \n\n| Command | Expected result |\n|---------|-----------------|\n| `sudo systemctl status containerd` | Active (running) with no error lines about TOML parsing. |\n| `sudo test -S /var/run/containerd/containerd.sock && echo ok` | prints `ok`. |\n| `sudo journalctl -u kubelet -n 20` (after restart) | No \u201ccontainer runtime unavailable\u201d errors; only normal health messages. |\n| `kubectl get nodes w-1 -o wide` | `STATUS` shows **Ready**, `CONTAINER\u2011RUNTIME` shows `containerd://2.2.1`. |\n| `kubectl get pods -A -o wide | grep w-1` | All system pods on w\u20111 are `Running` with no `CrashLoopBackOff` or `Unhealthy` conditions. |\n\nIf all the above are true, the container runtime is repaired and the node is back in service.\n\n---\n\n**## Constraints and Risks**  \n\n* **Do not modify kubelet configuration** \u2013 we keep the existing `cgroupDriver: systemd` and `containerRuntimeEndpoint`.  \n* **Do not delete the node** \u2013 we only edit `/etc/containerd/config.toml` and restart services.  \n* **Backup the original config** before editing to allow a quick rollback if the edit introduces another syntax error.  \n* The fix must preserve the current cgroup driver (systemd) \u2013 the default containerd config already uses it, and we are not changing any `plugins.\"io.containerd.grpc.v1.cri\".containerd.runtimes.runc.options.SystemdCgroup` setting.  \n* Restarting containerd will temporarily stop all containers on the node; this is acceptable because the node is already NotReady and the control\u2011plane pods (calico, coredns, kube\u2011proxy) will be restarted automatically by the daemon\u2011set controller.  \n\nFollowing the steps above restores a valid containerd configuration, brings the socket back, and allows the kubelet to report the node as **Ready** without violating any of the stated constraints.",
+ "tokens_in": 7330,
+ "tokens_out": 1474,
+ "latency_s": 19.782452097162604
+}

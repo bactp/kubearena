@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-apiserver-flag-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22641,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe kubelet reports two critical errors:\n\n1. **`/etc/kubernetes/manifests/sed85b039`** \u2013 a temporary file that kubelet created while reading the static\u2011pod manifests.  \n   ```\n   E1111 09:40:07.319905 \u2026 couldn't parse as pod(Object 'Kind' is missing in 'null')\n   ```\n   This indicates the file is empty or not a valid Pod YAML.  \n2. **`kube-apiserver-cp-1`** \u2013 the static pod is created but immediately exits, as shown by the shutdown logs and the readiness\u2011probe failure (`/readyz` \u2192 connection refused).  \n   The API server cannot start because its manifest is corrupted or missing required fields (e.g., `apiVersion`, `kind`, or command\u2011line flags).\n\nThus the API server is down because the static\u2011pod manifest for `kube-apiserver-cp-1` is broken, not because of etcd or container runtime issues.\n\n## Plan  \n1. **Remove the corrupted temporary file**  \n   ```bash\n   sudo rm -f /etc/kubernetes/manifests/sed85b039\n   ```\n\n2. **Re\u2011generate the kube\u2011apiserver static\u2011pod manifest** (keeps all original settings, certificates, etc.)  \n   ```bash\n   sudo kubeadm init phase kube-apiserver --config /etc/kubernetes/kubeadm.conf\n   ```\n   *This writes a fresh `/etc/kubernetes/manifests/kube-apiserver-cp-1.yaml` using the existing kubeadm configuration.*\n\n3. **Verify the manifest is valid** (optional but recommended)  \n   ```bash\n   sudo kubeadm alpha phase kube-apiserver --config /etc/kubernetes/kubeadm.conf --dry-run\n   ```\n   or simply inspect the file:\n   ```bash\n   sudo cat /etc/kubernetes/manifests/kube-apiserver-cp-1.yaml\n   ```\n\n4. **Let kubelet pick up the new manifest** \u2013 it will automatically delete the old pod and start a new one.  \n   Wait a minute for the pod to transition to `Running`.\n\n5. **Confirm the API server is reachable**  \n   ```bash\n   kubectl get nodes\n   ```\n\n6. **Check that the `inventory-notes` ConfigMap still exists**  \n   ```bash\n   kubectl get configmap inventory-notes -n ctl-7ee9 -o yaml\n   ```\n\n## Verification  \n- `kubectl get nodes` shows all control\u2011plane nodes in `Ready` state.  \n- `kubectl get pods -n kube-system -l component=kube-apiserver` shows the pod in `Running` and `Ready`.  \n- `kubectl get configmap inventory-notes -n ctl-7ee9` returns the YAML without error.  \n- `journalctl -u kubelet -n 20 --no-pager` shows no \u201cUnable to process watch event\u201d errors for `/etc/kubernetes/manifests/sed85b039`.\n\n## Constraints and risks  \n- **Do not touch etcd** \u2013 the `inventory-notes` ConfigMap must remain intact.  \n- **Only modify the kube\u2011apiserver static\u2011pod manifest**; all other static pods (controller\u2011manager, scheduler, etc.) must stay unchanged.  \n- The static\u2011pod manifest must be regenerated from the existing `kubeadm.conf` to preserve all original flags, certificates, and etcd endpoints.  \n- Avoid running `kubeadm reset` or deleting any other configuration files.  \n- Ensure the node\u2019s kubelet is running (`systemctl status kubelet`) before and after the changes.",
+ "tokens_in": 8286,
+ "tokens_out": 2406,
+ "latency_s": 20.390021158382297
+}

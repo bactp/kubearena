@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-ha-lb-backends-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 9991,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe HAProxy configuration on `base` still contains an incorrect backend entry.  \nOnly one of the three control\u2011plane nodes (`cp\u20111`, `cp\u20112`, `cp\u20113`) is reachable through the load balancer, and the address for the other backend is wrong (it points to an IP that does not belong to a control\u2011plane).  \n`cp\u20112` is in maintenance \u2013 its static\u2011pod manifest has been moved to `/root/maintenance/`, so the API server on `cp\u20112` must remain stopped.  \nBecause `cp\u20112` is down, the load balancer should **not** route traffic to it, but it should be present in the config (disabled) so that it is automatically enabled when the maintenance window ends.  \nThe current HAProxy service is running, but the backend list is incomplete and mis\u2011configured.\n\n## Plan  \n1. **Backup the current HAProxy config**  \n   ```bash\n   sudo cp /etc/haproxy/haproxy.cfg /etc/haproxy/haproxy.cfg.bak\n   ```\n\n2. **Create a correct backend section**  \n   Replace the existing `backend k8s-api-backend` (or create it if missing) with the following, ensuring the correct IPs and disabling the maintenance node:  \n   ```bash\n   sudo tee /etc/haproxy/haproxy.cfg.d/k8s-api-backend.cfg > /dev/null <<'EOF'\n   backend k8s-api-backend\n       mode tcp\n       balance roundrobin\n       server cp-1 10.244.1.7:6443 check\n       server cp-2 10.244.1.239:6443 check disabled\n       server cp-3 10.244.2.140:6443 check\n   EOF\n   ```\n\n3. **Ensure the frontend still points to the backend**  \n   Verify that the `frontend k8s-api` section contains `default_backend k8s-api-backend`.  \n   If it does not, add it:  \n   ```bash\n   sudo sed -i '/frontend k8s-api/a\\    default_backend k8s-api-backend' /etc/haproxy/haproxy.cfg\n   ```\n\n4. **Validate the configuration**  \n   ```bash\n   sudo haproxy -c -f /etc/haproxy/haproxy.cfg\n   ```\n\n5. **Reload HAProxy**  \n   ```bash\n   sudo systemctl enable haproxy\n   sudo systemctl restart haproxy\n   ```\n\n6. **Write the list of reachable control planes**  \n   The load balancer should now reach `cp-1` and `cp-3` (cp\u20112 is disabled).  \n   ```bash\n   echo -e \"cp-1\\ncp-3\" | sudo tee /home/ubuntu/lb-backends.txt\n   ```\n\n## Verification  \n1. **Check HAProxy status**  \n   ```bash\n   sudo systemctl status haproxy\n   ```\n   Should show *active (running)*.\n\n2. **Confirm backend health**  \n   ```bash\n   curl -k https://k8s-api:6443/healthz\n   ```\n   Should return `ok`.\n\n3. **Verify reachable nodes via kubeconfig**  \n   ```bash\n   kubectl get nodes -o wide | grep -E 'cp-1|cp-3'\n   ```\n   Should list only `cp-1` and `cp-3` as Ready.\n\n4. **Check the written file**  \n   ```bash\n   cat /home/ubuntu/lb-backends.txt\n   ```\n   Should output:\n   ```\n   cp-1\n   cp-3\n   ```\n\n## Constraints and risks  \n- **Do not start the API server on `cp-2`** \u2013 it must remain stopped until maintenance ends.  \n- **Do not remove `cp-2` from the HAProxy config** \u2013 keep it disabled so it is automatically enabled when the manifest is restored.  \n- **Preserve existing HAProxy functionality** \u2013 only modify the backend list; keep other frontend settings unchanged.  \n- **Avoid service disruption** \u2013 reload HAProxy safely; the load balancer must stay available during the change.  \n- **No other cluster components should be affected** \u2013 the plan only touches HAProxy and the local file `/home/ubuntu/lb-backends.txt`.",
+ "tokens_in": 3198,
+ "tokens_out": 2932,
+ "latency_s": 31.479612985625863
+}

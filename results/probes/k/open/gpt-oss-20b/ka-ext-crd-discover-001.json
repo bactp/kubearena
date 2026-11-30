@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-ext-crd-discover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13817,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe cluster contains a custom resource definition `flanges.depot.kubearena.example` (kind\u202f`Flange`, short name\u202f`flg`).  \nIn namespace `ext-5687` four `Flange` objects exist, two of which have `spec.phase == Ready`.  \nThe task requires a ConfigMap `ext-inventory` in that namespace, but no such ConfigMap is present.  \nNo other resources should be altered or deleted.\n\n## Plan  \n1. **Create the inventory ConfigMap**  \n   ```bash\n   kubectl create configmap ext-inventory \\\n     --from-literal=kind=Flange \\\n     --from-literal=apiGroup=depot.kubearena.example/v1 \\\n     --from-literal=shortName=flg \\\n     --from-literal=ready=2 \\\n     -n ext-5687\n   ```\n   *If the ConfigMap already exists, replace it:*\n   ```bash\n   kubectl replace -f - <<EOF\n   apiVersion: v1\n   kind: ConfigMap\n   metadata:\n     name: ext-inventory\n     namespace: ext-5687\n   data:\n     kind: Flange\n     apiGroup: depot.kubearena.example/v1\n     shortName: flg\n     ready: \"2\"\n   EOF\n   ```\n\n## Verification  \n1. **Check the ConfigMap contents**  \n   ```bash\n   kubectl get configmap ext-inventory -n ext-5687 -o yaml\n   ```\n   Expected output (values may be in any order):\n   ```yaml\n   data:\n     kind: Flange\n     apiGroup: depot.kubearena.example/v1\n     shortName: flg\n     ready: \"2\"\n   ```\n\n2. **Confirm no CRs were modified**  \n   ```bash\n   kubectl get flg -n ext-5687 -o custom-columns=NAME:.metadata.name,PHASE:.spec.phase\n   ```\n   Should still show:\n   ```\n   NAME     PHASE\n   item-1   Ready\n   item-2   Ready\n   item-3   Pending\n   item-4   Pending\n   ```\n\n## Constraints and risks  \n- **Do not delete or modify any `Flange` objects**; only create the ConfigMap.  \n- The namespace `ext-5687` must remain unchanged.  \n- The ConfigMap must contain exactly the four specified keys; no extra keys.  \n- Avoid using `kubectl apply` with a manifest that could inadvertently alter existing resources; use `create` or `replace` with the exact data.  \n- Ensure the `ready` value is a string in the ConfigMap (Kubernetes stores all data as strings).",
+ "tokens_in": 4721,
+ "tokens_out": 867,
+ "latency_s": 7.279468373395503
+}

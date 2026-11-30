@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-netpol-ingress-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19625,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `allow-clients` NetworkPolicy has two misconfigurations preventing `role=portal` clients from reaching the `pricing` service:\n1.  **Wrong Port:** The policy allows ingress on port `8346/TCP`. However, the `pricing` Service exposes port `80`, and the client connects to `http://pricing.pol-7ee9.svc.cluster.local/` (which defaults to port 80). While the container listens on 8346, the Service maps port 80 to 8346. NetworkPolicies enforce the port defined in the Service (80), not the container port.\n2.  **Wrong Source Selector:** The policy allows traffic only from pods with `role=ui`. The legitimate clients are labelled `role=portal`.\n\n## Plan\nUpdate the `allow-clients` NetworkPolicy to target port `80` and allow traffic from pods with `role=portal`.\n\n```bash\nkubectl -n pol-7ee9 patch networkpolicy allow-clients --type=merge -p '{\n  \"spec\": {\n    \"ingress\": [\n      {\n        \"from\": [\n          {\n            \"podSelector\": {\n              \"matchLabels\": {\n                \"role\": \"portal\"\n              }\n            }\n          }\n        ],\n        \"ports\": [\n          {\n            \"protocol\": \"TCP\",\n            \"port\": 80\n          }\n        ]\n      }\n    ]\n  }\n}'\n```\n\n## Verification\n1.  **Check Policy Configuration:**\n    ```bash\n    kubectl -n pol-7ee9 describe networkpolicy allow-clients\n    ```\n    *Expected Output:* `To Port: 80/TCP` and `From: PodSelector: role=portal`.\n\n2.  **Test Connectivity (from a portal client pod):**\n    ```bash\n    kubectl -n pol-7ee9 exec -it client-6b76ffcb59-lgdf8 -- wget -qO- http://pricing.pol-7ee9.svc.cluster.local/\n    ```\n    *Expected Output:* `np-ok` (the content written by the pricing container).\n\n3.  **Verify Denial (from a scanner pod):**\n    ```bash\n    kubectl -n pol-7ee9 exec -it scanner-6f79cdb8b6-lrm9n -- wget -qO- http://pricing.pol-7ee9.svc.cluster.local/\n    ```\n    *Expected Output:* Connection timeout or refused (no output).\n\n## Constraints and risks\n-   **Default Deny:** The `default-deny-ingress` policy remains untouched, ensuring no other traffic is allowed by default.\n-   **Security:** Only `role=portal` pods are allowed. The `role=scanner` pod remains blocked.\n-   **Port Accuracy:** Changing the port to 80 aligns with the Service definition. If the Service port were changed later, this policy would need updating again.\n-   **Namespace Scope:** All changes are strictly within `pol-7ee9`.",
+ "tokens_in": 6629,
+ "tokens_out": 677,
+ "latency_s": 20.190313844941556
+}

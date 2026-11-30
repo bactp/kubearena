@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-topology-spread-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18509,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster has the `sessions` Deployment pinned to a specific rack (`r1`) due to a node selector. This causes all four pods of the Deployment to run on the same worker node (`w-1`), which is not desirable. The goal is to remove this pinning and ensure an even spread of pods across racks, with no more than one pod difference between racks.\n\n## Plan\nTo achieve this, we need to remove the node selector from the Deployment and add a pod affinity or anti-affinity rule to ensure an even spread of pods. We can use a pod anti-affinity rule with a topology key of `rack` to achieve this.\n\n1. Remove the node selector from the Deployment:\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: sessions\n  namespace: spr-58bb\nspec:\n  selector:\n    matchLabels:\n      app: sessions\n  template:\n    metadata:\n      labels:\n        app: sessions\n  affinity:\n    podAntiAffinity:\n      preferredDuringSchedulingIgnoredDuringExecution:\n      - weight: 100\n        podAffinityTerm:\n          topologyKey: rack\n          labelSelector:\n            matchLabels:\n              app: sessions\n```\n2. Apply the updated Deployment configuration:\n```bash\nkubectl apply -f updated-deployment.yaml\n```\n3. Verify that the pods are rescheduled to achieve an even spread across racks.\n\n## Verification\nTo verify that the task is complete, we can run the following commands:\n```bash\nkubectl get pods -n spr-58bb -o wide\n```\nThis should show that the pods are distributed across both worker nodes (`w-1` and `w-2`) with no more than one pod difference between racks.\n\n## Constraints and risks\nThe constraints of this task are:\n\n* The `sessions` Deployment must have four replicas running.\n* The pods must be distributed across both worker nodes (`w-1` and `w-2`) with no more than one pod difference between racks.\n* The node selector must be removed from the Deployment.\n\nThe risks of this task are:\n\n* If the pod anti-affinity rule is not configured correctly, the pods may not be distributed evenly across racks.\n* If the Deployment is not updated correctly, the pods may not be rescheduled to achieve an even spread across racks.",
+ "tokens_in": 5926,
+ "tokens_out": 489,
+ "latency_s": 31.41651406046003
+}

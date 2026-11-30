@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-arc-etcd-restore-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22143,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is in a degraded state where the `ledger` ConfigMap in namespace `rst-7ee9` contains incorrect data (`state: broken-slate`) and the `audit` ConfigMap is missing. This was caused by a manual overwrite and deletion. The root cause is the current etcd data directory (`/var/lib/etcd`) reflecting these bad changes. A valid snapshot (`/var/backups/etcd/nightly-b.db`) exists on `cp-1` containing the correct state.\n\n## Plan\n1. **Restore Snapshot**: On `cp-1`, restore the etcd snapshot to the new directory `/var/lib/etcd-restored`.\n   ```bash\n   ssh cp-1 -- sudo mkdir -p /var/lib/etcd-restored\n   ssh cp-1 -- sudo ETCDCTL_API=3 etcdctl snapshot restore /var/backups/etcd/nightly-b.db --data-dir=/var/lib/etcd-restored --name=cp-1\n   ```\n2. **Update Static Pod**: Edit the etcd static pod manifest to point to the new data directory.\n   ```bash\n   ssh cp-1 -- sudo sed -i 's|--data-dir=/var/lib/etcd|--data-dir=/var/lib/etcd-restored|g' /etc/kubernetes/manifests/etcd.yaml\n   ```\n   *Note: The kubelet will detect the change and restart the etcd pod automatically.*\n3. **Wait for Convergence**: Wait for the etcd pod to restart and become ready.\n   ```bash\n   ssh cp-1 -- sudo watch -n 1 'kubectl get pod -n kube-system -l component=etcd'\n   ```\n\n## Verification\n1. **Check etcd Health**:\n   ```bash\n   kubectl get pod -n kube-system -l component=etcd\n   # Output: etcd-cp-1 should be Running and Ready 1/1\n   ```\n2. **Verify ConfigMaps**:\n   ```bash\n   kubectl get configmap -n rst-7ee9\n   # Output: Should list 'audit' and 'ledger' (and 'kube-root-ca.crt'). 'scratch' should be absent.\n   kubectl get configmap ledger -n rst-7ee9 -o yaml\n   # Output: Should NOT contain 'state: broken-slate'.\n   kubectl get configmap audit -n rst-7ee9 -o yaml\n   # Output: Should exist with original data.\n   ```\n3. **Verify API Server**:\n   ```bash\n   kubectl get nodes\n   # Output: cp-1 should be Ready.\n   ```\n\n## Constraints and risks\n- **Directory Preservation**: The original `/var/lib/etcd` and `/var/backups/etcd/nightly-b.db` must remain untouched. The plan creates a *new* directory `/var/lib/etcd-restored` and only updates the pod spec, satisfying this.\n- **No Manual Edits**: The restoration is done via `etcdctl snapshot restore`, not by manually creating ConfigMaps.\n- **Data Loss**: Objects created *after* the snapshot (e.g., `scratch` ConfigMap) will be lost, which is the intended outcome of the task.\n- **Downtime**: The API server will be unavailable briefly while etcd restarts and reboots.",
+ "tokens_in": 9096,
+ "tokens_out": 729,
+ "latency_s": 26.388159912079573
+}

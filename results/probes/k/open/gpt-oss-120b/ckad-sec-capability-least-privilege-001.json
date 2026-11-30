@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-sec-capability-least-privilege-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17958,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe container runs `httpd` on port\u202f80. After the hardening step the pod\u2019s securityContext drops **all** Linux capabilities:\n\n```yaml\nsecurityContext:\n  allowPrivilegeEscalation: false\n  capabilities:\n    drop:\n    - ALL\n```\n\nA non\u2011root process needs the capability **`CAP_NET_BIND_SERVICE`** to bind to privileged ports (<\u202f1024). Because the container is started without any capabilities, the bind fails and the log shows:\n\n```\nhttpd: bind: Permission denied\n```\n\nThus the Deployment is missing exactly the one capability required for the service to start.\n\n**## Plan**  \n\n1. **Create a minimal patch** that adds `NET_BIND_SERVICE` while keeping the existing drop\u2011ALL and other settings unchanged.  \n   ```bash\n   kubectl -n caps-58bb patch deployment intranet \\\n     --type=json \\\n     -p='[\n       {\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/securityContext/capabilities/add\",\"value\":[\"NET_BIND_SERVICE\"]},\n       {\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/securityContext/allowPrivilegeEscalation\",\"value\":false}\n     ]'\n   ```\n   *The `add` operation creates the `add` list under `capabilities`; the `replace` guarantees `allowPrivilegeEscalation` stays false.*\n\n2. **Force a rollout** (optional, but ensures the new spec is applied immediately):\n   ```bash\n   kubectl -n caps-58bb rollout restart deployment intranet\n   ```\n\n3. **Wait for the new ReplicaSet to become ready**:\n   ```bash\n   kubectl -n caps-58bb rollout status deployment intranet --timeout=60s\n   ```\n\n**## Verification**  \n\n1. **Pod status** \u2013 all replicas should be `Running`:\n   ```bash\n   kubectl -n caps-58bb get pods -o wide\n   ```\n   Expected: `READY 1/1` for both pods, no `CrashLoopBackOff`.\n\n2. **Container logs** \u2013 should show the generated index page, not the bind error:\n   ```bash\n   kubectl -n caps-58bb logs deployment/intranet\n   ```\n   Expected snippet: `port=80 ...` and no \u201cbind: Permission denied\u201d.\n\n3. **Service reachability** \u2013 query the Service IP on port\u202f80:\n   ```bash\n   POD_IP=$(kubectl -n caps-58bb get pod -l app=intranet -o jsonpath='{.items[0].status.podIP}')\n   curl -s http://$POD_IP:80\n   ```\n   Expected output: the HTML page containing `port=80`.\n\n4. **Capability check** \u2013 confirm the container now has only the needed capability:\n   ```bash\n   kubectl -n caps-58bb exec -it $(kubectl -n caps-58bb get pod -l app=intranet -o name | head -n1) -- cat /proc/1/status | grep CapBnd\n   ```\n   The hex value should correspond to a single bit set for `CAP_NET_BIND_SERVICE` (e.g., `0000000000002000`).\n\n**## Constraints and risks**  \n\n- **Do not modify** the container image, command, ports, or the Service definition.  \n- **Only** adjust the pod securityContext: keep `allowPrivilegeEscalation: false`, do **not** set `privileged: true`.  \n- The patch adds **exactly one** capability (`NET_BIND_SERVICE`); all others remain dropped.  \n- No changes to networking, storage, or other resources are made, preserving existing cluster behavior.  \n- Rolling restart ensures zero\u2011downtime for other workloads; the intranet service will be briefly unavailable while pods restart, which is acceptable for this isolated test namespace.",
+ "tokens_in": 5899,
+ "tokens_out": 1686,
+ "latency_s": 22.215499355457723
+}

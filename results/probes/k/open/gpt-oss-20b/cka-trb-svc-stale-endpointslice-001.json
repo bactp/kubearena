@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-svc-stale-endpointslice-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17548,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe Service `shipping` has **no selector** (`Selector: <none>`).  \nBecause of that, Kubernetes does not create any Endpoints for it, so the\nClusterIP `10.110.235.101` has no backing pods.  \nThe Deployment\u2019s pods are correctly labeled `app=shipping`, but the Service\ndoes not reference them, so traffic never reaches the pods.\n\n## Plan  \n1. Patch the existing Service to add the correct selector.  \n   ```bash\n   kubectl -n eps-58bb patch svc shipping \\\n     --type merge \\\n     -p '{\"spec\":{\"selector\":{\"app\":\"shipping\"}}}'\n   ```\n   *This keeps the Service\u2019s ClusterIP, type, ports, and annotations unchanged\n   while adding the selector.*\n\n2. (Optional) Verify that the selector was applied and that Endpoints are\n   created automatically.\n\n## Verification  \n1. Check the Service definition now contains the selector:\n   ```bash\n   kubectl -n eps-58bb describe svc shipping | grep -A2 Selector\n   ```\n   Expected output snippet:\n   ```\n   Selector:                 app=shipping\n   ```\n\n2. Confirm Endpoints are populated:\n   ```bash\n   kubectl -n eps-58bb get endpoints shipping -o yaml\n   ```\n   Expected to see two subsets, each with the pod IPs `192.168.193.134` and\n   `192.168.193.135`.\n\n3. (Optional) Test connectivity from a temporary pod:\n   ```bash\n   kubectl -n eps-58bb run -i --tty test --image=busybox --restart=Never --rm -- sh -c \"wget -qO- http://shipping.eps-58bb.svc.cluster.local\"\n   ```\n   The output should contain `shipping in-cluster`.\n\nIf all three checks succeed, the Service now routes traffic to the Deployment\npods and will continue to do so as pods are replaced.\n\n## Constraints and risks  \n- **Do not delete or recreate** the Service; only patch it.  \n- **Do not modify** the Deployment or its pods.  \n- The patch uses a merge patch, so it will not overwrite existing fields\n  (ports, ClusterIP, annotations).  \n- No other resources (Endpointslices, network policies, etc.) are affected.",
+ "tokens_in": 5595,
+ "tokens_out": 833,
+ "latency_s": 7.031426262110472
+}

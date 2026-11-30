@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-ippool-encap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20373,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the Calico network configuration, specifically in the `IPPool` settings. The `ipipMode` is set to `Never`, which means that Calico is not using IP-in-IP encapsulation to route traffic between nodes. Given that the underlying network only delivers packets addressed to the nodes' own IP addresses and drops IP-in-IP packets, this configuration should work. However, the readiness probes for the Calico nodes indicate that BGP is not established between the nodes, suggesting that the network is not properly configured to handle direct routing.\n\nThe root cause is likely that the `vxlanMode` is also set to `Never`, which means Calico is not using VXLAN for cross-node communication. Since the underlying network does not support IP-in-IP, and VXLAN is disabled, there is no mechanism for Calico to route traffic between nodes.\n\n## Plan\nTo resolve this issue, we need to enable VXLAN for cross-node communication while keeping the existing pod address pool and other constraints intact. This will allow Calico to use VXLAN tunnels to route traffic between nodes, bypassing the limitation of the underlying network.\n\n1. **Edit the IPPool Configuration**:\n   - Change the `vxlanMode` from `Never` to `Always`.\n\n```yaml\napiVersion: crd.projectcalico.org/v1\nkind: IPPool\nmetadata:\n  name: default-ipv4-ippool\nspec:\n  cidr: 192.168.0.0/16\n  ipipMode: Never\n  natOutgoing: true\n  nodeSelector: all()\n  vxlanMode: Always\n```\n\n2. **Apply the Updated IPPool Configuration**:\n   - Use `kubectl patch` to update the `IPPool` resource.\n\n```sh\nkubectl patch ippool.crd.projectcalico.org default-ipv4-ippool --type merge -p '{\"spec\": {\"vxlanMode\": \"Always\"}}'\n```\n\n## Verification\nAfter applying the changes, verify that the network is functioning correctly by checking the following:\n\n1. **Check Calico Node Readiness**:\n   - Ensure that the Calico nodes are ready and BGP is established.\n\n```sh\nkubectl get pods -n kube-system -o wide\n```\n\nExpected output:\n```sh\nNAME                                       READY   STATUS    RESTARTS   AGE   IP                NODE   NOMINATED NODE   READINESS GATES\ncalico-kube-controllers-5fbcd75f66-sbtfj   1/1     Running   0          85s   192.168.184.195   w-1    <none>           <none>\ncalico-node-2bpz6                          1/1     Running   0          82s   10.244.1.249      w-1    <none>           <none>\ncalico-node-59c5t                          1/1     Running   0          86s   10.244.2.156      cp-1   <none>           <none>\n```\n\n2. **Test Pod-to-Pod Communication**:\n   - Use a temporary pod to test connectivity from `cp-1` to `w-1`.\n\n```sh\nkubectl run -it --rm --image=busybox:1.36.1 test-pod --namespace=shop-58bb --command -- sh\n```\n\nInside the `test-pod`:\n```sh\nwget -qO- http://10.96.226.80:80\n```\n\nExpected output:\n```sh\nshipping-ok\n```\n\n3. **Check Network Policies**:\n   - Ensure that no network policies are blocking the communication.\n\n```sh\nkubectl get networkpolicy -n shop-58bb\n```\n\nExpected output:\n```sh\nNo resources found in shop-58bb namespace.\n```\n\n## Constraints and risks\n- **Constraints**:\n  - Do not add or delete pod address pools.\n  - Do not change the CIDR or NAT settings of the existing pod address pool.\n  - Do not edit the Calico network plugin's DaemonSet.\n  - Do not modify the Deployments or the Service.\n\n- **Risks**:\n  - Enabling VXLAN may introduce additional overhead due to tunneling, but it is necessary given the constraints of the underlying network.\n  - The change should not affect the existing pods or services, as it only modifies the network configuration for cross-node communication.\n  - Ensure that the Calico nodes are restarted gracefully to avoid any disruption in the network.",
+ "tokens_in": 6717,
+ "tokens_out": 990,
+ "latency_s": 60.503506050001306
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-gateway-canary-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23273,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe HTTPRoute `profile` in namespace `team-5687` is rejected by the Gateway `shared` with the reason `NotAllowedByListeners`. The Gateway's listener `http` is configured with `allowedRoutes.namespaces.from: \"Same\"`, which restricts route attachment to resources within the same namespace (`gateway-infra`). Since the route resides in `team-5687`, it is blocked. The platform team requires access control via the label `gateway-access=shared` rather than opening the Gateway to all namespaces.\n\n## Plan\n1. Label the namespace `team-5687` with `gateway-access=shared`.\n2. Update the Gateway `shared` in `gateway-infra` to allow routes from namespaces matching that label.\n\n**Commands:**\n```bash\n# 1. Label the team namespace\nkubectl label namespace team-5687 gateway-access=shared --overwrite\n\n# 2. Update the Gateway to allow routes from namespaces with the label\nkubectl patch gateway shared -n gateway-infra --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/listeners/0/allowedRoutes/namespaces\", \"value\": {\"from\": \"Selector\", \"selector\": {\"matchLabels\": {\"gateway-access\": \"shared\"}}}}]'\n```\n\n## Verification\n1. Check the HTTPRoute status to ensure `Accepted` is `True`:\n   ```bash\n   kubectl -n team-5687 get httproute profile -o jsonpath='{.status.parents[0].conditions[?(@.type==\"Accepted\")].status}'\n   ```\n   *Expected output:* `True`\n\n2. Verify the Gateway listener shows the route attached:\n   ```bash\n   kubectl -n gateway-infra get gateway shared -o jsonpath='{.status.listeners[0].attachedRoutes}'\n   ```\n   *Expected output:* `1`\n\n3. Test the canary traffic distribution:\n   ```bash\n   for i in {1..10}; do curl -s -o /dev/null -w \"%{http_code}\\n\" -H 'Host: profile.svc.corp.test' http://cp-1:30080/; done\n   ```\n   *Expected output:* A mix of `200` responses (approx. 80% from stable, 20% from canary, though exact distribution varies per request).\n\n## Constraints and risks\n- **Constraint:** The Gateway must not be opened to all namespaces (`from: \"All\"`). The solution uses `Selector` to strictly enforce the `gateway-access=shared` label requirement.\n- **Constraint:** The HTTPRoute, Services, and Deployments are not modified.\n- **Constraint:** Listener name, port, protocol, and hostname remain unchanged.\n- **Risk:** If the label is applied incorrectly or the Gateway patch fails, the route remains rejected. The patch command must be precise to avoid breaking the listener configuration.",
+ "tokens_in": 8085,
+ "tokens_out": 635,
+ "latency_s": 18.141496089287102
+}

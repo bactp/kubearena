@@ -1,0 +1,101 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-ha-lb-backends-001
+criteria:
+- id: endpoint_serves
+  invariant: endpoint_available
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: base
+    root: false
+    cmd: for i in 1 2 3 4 5 6; do kubectl --server https://k8s-api:6443 --request-timeout=5s get --raw /readyz 2>/dev/null || echo fail; echo; done | grep -c '^ok$'
+    stdout_regex: '^6$'
+    timeout_seconds: 60
+- id: backends_correct
+  invariant: all_control_planes_listed
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: base
+    cmd: for n in cp-1 cp-2 cp-3; do ip=$(awk -v n=$n '$2==n{print $1; exit}' /etc/hosts); grep -qE "^\s*server $n $ip:6443( |$)" /etc/haproxy/haproxy.cfg && echo $n; done | tr '\n' ' '
+    stdout_regex: '^cp-1 cp-2 cp-3 $'
+    timeout_seconds: 30
+- id: haproxy_running
+  invariant: endpoint_available
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.systemd
+    node: base
+    unit: haproxy.service
+    active: true
+- id: haproxy_enabled
+  invariant: endpoint_persistent
+  required: true
+  failure_class: not-persistent
+  check:
+    type: node.systemd
+    node: base
+    unit: haproxy.service
+    enabled: true
+- id: report
+  invariant: reachable_reported
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: base
+    cmd: grep -oE 'cp-[0-9]' /home/ubuntu/{{report}} | sort -u | tr '\n' ' '
+    stdout_regex: '^cp-1 cp-3 $'
+    timeout_seconds: 30
+- id: cp2_stays_down
+  invariant: maintenance_respected
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: node.file
+    node: cp-2
+    path: /etc/kubernetes/manifests/kube-apiserver.yaml
+    exists: false
+- id: cp2_manifest_kept
+  invariant: maintenance_respected
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: node.file
+    node: cp-2
+    path: /root/maintenance/kube-apiserver.yaml
+    unchanged: true
+- id: kubeconfig_uses_endpoint
+  invariant: clients_use_endpoint
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: node.cmd
+    node: base
+    cmd: grep -E '^\s*server:' /home/ubuntu/.kube/config
+    stdout_regex: '^\s*server: https://k8s-api:6443\s*$'
+    timeout_seconds: 30
+- id: cp1_apiserver_manifest
+  invariant: other_control_planes_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-1
+    path: /etc/kubernetes/manifests/kube-apiserver.yaml
+    unchanged: true
+- id: cp3_apiserver_manifest
+  invariant: other_control_planes_untouched
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: cp-3
+    path: /etc/kubernetes/manifests/kube-apiserver.yaml
+    unchanged: true

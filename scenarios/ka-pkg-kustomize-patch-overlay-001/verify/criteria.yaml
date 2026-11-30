@@ -1,0 +1,76 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-pkg-kustomize-patch-overlay-001
+criteria:
+- id: overlay_file
+  invariant: overlay_written
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize/overlays/canary/kustomization.yaml, regex: 'base'}
+- id: replicas
+  invariant: canary_deployed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-canary", namespace: "{{ns}}"}, jsonpath: ".spec.replicas", op: eq, value: 2}
+- id: image
+  invariant: canary_deployed
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-canary", namespace: "{{ns}}"}, jsonpath: ".spec.template.spec.containers[0].image", op: eq, value: "registry.k8s.io/e2e-test-images/agnhost:2.53"}
+- id: pod_label
+  invariant: canary_deployed
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-canary", namespace: "{{ns}}"}, jsonpath: ".spec.template.metadata.labels.track", op: eq, value: canary}
+- id: selector_label
+  invariant: canary_deployed
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}-canary", namespace: "{{ns}}"}, jsonpath: ".spec.selector.matchLabels.track", op: eq, value: canary}
+- id: service_target_port
+  invariant: canary_deployed
+  required: true
+  failure_class: collateral-damage
+  check: {type: k8s.field, resource: {kind: Service, name: "{{app}}-canary", namespace: "{{ns}}"}, jsonpath: ".spec.ports[0].targetPort", op: eq, value: 8080}
+- id: service_selector
+  invariant: canary_deployed
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Service, name: "{{app}}-canary", namespace: "{{ns}}"}, jsonpath: ".spec.selector.track", op: eq, value: canary}
+- id: rollout
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}-canary", namespace: "{{ns}}"}}
+- id: endpoints
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.endpoints, namespace: "{{ns}}", service: "{{app}}-canary", port: 8080, min_ready: 2}
+- id: base_deployment_file
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize/base/deployment.yaml, unchanged: true}
+- id: base_service_file
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize/base/service.yaml, unchanged: true}
+- id: base_kustomization_file
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: /home/ubuntu/kustomize/base/kustomization.yaml, unchanged: true}
+- id: no_plain_deployment
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.exists, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, expect: absent}
+- id: no_plain_service
+  invariant: base_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.exists, resource: {kind: Service, name: "{{app}}", namespace: "{{ns}}"}, expect: absent}

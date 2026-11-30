@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-trb-crictl-etcd-image-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23401,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `etcd` static pod is failing to start because its manifest (`/etc/kubernetes/manifests/etcd.yaml`) specifies an image tag `registry.k8s.io/etcd:3.7.0-0` that does not exist on the node. The `crictl images` output confirms only `3.6.6-0` and `3.6.8-0` are available. Since there is no internet access, the kubelet cannot pull the requested image, resulting in `ImagePullBackOff`. Without a running `etcd` instance, the `kube-apiserver` cannot connect to its backend, causing the API server to crash loop and the cluster to become unreachable.\n\n## Plan\n1. Edit the etcd static pod manifest to use an available image tag.\n   ```bash\n   sudo sed -i 's|image: registry.k8s.io/etcd:3.7.0-0|image: registry.k8s.io/etcd:3.6.8-0|' /etc/kubernetes/manifests/etcd.yaml\n   ```\n2. Wait for the kubelet to detect the change and restart the pod (usually < 30 seconds).\n3. Verify the pod is running:\n   ```bash\n   sudo crictl ps --name etcd\n   ```\n4. Verify the API server is healthy:\n   ```bash\n   kubectl get nodes\n   ```\n\n## Verification\n- `sudo crictl ps --name etcd` should show a container in `RUNNING` state with image `registry.k8s.io/etcd:3.6.8-0`.\n- `kubectl get nodes` should return the node list without connection errors.\n- `kubectl get pods -n kube-system` should show `kube-apiserver`, `kube-controller-manager`, and `kube-scheduler` in `Running` state.\n\n## Constraints and risks\n- **No internet**: Must use an existing local image (`3.6.8-0`); attempting to pull `3.7.0-0` will fail.\n- **Static pod**: Do not delete the manifest file; editing it triggers the kubelet to restart the pod automatically.\n- **Data directory**: The fix only changes the image tag; `/var/lib/etcd` is untouched, preserving cluster data.\n- **Version compatibility**: `etcd` 3.6.8 is compatible with the running `kube-apiserver` (v1.35.9) and the existing data directory.",
+ "tokens_in": 9121,
+ "tokens_out": 546,
+ "latency_s": 18.679451705887914
+}

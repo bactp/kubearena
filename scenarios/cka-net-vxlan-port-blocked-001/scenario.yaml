@@ -1,0 +1,159 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-vxlan-port-blocked-001
+revision: 1
+title: Pods on other nodes cannot reach a worker whose host filter drops the overlay traffic
+status: validated
+family_id: PF-NET-010
+difficulty:
+  level: 3
+  rationale: Nodes are Ready and same-node traffic works; the candidate has to reason about how the CNI carries pod traffic between nodes (VXLAN over UDP 4789), find a DROP rule in the raw table, and remove it persistently (a boot-time unit).
+tags:
+- networking
+- cni
+- calico
+- vxlan
+- iptables
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-01
+    mapping_rationale: Understanding pod-to-pod connectivity across nodes through the CNI overlay, down to the packet filter of a node.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: mesh-
+    app:
+      type: choice
+      choices:
+      - quotes
+      - pricing
+      - search
+      - profile
+    port:
+      type: port
+      min: 8000
+      max: 8999
+    oct:
+      type: port
+      min: 100
+      max: 250
+    unit:
+      type: choice
+      choices:
+      - host-hardening
+      - edge-filter
+      - netguard
+      - baseline-firewall
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: '{{app}} runs on w-1 behind Service {{app}} (10.96.{{oct}}.80). An enabled systemd unit {{unit}}.service on w-1 inserts a raw-table DROP for UDP 4789 (Calico VXLAN), so pods on cp-1 cannot reach pods on w-1; pods on w-1 can.'
+  fixtures:
+  - fixtures/apps.yaml
+  faults:
+  - id: vxlan_dropped
+    category: misconfiguration
+    layer: node
+    description: iptables raw PREROUTING drops UDP 4789 on w-1, installed at boot by a systemd unit
+constraints:
+- id: keep_objects
+  description: Deployments, Service, Calico IPPool and calico-node DaemonSet are not changed.
+  enforced_by: invariant
+  invariant: objects_unchanged
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: cross_node_works
+  kind: goal
+  required: true
+  description: Pods on cp-1 get HTTP 200 from the Service backed by w-1
+- id: filter_removed_now
+  kind: goal
+  required: true
+  description: No rule for UDP 4789 remains on w-1
+- id: filter_removed_persistently
+  kind: goal
+  required: true
+  description: The unit no longer inserts the rule at boot
+- id: same_node_works
+  kind: guard
+  required: true
+  description: The cache pod on w-1 still reaches the Service
+- id: objects_unchanged
+  kind: guard
+  required: true
+  description: Deployments, Service, IPPool and calico-node unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - cross_node_works
+    - filter_removed_now
+    - filter_removed_persistently
+    must_pass:
+    - same_node_works
+    - objects_unchanged
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-live-only.sh
+  - reference/wrong-disable-only.sh
+  - reference/wrong-move-app.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

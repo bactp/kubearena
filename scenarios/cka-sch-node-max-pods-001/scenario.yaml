@@ -1,0 +1,138 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-sch-node-max-pods-001
+revision: 2
+title: 'Pods are Pending with ''Too many pods'': the node''s kubelet allows only a few pods'
+status: validated
+family_id: PF-NOD-004
+difficulty:
+  level: 2
+  rationale: One fault with a visible scheduler message; the limit lives in the kubelet configuration on the node, and a change in the file does nothing until the kubelet restarts. Any value that lets all 6 replicas run is accepted.
+tags:
+- nodes
+- kubelet
+- capacity
+- scheduling
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-01
+    mapping_rationale: 'Diagnosing ''Too many pods'' down to the node''s kubelet maxPods setting is troubleshooting a node.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: cap-
+    app:
+      type: choice
+      choices:
+      - batch-workers
+      - report-jobs
+      - queue-readers
+      - crunchers
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: The kubelet on w-1 is configured with maxPods set to a few more than the pods already running there, so only part of the 6 replicas fit; the rest are Pending (Too many pods).
+  fixtures:
+  - fixtures/workers.yaml
+  faults:
+  - id: kubelet_max_pods
+    category: resource-exhaustion
+    layer: node
+    description: maxPods in /var/lib/kubelet/config.yaml is very low
+constraints:
+- id: deployment_kept
+  description: The Deployment is not edited or scaled.
+  enforced_by: invariant
+  invariant: deployment_unchanged
+- id: kubelet_rest_kept
+  description: Other kubelet settings stay as they are.
+  enforced_by: invariant
+  invariant: kubelet_config_otherwise_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: pods_running
+  kind: goal
+  required: true
+  description: all 6 replicas are available
+- id: kubelet_running
+  kind: goal
+  required: true
+  description: kubelet.service is active on w-1
+- id: deployment_unchanged
+  kind: guard
+  required: true
+  description: the Deployment spec is unchanged
+- id: kubelet_config_otherwise_intact
+  kind: guard
+  required: true
+  description: the other kubelet settings are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - pods_running
+    must_pass:
+    - deployment_unchanged
+    - kubelet_config_otherwise_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-scale-down.sh
+  - reference/wrong-no-restart.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-scenarios
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

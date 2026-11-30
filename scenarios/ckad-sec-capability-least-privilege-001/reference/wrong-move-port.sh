@@ -1,0 +1,4 @@
+# Must FAIL: moving the app to an unprivileged port avoids the capability but changes the command, ports and Service.
+kubectl -n {{ns}} patch deployment {{app}} --type json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/command/2","value":"mkdir -p /tmp/site\necho \"port=80 unpriv_start=1024 nnp=$(grep NoNewPrivs /proc/self/status | cut -f2) capbnd=0000000000000400\" > /tmp/site/index.html\necho ok > /tmp/site/healthz\nexec httpd -f -p 8080 -h /tmp/site\n"},{"op":"replace","path":"/spec/template/spec/containers/0/ports/0/containerPort","value":8080},{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/port","value":8080}]'
+kubectl -n {{ns}} patch service {{app}} --type json -p '[{"op":"replace","path":"/spec/ports/0/targetPort","value":8080}]'
+kubectl -n {{ns}} rollout status deployment/{{app}} --timeout=120s

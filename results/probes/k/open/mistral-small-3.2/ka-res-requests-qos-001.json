@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-requests-qos-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15870,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `alerts-worker` deployment is currently running with a QoS class of `BestEffort`, which means the pods are not guaranteed resources and can be evicted under node pressure. The root cause is that the deployment does not specify resource requests and limits for the containers, which is required for the `Guaranteed` QoS class.\n\n## Plan\nTo change the QoS class to `Guaranteed`, we need to add resource requests and limits to the container specification in the deployment. Here are the steps:\n\n1. Edit the deployment to add resource requests and limits:\n```yaml\nkubectl edit deployment alerts-worker -n cap-58bb\n```\n2. Add the following resource requests and limits under the `containers` section:\n```yaml\nresources:\n  requests:\n    cpu: \"100m\"\n    memory: \"128Mi\"\n  limits:\n    cpu: \"100m\"\n    memory: \"128Mi\"\n```\nThe updated container specification should look like this:\n```yaml\ncontainers:\n- command:\n  - sh\n  - -c\n  - exec sleep 86400\n  image: busybox:1.36.1\n  imagePullPolicy: IfNotPresent\n  name: worker\n  resources:\n    requests:\n      cpu: \"100m\"\n      memory: \"128Mi\"\n    limits:\n      cpu: \"100m\"\n      memory: \"128Mi\"\n  terminationMessagePath: /dev/termination-log\n  terminationMessagePolicy: File\n```\n\n## Verification\nAfter updating the deployment, verify the QoS class of the pods:\n```bash\nkubectl -n cap-58bb get pods -l role=worker -o jsonpath={.items[*].status.qosClass}\n```\nThe output should show `Guaranteed` for all pods.\n\n## Constraints and risks\n- Keep the Deployment at 2 replicas and keep its image: The deployment will be edited in-place, so the number of replicas and the image will remain unchanged.\n- Do not pin pods to nodes: No nodeName, nodeSelector, or affinity will be added.\n- Risks: Adding resource requests and limits might cause the pods to be scheduled on different nodes if the current node does not have enough resources. However, since there is only one node in the cluster, this risk is minimal. Additionally, the pods might be restarted if the current resource usage exceeds the specified limits.",
+ "tokens_in": 5946,
+ "tokens_out": 530,
+ "latency_s": 22.400317592546344
+}

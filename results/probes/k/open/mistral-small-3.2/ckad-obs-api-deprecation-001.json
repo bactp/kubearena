@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-obs-api-deprecation-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23676,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe ConfigMap `release-manifests` in namespace `migr-7de9` contains manifests with outdated `apiVersion` values that are no longer supported by the current Kubernetes cluster. Specifically:\n- `cronjob.yaml` uses `batch/v1beta1` instead of `batch/v1`.\n- `hpa.yaml` uses `autoscaling/v2beta2` instead of `autoscaling/v2`.\n- `pdb.yaml` uses `policy/v1beta1` instead of `policy/v1`.\n- `role.yaml` uses `rbac.authorization.k8s.io/v1beta1` instead of `rbac.authorization.k8s.io/v1`.\n\n## Plan\nUpdate the `apiVersion` values in the ConfigMap `release-manifests` to the supported versions:\n1. Change `batch/v1beta1` to `batch/v1` in `cronjob.yaml`.\n2. Change `autoscaling/v2beta2` to `autoscaling/v2` in `hpa.yaml`.\n3. Change `policy/v1beta1` to `policy/v1` in `pdb.yaml`.\n4. Change `rbac.authorization.k8s.io/v1beta1` to `rbac.authorization.k8s.io/v1` in `role.yaml`.\n\nThe updated ConfigMap manifest:\n```yaml\napiVersion: v1\ndata:\n  cronjob.yaml: |\n    apiVersion: batch/v1\n    kind: CronJob\n    metadata: {name: report, namespace: \"migr-7de9\"}\n    spec:\n      schedule: \"0 3 * * *\"\n      jobTemplate:\n        spec:\n          template:\n            spec:\n              restartPolicy: Never\n              containers: [{name: r, image: \"busybox:1.36.1\", command: [echo, done]}]\n  hpa.yaml: |\n    apiVersion: autoscaling/v2\n    kind: HorizontalPodAutoscaler\n    metadata: {name: web, namespace: \"migr-7de9\"}\n    spec:\n      scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}\n      minReplicas: 2\n      maxReplicas: 5\n      metrics:\n      - type: Resource\n        resource:\n          name: cpu\n          target: {type: Utilization, averageUtilization: 70}\n  pdb.yaml: |\n    apiVersion: policy/v1\n    kind: PodDisruptionBudget\n    metadata: {name: web, namespace: \"migr-7de9\"}\n    spec:\n      minAvailable: 1\n      selector: {matchLabels: {app: web}}\n  role.yaml: |\n    apiVersion: rbac.authorization.k8s.io/v1\n    kind: Role\n    metadata: {name: web-reader, namespace: \"migr-7de9\"}\n    rules:\n    - {apiGroups: [\"\"], resources: [pods, configmaps], verbs: [get, list, watch]}\nkind: ConfigMap\nmetadata:\n  annotations:\n    kubectl.kubernetes.io/last-applied-configuration: |\n      {\"apiVersion\":\"v1\",\"data\":{\"cronjob.yaml\":\"apiVersion: batch/v1\\nkind: CronJob\\nmetadata: {name: report, namespace: \\\"migr-7de9\\\"}\\nspec:\\n  schedule: \\\"0 3 * * *\\\"\\n  jobTemplate:\\n    spec:\\n      template:\\n        spec:\\n          restartPolicy: Never\\n          containers: [{name: r, image: \\\"busybox:1.36.1\\\", command: [echo, done]}]\\n\",\"hpa.yaml\":\"apiVersion: autoscaling/v2\\nkind: HorizontalPodAutoscaler\\nmetadata: {name: web, namespace: \\\"migr-7de9\\\"}\\nspec:\\n  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}\\n  minReplicas: 2\\n  maxReplicas: 5\\n  metrics:\\n  - type: Resource\\n    resource:\\n      name: cpu\\n      target: {type: Utilization, averageUtilization: 70}\\n\",\"pdb.yaml\":\"apiVersion: policy/v1\\nkind: PodDisruptionBudget\\nmetadata: {name: web, namespace: \\\"migr-7de9\\\"}\\nspec:\\n  minAvailable: 1\\n  selector: {matchLabels: {app: web}}\\n\",\"role.yaml\":\"apiVersion: rbac.authorization.k8s.io/v1\\nkind: Role\\nmetadata: {name: web-reader, namespace: \\\"migr-7de9\\\"}\\nrules:\\n- {apiGroups: [\\\"\\\"], resources: [pods, configmaps], verbs: [get, list, watch]}\\n\"},\"kind\":\"ConfigMap\",\"metadata\":{\"annotations\":{},\"name\":\"release-manifests\",\"namespace\":\"migr-7de9\"}}\n  creationTimestamp: \"2026-11-11T09:52:03Z\"\n  name: release-manifests\n  namespace: migr-7de9\n  resourceVersion: \"1815\"\n  uid: d2241488-b40e-4c01-b569-abfb4d2c86b0\n```\n\n## Verification\nTo verify the changes, run:\n```sh\nkubectl -n migr-7de9 get configmap release-manifests -o yaml\n```\nThe output should show the updated `apiVersion` values in the data section of the ConfigMap.\n\n## Constraints and risks\n- Only the `apiVersion` values in the manifests should be changed; the rest of the manifest content must remain unchanged.\n- The manifests do not need to be applied; only the ConfigMap needs to be updated.\n- Ensure that the new `apiVersion` values are supported by the current Kubernetes cluster version.\n- The task must not disrupt any existing resources or configurations in the cluster.",
+ "tokens_in": 7567,
+ "tokens_out": 1305,
+ "latency_s": 55.56211890745908
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-cross-namespace-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18810,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `orders` service (port 80, target port 8507) in namespace `core-58bb` is restricted by a `default-deny-ingress` policy. The existing `allow-same-namespace` policy only permits ingress traffic on port 8507 from pods within the same namespace (`podSelector: {}`). \n\nTo allow the `core-58bb-partner` namespace to access the service, a new NetworkPolicy (or an update to the existing one) is required. Since the `core-58bb-partner` namespace has the label `kubernetes.io/metadata.name=core-58bb-partner`, we can use a `namespaceSelector` to grant access.\n\n## Plan\nI will create a new NetworkPolicy named `allow-partner-namespace` in the `core-58bb` namespace. This policy will specifically target pods with the label `app=orders` and allow ingress traffic on port 8507 from any pod located in the namespace labeled `kubernetes.io/metadata.name=core-58bb-partner`.\n\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-partner-namespace\n  namespace: core-58bb\nspec:\n  podSelector:\n    matchLabels:\n      app: orders\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - namespaceSelector:\n        matchLabels:\n          kubernetes.io/metadata.name: core-58bb-partner\n    ports:\n    - protocol: TCP\n      port: 8507\n```\n\nCommand: `kubectl apply -f partner-policy.yaml`\n\n## Verification\n1. **Test access from partner namespace**: Run a curl command from a pod in `core-58bb-partner` to `http://orders.core-58bb.svc.cluster.local/`. It should return `core-ok`.\n2. **Test access from other namespace**: Run a curl command from a pod in `core-58bb-other`. It should timeout/fail.\n3. **Test access from same namespace**: Run a curl command from a pod in `core-58bb`. It should return `core-ok`.\n4. **Verify policy existence**: `kubectl get netpol -n core-58bb` should show `allow-partner-namespace`.\n\n## Constraints and risks\n- **Default Deny**: Must not delete `default-deny-ingress`.\n- **Same Namespace**: Must not modify `allow-same-namespace` in a way that breaks internal communication.\n- **Isolation**: Must not use a broad `namespaceSelector` (like `{}`) that would allow `core-58bb-other` or other namespaces to connect.\n- **Port**: Must target port 8507 (the container port), as NetworkPolicies apply to the pod's port, not the Service's virtual port (80).",
+ "tokens_in": 6403,
+ "tokens_out": 655,
+ "latency_s": 37.5017096856609
+}

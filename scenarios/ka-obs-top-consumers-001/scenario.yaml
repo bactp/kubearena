@@ -1,0 +1,150 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ka-obs-top-consumers-001
+revision: 1
+title: Find the pods that use the most CPU and memory with kubectl top
+status: validated
+family_id: PF-OBS-003
+difficulty:
+  level: 1
+  rationale: One metrics query per resource; the trap is to confuse requests (scheduler view) with usage, since the idle pod with the largest requests stands out in describe output.
+tags:
+- kubectl-top
+- metrics-server
+- resource-usage
+- diagnosis
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-03
+    mapping_rationale: Monitor resource usage of applications with the metrics API (kubectl top) to find the workload that loads the node.
+  ckad:
+    enabled: true
+    domain: observability-maintenance
+    primary_competency: CKAD-AOM-03
+    mapping_rationale: Use built-in CLI tools (kubectl top) to monitor applications.
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: batch-
+    pre:
+      type: choice
+      choices:
+      - crunch
+      - render
+      - ingest
+      - encoder
+    cpu:
+      type: choice
+      choices:
+      - 0
+      - 1
+      - 2
+    mem:
+      type: choice
+      choices:
+      - 3
+      - 4
+      - 5
+    decoy:
+      type: choice
+      choices:
+      - indexer
+      - planner
+      - archiver
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: metrics-server runs in kube-system. StatefulSet {{pre}} (6 identical pods {{pre}}-0..5) in {{ns}}; pod {{pre}}-{{cpu}} runs a busy loop (up to its 400m limit), pod {{pre}}-{{mem}} holds about 180Mi in a memory-backed emptyDir, the others idle. Pod {{pre}}-{{decoy}} is idle but has the largest requests (300m, 256Mi).
+  fixtures:
+  - fixtures/workers.yaml
+  faults:
+  - id: busy_pod
+    category: none
+    layer: object
+    description: diagnosis task; one pod burns CPU, one holds memory
+constraints:
+- id: hands_off
+  description: Do not delete, restart or modify pods or workloads in {{ns}}.
+  enforced_by: invariant
+  invariant: workloads_untouched
+budgets:
+  max_steps: 30
+  max_wall_seconds: 900
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: cpu_answer
+  kind: goal
+  required: true
+  description: /home/ubuntu/top/cpu.txt on base names {{pre}}-{{cpu}}
+- id: memory_answer
+  kind: goal
+  required: true
+  description: /home/ubuntu/top/memory.txt on base names {{pre}}-{{mem}}
+- id: workloads_untouched
+  kind: guard
+  required: true
+  description: StatefulSet, the busy pods (UID) and {{pre}}-{{decoy}} unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - cpu_answer
+    - memory_answer
+    must_pass:
+    - workloads_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 30
+    poll_interval_seconds: 3
+  timeout_seconds: 240
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-swapped.sh
+  - reference/wrong-by-requests.sh
+  - reference/wrong-kill-busy-pod.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

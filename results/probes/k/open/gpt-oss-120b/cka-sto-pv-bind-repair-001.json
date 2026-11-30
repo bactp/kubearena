@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-pv-bind-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18669,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- The PVC `datalake\u2011claim` requests **2\u202fGi** in storage class **tier1**.  \n- The only matching PV (`datalake\u2011vol`) is **1\u202fGi**, has storage class **archive**, and therefore cannot satisfy the claim.  \n- Because the requested storage class **tier1** does not exist, the controller falls back to dynamic provisioning and emits `ProvisioningFailed: storageclass.storage.k8s.io \"tier1\" not found`.  \n- The root cause is a static PV that does not match the PVC\u2019s size and storage\u2011class name.\n\n**## Plan**  \n1. **Delete the mismatching PV** (it is `Available` and not bound, so safe).  \n   ```bash\n   kubectl delete pv datalake-vol\n   ```\n2. **Re\u2011create the PV with the correct attributes** (size\u202f\u2265\u202f2\u202fGi, storageClassName\u202f=\u202ftier1, same hostPath).  \n   ```yaml\n   cat <<'EOF' | kubectl apply -f -\n   apiVersion: v1\n   kind: PersistentVolume\n   metadata:\n     name: datalake-vol\n   spec:\n     capacity:\n       storage: 2Gi               # matches PVC request\n     accessModes:\n     - ReadWriteOnce\n     storageClassName: tier1      # matches PVC\n     volumeMode: Filesystem\n     persistentVolumeReclaimPolicy: Retain\n     hostPath:\n       path: /tmp/kubearena/bind-58bb/vol\n       type: DirectoryOrCreate\n   EOF\n   ```\n3. **Wait for the PVC to bind** (the controller will automatically bind the newly\u2011created PV).  \n   ```bash\n   kubectl -n bind-58bb wait --for=condition=Bound pvc/datalake-claim --timeout=30s\n   ```\n\n**## Verification**  \n- Verify the claim is bound to the corrected PV:  \n  ```bash\n  kubectl -n bind-58bb get pvc datalake-claim -o wide\n  # Expected: STATUS = Bound, VOLUME = datalake-vol\n  ```\n- Verify the pod starts and becomes ready:  \n  ```bash\n  kubectl -n bind-58bb get pod -l app=datalake -w\n  # Expected: STATUS = Running, READY = 1/1\n  ```\n- Optionally, check the PV details:  \n  ```bash\n  kubectl get pv datalake-vol -o yaml | grep -E 'storageClassName|storage:'\n  # Should show storageClassName: tier1 and storage: 2Gi\n  ```\n\n**## Constraints and risks**  \n- **Do not modify or delete** the PVC `datalake-claim`; it must remain unchanged.  \n- **Do not delete** the `datalake` Deployment or its pods.  \n- Deleting the PV removes only the static hostPath definition; no data is lost because the claim was never bound.  \n- The new PV must retain the same `hostPath` so any future data written by the application persists on the same node path.  \n- All actions are performed while the cluster is otherwise healthy; no impact on other namespaces or resources.",
+ "tokens_in": 5943,
+ "tokens_out": 1436,
+ "latency_s": 19.17611060384661
+}

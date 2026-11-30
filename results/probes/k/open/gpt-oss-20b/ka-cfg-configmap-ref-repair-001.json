@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-cfg-configmap-ref-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23809,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe pods fail with **CreateContainerConfigError** because the Deployment references a non\u2011existent key in the ConfigMap:\n\n```\nenv:\n- name: SETTING\n  valueFrom:\n    configMapKeyRef:\n      key: LOG_LEVEL   # <-- wrong key\n      name: resizer-settings\n```\n\nThe ConfigMap `resizer-settings` contains the key `log_level` (lower\u2011case).  \nKubernetes cannot resolve `LOG_LEVEL`, so the pod creation aborts.\n\n## Plan  \n1. Patch the Deployment to use the correct key (`log_level`).  \n2. Let the ReplicaSet roll out the updated pods; the old pods will be terminated automatically.\n\n```bash\n# 1. Patch the Deployment env key\nkubectl -n cfg-5687 patch deployment resizer \\\n  --type=json \\\n  -p='[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/env/0/valueFrom/configMapKeyRef/key\",\"value\":\"log_level\"}]'\n\n# 2. Verify rollout status\nkubectl -n cfg-5687 rollout status deployment/resizer\n```\n\n*No changes are made to the ConfigMap or to the literal values; only the Deployment spec is updated.*\n\n## Verification  \n```bash\n# Check that the Deployment has the correct env key\nkubectl -n cfg-5687 get deployment resizer -o yaml | grep -A3 'env:'\n```\nExpected snippet:\n\n```\nenv:\n- name: SETTING\n  valueFrom:\n    configMapKeyRef:\n      key: log_level\n      name: resizer-settings\n- name: MODE\n  valueFrom:\n    configMapKeyRef:\n      key: mode\n      name: resizer-settings\n```\n\n```bash\n# Ensure pods are running\nkubectl -n cfg-5687 get pods\n```\nAll pods should show `READY 1/1` and `STATUS Running`.\n\n```bash\n# Test the service\ncurl http://resizer.cfg-5687.svc.cluster.local/\n```\nThe response should be `warn stream` (or the current values of `log_level` and `mode`).\n\n## Constraints and risks  \n- **Do not modify** the `resizer-settings` ConfigMap values.  \n- **Do not copy** the values into the Deployment as literals.  \n- Only the Deployment spec is changed; the ConfigMap remains untouched.  \n- The patch is idempotent and safe; it only updates the key reference.",
+ "tokens_in": 7517,
+ "tokens_out": 939,
+ "latency_s": 7.953905276954174
+}

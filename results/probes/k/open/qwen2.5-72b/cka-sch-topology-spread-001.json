@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-topology-spread-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18509,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that the `sessions` Deployment in the `spr-58bb` namespace is pinned to the `rack=r1` label using a node selector. This causes all four replicas to be scheduled on the same worker node (`w-1`). The task requires removing this pinning and ensuring an even spread of pods across the racks, with the number of pods in any rack differing by no more than one. Additionally, if the rule cannot be satisfied, the pod should remain unscheduled.\n\n## Plan\n1. **Remove Node Selector**: Update the `sessions` Deployment to remove the `nodeSelector` field.\n2. **Add Pod Anti-Affinity**: Add pod anti-affinity rules to ensure that the scheduler spreads the pods evenly across the racks.\n\n### Manifest for Updating the Deployment\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: sessions\n  namespace: spr-58bb\nspec:\n  replicas: 4\n  selector:\n    matchLabels:\n      app: sessions\n  strategy:\n    type: Recreate\n  template:\n    metadata:\n      labels:\n        app: sessions\n    spec:\n      containers:\n      - command:\n        - sh\n        - -c\n        - mkdir -p /tmp/w && echo ok > /tmp/w/index.html && exec httpd -f -p 8507 -h /tmp/w\n        image: busybox:1.36.1\n        imagePullPolicy: IfNotPresent\n        name: web\n        readinessProbe:\n          failureThreshold: 3\n          periodSeconds: 2\n          successThreshold: 1\n          tcpSocket:\n            port: 8507\n          timeoutSeconds: 1\n        resources: {}\n        terminationMessagePath: /dev/termination-log\n        terminationMessagePolicy: File\n      affinity:\n        podAntiAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n          - labelSelector:\n              matchExpressions:\n              - key: app\n                operator: In\n                values:\n                - sessions\n            topologyKey: rack\n      dnsPolicy: ClusterFirst\n      restartPolicy: Always\n      schedulerName: default-scheduler\n      securityContext: {}\n      terminationGracePeriodSeconds: 30\n```\n\n### Commands to Apply the Changes\n```sh\nkubectl apply -f updated-deployment.yaml -n spr-58bb\n```\n\n## Verification\n1. **Check the Updated Deployment**:\n   ```sh\n   kubectl get deployment sessions -n spr-58bb -o yaml\n   ```\n   The output should show that the `nodeSelector` field is removed and the `affinity` field is added with the specified pod anti-affinity rules.\n\n2. **Check Pod Distribution**:\n   ```sh\n   kubectl get pods -n spr-58bb -o wide\n   ```\n   The output should show that the four replicas are distributed across the two worker nodes (`w-1` and `w-2`) with no more than one pod difference between the racks.\n\n## Constraints and Risks\n- **Constraints**:\n  - The number of pods in any rack must never differ by more than one.\n  - A pod must stay unscheduled rather than break the even spread rule.\n  - All four replicas must be running after the changes.\n\n- **Risks**:\n  - Removing the node selector and adding pod anti-affinity could temporarily cause pods to be unscheduled if the scheduler cannot find suitable nodes.\n  - Ensure that the worker nodes have sufficient resources to accommodate the pods.\n  - The `Recreate` strategy will terminate all existing pods before creating new ones, which might cause downtime for the application. Consider changing the strategy to `RollingUpdate` if downtime is unacceptable.",
+ "tokens_in": 6465,
+ "tokens_out": 788,
+ "latency_s": 55.149597348994575
+}

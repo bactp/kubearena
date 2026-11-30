@@ -1,0 +1,138 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-calico-global-policy-001
+criteria:
+- id: frontend_reaches_app
+  invariant: same_namespace_allowed
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: net.http
+    from: {namespace: '{{ns}}', labels: {app: frontend}}
+    url: http://{{app}}.{{ns}}.svc.cluster.local/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 3
+    timeout_seconds: 3
+- id: reports_reaches_app
+  invariant: batch_namespace_allowed
+  required: true
+  settle: true
+  failure_class: partial-configuration
+  check:
+    type: net.http
+    from: {namespace: '{{ns}}-batch', labels: {app: reports}}
+    url: http://{{app}}.{{ns}}.svc.cluster.local/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 3
+    timeout_seconds: 3
+- id: visitor_blocked
+  invariant: guests_blocked
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: net.http
+    from: {namespace: '{{ns}}-guest', labels: {app: visitor}}
+    url: http://{{app}}.{{ns}}.svc.cluster.local/
+    expect: blocked
+    attempts: 2
+    timeout_seconds: 3
+- id: probe_reaches_app
+  invariant: others_allowed
+  required: true
+  settle: true
+  failure_class: collateral-damage
+  check:
+    type: net.http
+    from: {namespace: ka-probe}
+    url: http://{{app}}.{{ns}}.svc.cluster.local/
+    expect: reachable
+    status: 200
+    body_regex: ^{{app}}-ok\s*$
+    attempts: 2
+    timeout_seconds: 3
+- id: policy_identity
+  invariant: policy_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: globalnetworkpolicies.crd.projectcalico.org, name: isolate-guests}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.selector, .spec.types]
+    baseline: post-setup
+- id: calico_node_unchanged
+  invariant: policy_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: DaemonSet, name: calico-node, namespace: kube-system}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template.spec]
+    baseline: post-setup
+- id: namespace_labels_kept
+  invariant: workloads_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Namespace, selector: 'kubernetes.io/metadata.name in ({{ns}},{{ns}}-batch,{{ns}}-guest)'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .metadata.labels]
+    baseline: post-setup
+- id: app_unchanged
+  invariant: workloads_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template, .spec.replicas]
+    baseline: post-setup
+- id: clients_unchanged
+  invariant: workloads_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: frontend, namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template]
+    baseline: post-setup
+- id: guest_client_unchanged
+  invariant: workloads_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, namespace: '{{ns}}-guest'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template, .spec.replicas]
+    baseline: post-setup
+- id: batch_client_unchanged
+  invariant: workloads_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Deployment, name: reports, namespace: '{{ns}}-batch'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec.template]
+    baseline: post-setup
+- id: service_unchanged
+  invariant: workloads_kept
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Service, name: '{{app}}', namespace: '{{ns}}'}
+    scope: jsonpaths
+    jsonpaths: [.metadata.uid, .spec]
+    baseline: post-setup

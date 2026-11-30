@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-cfg-subpath-refresh-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17074,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `landing-page` ConfigMap in namespace `pub-7ee9` contains the value `beta preview` for the key `index.html`. This is mounted into the `landing` pods at `/www/index.html`. \n\nCrucially, the Deployment uses `subPath` to mount the specific key `index.html`. In Kubernetes, volumes mounted using `subPath` do not automatically update when the underlying ConfigMap is changed. To apply the new content, the pods must be restarted.\n\n## Plan\n1. Update the `landing-page` ConfigMap to change the content of `index.html` to `summer sale`.\n2. Trigger a rolling restart of the `landing` deployment to ensure the new ConfigMap data is mounted into the pods.\n\n```bash\n# Update the ConfigMap\nkubectl patch configmap landing-page -n pub-7ee9 --type merge -p '{\"data\":{\"index.html\":\"summer sale\"}}'\n\n# Restart the deployment to pick up the change (since subPath is used)\nkubectl rollout restart deployment landing -n pub-7ee9\n```\n\n## Verification\n1. Verify the ConfigMap contains the correct value:\n   `kubectl get configmap landing-page -n pub-7ee9 -o jsonpath='{.data.index\\.html}'`\n   Expected output: `summer sale`\n2. Verify the running pods are serving the new content by querying the service:\n   `kubectl exec -n pub-7ee9 deploy/landing -- wget -qO- --spider http://localhost:8285` (or using a probe pod)\n   Alternatively, check the pod logs or use a temporary pod to curl the service:\n   `kubectl run curl-test --image=curlimages/curl -n pub-7ee9 --rm -i --tty -- curl http://landing`\n   Expected output: `summer sale`\n\n## Constraints and risks\n- **Constraint**: The existing ConfigMap must be kept; `kubectl patch` or `kubectl edit` satisfies this.\n- **Risk**: A rolling restart will cause pods to be replaced. Since the deployment has 2 replicas and a `RollingUpdate` strategy, availability will be maintained.\n- **Risk**: Using `subPath` prevents automatic updates, making the `rollout restart` mandatory for the change to take effect.",
+ "tokens_in": 6056,
+ "tokens_out": 504,
+ "latency_s": 27.97288828715682
+}

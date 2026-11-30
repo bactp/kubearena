@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-ha-rejoin-control-plane-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23678,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe control plane node `cp-3` was reset and its etcd member was removed, leaving the cluster with only two etcd members and two API servers. The bootstrap tokens have expired, and the control-plane certificates uploaded at install time are gone from the cluster. The workload `search` in namespace `ha-58bb` is running, with one pod scheduled on `cp-3`.\n\n## Plan\n1. **Create a new bootstrap token** with a short expiration time using `kubeadm token create` on `cp-1`.\n2. **Join `cp-3` back to the cluster** as a control-plane node using `kubeadm join` with the new token and the control-plane certificates distributed by `kubeadm`.\n3. **Verify the cluster state** to ensure `cp-3` is back as a control-plane node with etcd and API server running.\n\n## Verification\n1. **Check the node status** to ensure `cp-3` is `Ready` and has the `control-plane` role:\n   ```sh\n   kubectl get nodes -o wide\n   ```\n   Expected output should show `cp-3` with `STATUS` as `Ready` and `ROLES` as `control-plane`.\n\n2. **Check the etcd members** to ensure `cp-3` is part of the etcd cluster:\n   ```sh\n   kubectl get pods -n kube-system -o wide | grep etcd\n   ```\n   Expected output should show `etcd-cp-3` with `STATUS` as `Running`.\n\n3. **Check the API server pods** to ensure `kube-apiserver-cp-3` is running:\n   ```sh\n   kubectl get pods -n kube-system -o wide | grep kube-apiserver\n   ```\n   Expected output should show `kube-apiserver-cp-3` with `STATUS` as `Running`.\n\n4. **Check the workload `search`** to ensure it is still running:\n   ```sh\n   kubectl get pods -n ha-58bb -o wide\n   ```\n   Expected output should show both pods of the `search` deployment with `STATUS` as `Running`.\n\n## Constraints and risks\n- **Constraints**:\n  - The workload `search` in namespace `ha-58bb` must keep running.\n  - Use a bootstrap token that expires.\n  - Let `kubeadm` distribute the control-plane certificates instead of copying them by hand.\n- **Risks**:\n  - If the bootstrap token is not created correctly, `cp-3` may not join the cluster.\n  - If the `kubeadm join` command fails, `cp-3` may not be properly reintegrated into the control plane.\n  - If the etcd member is not properly re-added, the etcd cluster may become unstable.",
+ "tokens_in": 9292,
+ "tokens_out": 607,
+ "latency_s": 25.866486931219697
+}

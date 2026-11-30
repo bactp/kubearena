@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-gateway-path-header-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18706,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n- The cluster has a `GatewayClass` named **traefik** and a running Traefik pod, but no `Gateway` or `HTTPRoute` objects have been created in namespace `shop\u20114768`.  \n- Without a `Gateway` the listener on port **8000** (exposed externally as node\u2011port **30080**) is not bound to any hostname, and without an `HTTPRoute` traffic cannot be routed to the two services.  \n- Therefore the required routing logic (path\u2011prefix\u202f`/api`, header\u202f`X\u2011Client: kiosk`, default) is missing.\n\n**## Plan**  \n\n1. **Create the Gateway** \u2013 a single HTTP listener on port\u202f8000 that only accepts the hostname `store.corp.test`.  \n\n```yaml\napiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata:\n  name: edge\n  namespace: shop-4768\nspec:\n  gatewayClassName: traefik\n  listeners:\n  - name: web               # arbitrary name\n    protocol: HTTP\n    port: 8000\n    hostname: store.corp.test\n```\n\n2. **Create the HTTPRoute** \u2013 three routing rules, evaluated in order.  \n   - Rule\u202f1 matches **either** the header `X-Client: kiosk` **or** a path that starts with `/api` and forwards to `music\u2011api`.  \n   - Rule\u202f2 is a catch\u2011all that forwards everything else to `music\u2011web`.  \n\n```yaml\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: music-routes\n  namespace: shop-4768\nspec:\n  parentRefs:\n  - name: edge               # attaches to the Gateway above\n    namespace: shop-4768\n  hostnames:\n  - store.corp.test\n  rules:\n  # 1\ufe0f\u20e3 API traffic (path /api) OR kiosk clients (header)\n  - matches:\n    - path:\n        type: PathPrefix\n        value: /api\n    - headers:\n        - name: X-Client\n          value: kiosk\n    forwardTo:\n    - serviceName: music-api\n      port: 8080\n  # 2\ufe0f\u20e3 Default web traffic\n  - forwardTo:\n    - serviceName: music-web\n      port: 80\n```\n\n3. **Apply the manifests**  \n\n```bash\ncat <<'EOF' > gateway.yaml\napiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata:\n  name: edge\n  namespace: shop-4768\nspec:\n  gatewayClassName: traefik\n  listeners:\n  - name: web\n    protocol: HTTP\n    port: 8000\n    hostname: store.corp.test\nEOF\n\ncat <<'EOF' > httproute.yaml\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: music-routes\n  namespace: shop-4768\nspec:\n  parentRefs:\n  - name: edge\n    namespace: shop-4768\n  hostnames:\n  - store.corp.test\n  rules:\n  - matches:\n    - path:\n        type: PathPrefix\n        value: /api\n    - headers:\n        - name: X-Client\n          value: kiosk\n    forwardTo:\n    - serviceName: music-api\n      port: 8080\n  - forwardTo:\n    - serviceName: music-web\n      port: 80\nEOF\n\nkubectl apply -f gateway.yaml\nkubectl apply -f httproute.yaml\n```\n\n**## Verification**  \n\n```bash\n# 1\ufe0f\u20e3 API path \u2192 music\u2011api\ncurl -s -H 'Host: store.corp.test' http://cp-1:30080/api/orders/7\n# Expected output: the pod name of music\u2011api (e.g. music-api-566f877f9-7l5nc)\n\n# 2\ufe0f\u20e3 Header kiosk \u2192 music\u2011api (any path)\ncurl -s -H 'Host: store.corp.test' -H 'X-Client: kiosk' http://cp-1:30080/any/thing\n# Expected output: pod name of music\u2011api\n\n# 3\ufe0f\u20e3 Default \u2192 music\u2011web\ncurl -s -H 'Host: store.corp.test' http://cp-1:30080/\n# Expected output: pod name of music\u2011web (e.g. music-web-785cffc875-hnhpz)\n```\n\nSuccessful responses from the correct pods confirm that the Gateway is listening on port\u202f8000 (node\u2011port\u202f30080) for `store.corp.test` and that the HTTPRoute routing rules work as required.\n\n**## Constraints and Risks**  \n\n- **Do not modify** the existing `Service`, `Deployment`, or any other workload objects.  \n- Use only **Gateway API** resources (`Gateway`, `HTTPRoute`) \u2013 no Ingress or additional Service changes.  \n- The manifests must be applied in the `shop-4768` namespace; other namespaces remain untouched.  \n- If Traefik is not yet Ready (its readiness probe is failing), the routing will become active once the pod becomes Ready; the manifests themselves do not affect Traefik\u2019s health.  \n- All changes are additive; they will not disrupt the existing cluster networking or other workloads.",
+ "tokens_in": 5717,
+ "tokens_out": 1712,
+ "latency_s": 18.690029621124268
+}

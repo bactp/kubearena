@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-extension-interfaces-report-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12395,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe required ConfigMap `cluster-interfaces` is missing from the `ifc-7de9` namespace. Based on the captured state:\n- `runtime`: `containerd://2.2.1` (from `kubectl get nodes -o wide`)\n- `cni`: `calico-node` (from `kubectl -n kube-system get daemonsets`)\n- `provisioner`: `rancher.io/local-path` (from `kubectl get storageclass`)\n- `kubelet`: `v1.35.9` (from `kubectl get nodes -o wide`)\n\n## Plan\nCreate the ConfigMap in the `ifc-7de9` namespace using the identified values.\n\n```bash\nkubectl create configmap cluster-interfaces \\\n  -n ifc-7de9 \\\n  --from-literal=runtime=\"containerd://2.2.1\" \\\n  --from-literal=cni=\"calico-node\" \\\n  --from-literal=provisioner=\"rancher.io/local-path\" \\\n  --from-literal=kubelet=\"v1.35.9\"\n```\n\n## Verification\nRun the following command to verify the ConfigMap exists and contains the correct keys and values:\n\n```bash\nkubectl get configmap cluster-interfaces -n ifc-7de9 -o yaml\n```\n\n**Expected Output:**\nThe `data` section should contain:\n- `runtime: containerd://2.2.1`\n- `cni: calico-node`\n- `provisioner: rancher.io/local-path`\n- `kubelet: v1.35.9`\n\n## Constraints and risks\n- **Namespace**: Must be created in `ifc-7de9`.\n- **Immutability**: No changes must be made to the `kube-system` namespace.\n- **Accuracy**: The `runtime` value must be the exact string reported by the node (`containerd://2.2.1`), not just the runtime name.",
+ "tokens_in": 4696,
+ "tokens_out": 446,
+ "latency_s": 23.603856946341693
+}

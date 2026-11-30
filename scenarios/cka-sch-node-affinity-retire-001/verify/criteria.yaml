@@ -1,0 +1,61 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-sch-node-affinity-retire-001
+criteria:
+- id: placed_on_allowed_nodes
+  invariant: pods_placed
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.placement, namespace: "{{ns}}", selector: "app={{app}}", min_pods: 3, node_selector: "pool={{pool}},hwgen!=gen1", mode: within}
+- id: rollout_done
+  invariant: pods_placed
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+- id: required_affinity_present
+  invariant: rules_as_affinity
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[*]', op: regex, value: "'pool'"}
+- id: every_term_excludes_gen1
+  invariant: rules_as_affinity
+  required: true
+  failure_class: wrong-target
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[*]', op: regex, value: "'hwgen'"}
+- id: preferred_ssd_weight
+  invariant: rules_as_affinity
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution[?(@.weight=={{weight}})].preference', op: regex, value: "'disktype'.*'ssd'", all_items: false}
+- id: no_node_selector
+  invariant: rules_as_affinity
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.nodeSelector', op: absent}
+- id: no_node_name
+  invariant: rules_as_affinity
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.nodeName', op: absent}
+- id: replicas_three
+  invariant: pods_placed
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.replicas', op: eq, value: 3}
+- id: node_labels_kept
+  invariant: node_labels_unchanged
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource: {kind: Node}
+    scope: jsonpaths
+    jsonpaths: [".metadata.labels"]
+    baseline: post-setup
+- id: one_gen1_node
+  invariant: node_labels_unchanged
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.count, resource: {kind: Node, selector: "hwgen=gen1"}, op: eq, value: 1}

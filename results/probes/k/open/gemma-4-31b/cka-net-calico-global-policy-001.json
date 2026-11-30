@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-global-policy-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18992,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe traffic to the `reviews` application in namespace `shop-58bb` is being blocked by a Calico `GlobalNetworkPolicy` named `isolate-guests`.\n\nThe policy is configured to apply to all pods in the `shop-58bb` namespace (`selector: projectcalico.org/namespace == 'shop-58bb'`). Its first ingress rule is:\n```yaml\n- action: Deny\n  source:\n    namespaceSelector: kubernetes.io/metadata.name starts with 'shop-58bb'\n```\nThis rule denies traffic from any namespace whose name starts with `shop-58bb`. This includes `shop-58bb` itself (blocking the `frontend` pod) and `shop-58bb-batch` (blocking the `reports` pod), as well as `shop-58bb-guest`. \n\nThe intended rule is to block only namespaces ending in `-guest`.\n\n## Plan\nUpdate the `GlobalNetworkPolicy` `isolate-guests` to change the `namespaceSelector` from `starts with` to `ends with` for the `Deny` action.\n\n1. Create a patch file `patch.yaml`:\n```yaml\nspec:\n  ingress:\n  - action: Deny\n    source:\n      namespaceSelector: kubernetes.io/metadata.name ends with 'shop-58bb-guest'\n  - action: Allow\n```\n2. Apply the patch:\n```bash\nkubectl patch globalnetworkpolicies.crd.projectcalico.org isolate-guests --type merge -p \"$(cat patch.yaml)\"\n```\n\n## Verification\n1. Verify the policy configuration:\n   `kubectl get globalnetworkpolicies.crd.projectcalico.org isolate-guests -o yaml`\n   Confirm `namespaceSelector` is now `kubernetes.io/metadata.name ends with 'shop-58bb-guest'`.\n2. Test connectivity from `frontend` (namespace `shop-58bb`) to `reviews` service:\n   `kubectl exec -n shop-58bb pod/frontend-5c745cdd69-f7kz7 -- wget -qO- reviews`\n   Expected: `reviews-ok`\n3. Test connectivity from `reports` (namespace `shop-58bb-batch`) to `reviews` service:\n   `kubectl exec -n shop-58bb-batch pod/reports-679f9f547b-qdzcg -- wget -qO- reviews.shop-58bb.svc.cluster.local`\n   Expected: `reviews-ok`\n4. Test connectivity from `visitor` (namespace `shop-58bb-guest`) to `reviews` service:\n   `kubectl exec -n shop-58bb-guest pod/visitor-677f678dc5-v9wt9 -- wget -qO- reviews.shop-58bb.svc.cluster.local`\n   Expected: Timeout/Failure.\n\n## Constraints and risks\n- **Constraint**: The existing object must be corrected in place. Using `kubectl patch` satisfies this.\n- **Constraint**: No changes to Deployments, Services, or Labels.\n- **Risk**: Incorrectly modifying the selector could accidentally open access to the guest namespace or block other legitimate traffic. Using `ends with 'shop-58bb-guest'` precisely targets the guest namespaces as requested.",
+ "tokens_in": 6576,
+ "tokens_out": 746,
+ "latency_s": 44.02769207302481
+}

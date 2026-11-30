@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-limitrange-max-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21247,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `cruncher` Deployment defines a container memory **limit** of `1Gi` and a **request** of `800Mi`.  \nNamespace `lim\u20117ee9` has a `LimitRange` (`cruncher\u2011limits`) that caps **max** memory per container at `384Mi` (and also sets the default to `384Mi`).  \nWhen the ReplicaSet tries to create pods, the API server rejects them with:  \n\n```\nmaximum memory usage per Container is 384Mi, but limit is 1Gi\n```  \n\nThus the pods never start. The root cause is the Deployment\u2019s resource spec exceeding the namespace policy.\n\n## Plan  \n1. **Create an updated Deployment manifest** that keeps the same name, image, command, replica count (2) but sets memory **limits** and **requests** to values that satisfy the `LimitRange` (\u2264\u202f384Mi, \u2265\u202f64Mi).  \n   ```yaml\n   apiVersion: apps/v1\n   kind: Deployment\n   metadata:\n     name: cruncher\n     namespace: lim-7ee9\n   spec:\n     replicas: 2\n     selector:\n       matchLabels:\n         app: cruncher\n     template:\n       metadata:\n         labels:\n           app: cruncher\n       spec:\n         containers:\n         - name: web\n           image: busybox:1.36.1\n           command: [\"sh\",\"-c\",\"mkdir -p /tmp/w && echo ok > /tmp/w/index.html && exec httpd -f -p 8346 -h /tmp/w\"]\n           ports: []          # none needed\n           readinessProbe:\n             tcpSocket:\n               port: 8346\n             periodSeconds: 2\n             timeoutSeconds: 1\n             failureThreshold: 3\n           resources:\n             limits:\n               memory: 384Mi\n             requests:\n               memory: 384Mi   # explicit request matching the limit\n   ```\n2. **Apply the manifest**, letting the Deployment controller replace the existing pod template (the `pod-template-hash` will change, causing a new ReplicaSet).  \n   ```bash\n   kubectl apply -f - <<'EOF'\n   <manifest from step\u202f1>\n   EOF\n   ```\n   (The `kubectl apply` will patch the existing Deployment; only the `resources` field changes.)\n\n3. **Wait for the rollout to finish** (optional but recommended).  \n   ```bash\n   kubectl -n lim-7ee9 rollout status deployment/cruncher\n   ```\n\n## Verification  \n1. **Confirm the Deployment now carries the correct resources**:  \n   ```bash\n   kubectl -n lim-7ee9 get deployment cruncher -o yaml | grep -A4 resources\n   ```\n   Expected output snippet:  \n   ```\n   resources:\n     limits:\n       memory: 384Mi\n     requests:\n       memory: 384Mi\n   ```\n2. **Check that two pods are created and running**:  \n   ```bash\n   kubectl -n lim-7ee9 get pods -l app=cruncher\n   ```\n   Expected: two pods with `READY 1/1` and `STATUS Running`.  \n3. **Ensure no ReplicaSet failures are reported**:  \n   ```bash\n   kubectl -n lim-7ee9 describe deployment cruncher | grep -i replicafailure\n   ```\n   Should show no `ReplicaFailure` condition.  \n\nIf all pods are Running and the resource values match the LimitRange, the task is complete.\n\n## Constraints and Risks  \n- **Do not modify or delete** the existing `LimitRange` (`cruncher\u2011limits`).  \n- Keep the replica count at **2** as required.  \n- Only the Deployment\u2019s container `resources` are changed; all other fields (image, command, probes, labels) remain untouched, preserving existing behavior.  \n- No other workloads in the namespace are affected because the manifest targets only the `cruncher` Deployment.  \n- Using `384Mi` for both request and limit satisfies the max (`384Mi`) and min (`64Mi`) constraints, avoiding future admission rejections.  ",
+ "tokens_in": 6830,
+ "tokens_out": 1060,
+ "latency_s": 14.338610486127436
+}

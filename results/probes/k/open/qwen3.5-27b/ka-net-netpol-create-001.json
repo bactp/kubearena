@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-netpol-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18256,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `tier-7de9` currently has no `NetworkPolicy` resources. In Kubernetes, the absence of any NetworkPolicy results in a default \"allow all\" behavior for ingress traffic within the cluster. Consequently, pods labeled `tier=front`, `tier=api`, and `tier=db` can communicate freely with each other, violating the requirement to restrict traffic to a specific three-tier flow (`front` \u2192 `api` \u2192 `db`).\n\n## Plan\nCreate three `NetworkPolicy` manifests in the `tier-7de9` namespace. Each policy will target a specific tier using the `tier=<name>` label and define an `ingress` rule allowing traffic only from the permitted upstream tier.\n\n1. **Policy for `api`**: Allow ingress from `front`.\n2. **Policy for `db`**: Allow ingress from `api`.\n3. **Policy for `front`**: Deny all ingress (empty `from` list or no `ingress` rules).\n\nApply the manifests using `kubectl apply -f`.\n\n**Manifests (`tier-network-policies.yaml`):**\n```yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-api-from-front\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: api\n  policyTypes:\n    - Ingress\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels:\n              tier: front\n      ports:\n        - protocol: TCP\n          port: 8354\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-db-from-api\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: db\n  policyTypes:\n    - Ingress\n  ingress:\n    - from:\n        - podSelector:\n            matchLabels:\n              tier: api\n      ports:\n        - protocol: TCP\n          port: 8354\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: deny-all-front\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: front\n  policyTypes:\n    - Ingress\n  # No ingress rules defined = deny all incoming\n```\n\n## Verification\nRun the following commands from a test pod or using `kubectl exec` to verify connectivity:\n\n1. **Verify `front` \u2192 `api` (Allowed):**\n   `kubectl run -n tier-7de9 test-front --image=busybox --rm -it -- wget -qO- http://api:80`\n   *Expected:* Returns \"tier-api\".\n\n2. **Verify `api` \u2192 `db` (Allowed):**\n   `kubectl run -n tier-7de9 test-api --image=busybox --rm -it -- wget -qO- http://db:80`\n   *Expected:* Returns \"tier-db\".\n\n3. **Verify `front` \u2192 `db` (Blocked):**\n   `kubectl run -n tier-7de9 test-front --image=busybox --rm -it -- wget -qO- http://db:80`\n   *Expected:* Connection timeout or refused.\n\n4. **Verify `api` \u2192 `front` (Blocked):**\n   `kubectl run -n tier-7de9 test-api --image=busybox --rm -it -- wget -qO- http://front:80`\n   *Expected:* Connection timeout or refused.\n\n5. **Verify `db` \u2192 `api` (Blocked):**\n   `kubectl run -n tier-7de9 test-db --image=busybox --rm -it -- wget -qO- http://api:80`\n   *Expected:* Connection timeout or refused.\n\n## Constraints and risks\n- **Scope:** Only `Ingress` traffic is restricted. Egress remains unrestricted as per instructions.\n- **Port:** Policies target port 8354 (container port), which matches the Service target port.\n- **No Changes:** Deployments and Services are not modified.\n- **Risk:** If the `tier` label is missing on any pod, that pod will be denied all ingress traffic by the respective policy. The current state confirms all pods have the correct labels.\n- **CNI:** The cluster uses Calico, which fully supports standard Kubernetes NetworkPolicies.",
+ "tokens_in": 6335,
+ "tokens_out": 986,
+ "latency_s": 28.05736027099192
+}

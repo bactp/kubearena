@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-obs-probe-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23224,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `sitemap` pods are running but not `Ready` because the `readinessProbe` is configured to check the path `/ready` (`httpGet: {path: \"/ready\", port: 8253}`), but the application only serves `/healthz` (as seen in the container command: `echo ok > /tmp/w/healthz`). This causes the probe to return a `404 Not Found` error, preventing the pods from being marked as Ready and thus excluding them from the Service endpoints.\n\n## Plan\nUpdate the Deployment `sitemap` in namespace `hc-58bb` to change the `readinessProbe` path from `/ready` to `/healthz`.\n\nCommand:\n```bash\nkubectl patch deployment sitemap -n hc-58bb --type='json' -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/readinessProbe/httpGet/path\", \"value\":\"/healthz\"}]'\n```\n\n## Verification\n1. Check the pods status to ensure they are `Ready`:\n   `kubectl get pods -n hc-58bb`\n   *Expected: Both sitemap pods show `1/1` in the READY column.*\n\n2. Check the Service endpoints to ensure they are populated:\n   `kubectl get endpoints sitemap -n hc-58bb`\n   *Expected: The ENDPOINTS column lists the IP addresses of both pods.*\n\n3. Verify the Deployment status:\n   `kubectl get deployment sitemap -n hc-58bb`\n   *Expected: AVAILABLE is 2 and READY is 2.*\n\n## Constraints and risks\n- **Constraints**: The Deployment must retain both a readiness probe and a liveness probe. The patch only modifies the path of the readiness probe, leaving the liveness probe (TCP socket on 8253) intact.\n- **Risks**: A rolling update will be triggered. Since the current pods are not ready, the new pods will replace them. There is no risk of downtime as the service is currently not routing traffic to any endpoints anyway.",
+ "tokens_in": 8376,
+ "tokens_out": 455,
+ "latency_s": 28.80652203783393
+}

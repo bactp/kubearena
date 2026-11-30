@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-requests-qos-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15870,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the `alerts-worker` deployment in the `cap-58bb` namespace has its pods running with a QoS class of `BestEffort`, which does not meet the platform rules requiring worker pods to be in the `Guaranteed` QoS class. This is because the `resources` section in the container specification of the deployment is empty, which defaults to `BestEffort`. To achieve the `Guaranteed` QoS class, the container must have both `requests` and `limits` set for CPU and memory.\n\n## Plan\n1. Update the `alerts-worker` deployment to include `requests` and `limits` for CPU and memory in the container specification. This can be achieved by applying a patch to the deployment.\n2. The patch will set both `requests` and `limits` to the same value for CPU and memory to ensure the pod is classified as `Guaranteed`.\n\n## Verification\nTo verify that the pods of the `alerts-worker` deployment are now in the `Guaranteed` QoS class:\n- Run `kubectl -n cap-58bb get pods -l role=worker -o jsonpath={.items[*].status.qosClass}` and check that the output is `Guaranteed`.\n- Alternatively, describe a pod and check its QoS class: `kubectl -n cap-58bb describe pod <pod_name> | grep QOS`.\n\n## Constraints and risks\n- The deployment must remain at 2 replicas.\n- The image used by the deployment must not be changed.\n- No node affinity, node selector, or other form of node pinning should be applied to the pods.\n- The update should not cause unnecessary downtime or disruptions to the service provided by the `alerts-worker` deployment.\n- Ensuring the `requests` and `limits` are set appropriately to avoid overcommitting resources or causing performance issues.",
+ "tokens_in": 5150,
+ "tokens_out": 391,
+ "latency_s": 25.993065888993442
+}

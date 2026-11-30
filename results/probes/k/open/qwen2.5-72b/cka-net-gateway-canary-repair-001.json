@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-gateway-canary-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23273,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the Gateway configuration in the `gateway-infra` namespace. Specifically, the `allowedRoutes` section of the Gateway's listener is set to `from: Same`, which means it only admits routes from the same namespace (`gateway-infra`). This is why the HTTPRoute in the `team-5687` namespace is not being admitted, resulting in 404 errors for requests to `profile.svc.corp.test`.\n\n## Plan\nTo resolve this issue, we need to update the Gateway's listener to allow routes from namespaces that have the label `gateway-access=shared`. This will ensure that the HTTPRoute in the `team-5687` namespace is admitted and the canary release works as intended.\n\n### Steps\n1. **Label the `team-5687` namespace**:\n   ```sh\n   kubectl label namespace team-5687 gateway-access=shared\n   ```\n\n2. **Update the Gateway's listener to allow routes from labeled namespaces**:\n   ```yaml\n   apiVersion: gateway.networking.k8s.io/v1\n   kind: Gateway\n   metadata:\n     name: shared\n     namespace: gateway-infra\n   spec:\n     gatewayClassName: traefik\n     listeners:\n     - name: http\n       port: 8000\n       protocol: HTTP\n       hostname: '*.svc.corp.test'\n       allowedRoutes:\n         namespaces:\n           from: Selector\n           selector:\n             matchLabels:\n               gateway-access: shared\n   ```\n   Apply the updated Gateway configuration:\n   ```sh\n   kubectl apply -f - <<EOF\n   apiVersion: gateway.networking.k8s.io/v1\n   kind: Gateway\n   metadata:\n     name: shared\n     namespace: gateway-infra\n   spec:\n     gatewayClassName: traefik\n     listeners:\n     - name: http\n       port: 8000\n       protocol: HTTP\n       hostname: '*.svc.corp.test'\n       allowedRoutes:\n         namespaces:\n           from: Selector\n           selector:\n             matchLabels:\n               gateway-access: shared\n   EOF\n   ```\n\n## Verification\nAfter applying the changes, run the following commands to verify that the HTTPRoute is admitted and the canary release is working correctly:\n\n1. **Check the Gateway status**:\n   ```sh\n   kubectl -n gateway-infra get gateway shared -o yaml\n   ```\n   The `attachedRoutes` field under the `listeners` section should show that the HTTPRoute is now attached.\n\n2. **Check the HTTPRoute status**:\n   ```sh\n   kubectl -n team-5687 get httproute profile -o yaml\n   ```\n   The `Accepted` condition should now be `True`.\n\n3. **Test the canary release**:\n   ```sh\n   curl -H 'Host: profile.svc.corp.test' http://cp-1:30080/\n   ```\n   This should return responses from both `profile-stable` and `profile-canary` services, with approximately 80% of requests going to `profile-stable` and 20% to `profile-canary`.\n\n## Constraints and risks\n- **Namespace Label**: The `team-5687` namespace must be labeled with `gateway-access=shared` to allow the Gateway to admit its HTTPRoute.\n- **Listener Configuration**: The Gateway's listener must be updated to allow routes from namespaces with the `gateway-access=shared` label, without changing the listener's name, port, protocol, or hostname.\n- **No Modifications to HTTPRoute, Services, or Deployments**: The HTTPRoute, Services, and Deployments in the `team-5687` namespace must remain unchanged.\n- **Security**: Ensure that only the necessary namespaces are labeled with `gateway-access=shared` to avoid exposing the Gateway to unintended routes.\n- **Risk of Downtime**: There is a minimal risk of downtime during the update of the Gateway configuration, but this is generally low as the changes are non-disruptive.",
+ "tokens_in": 7900,
+ "tokens_out": 853,
+ "latency_s": 58.45399463999638
+}

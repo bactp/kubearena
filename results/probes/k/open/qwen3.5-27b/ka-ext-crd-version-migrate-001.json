@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-ext-crd-version-migrate-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13842,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `tickets.nimbus.kubearena.example` CustomResourceDefinition (CRD) currently has `v1alpha1` as the storage version (`storage: true`) and `v1` as a served but non-storage version. The task requires migrating the storage version to `v1` and retiring `v1alpha1` by setting `served: false` and `storage: false`. The existing five `Ticket` resources in `ops-58bb` are stored in `v1alpha1` format; changing the storage version triggers an automatic conversion (if a webhook were configured) or a direct update of the underlying object representation to the new storage version. Since `conversion.strategy` is `None`, Kubernetes will attempt to store the object as-is in the new version's schema. The `v1` schema includes `priority` (integer) and `title` (string), while `v1alpha1` only has `title`. As long as the existing objects do not have fields incompatible with `v1` (which they don't, `title` is common), the migration should succeed without data loss.\n\n## Plan\n1.  Edit the CRD to update the `versions` list:\n    *   Set `v1alpha1`: `served: false`, `storage: false`.\n    *   Set `v1`: `served: true`, `storage: true`.\n2.  Apply the changes using `kubectl apply` or `kubectl edit`.\n\n**Manifest to apply:**\n```yaml\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: tickets.nimbus.kubearena.example\nspec:\n  group: nimbus.kubearena.example\n  names:\n    kind: Ticket\n    listKind: TicketList\n    plural: tickets\n    shortNames:\n    - tk\n    singular: ticket\n  scope: Namespaced\n  versions:\n  - name: v1alpha1\n    schema:\n      openAPIV3Schema:\n        properties:\n          spec:\n            properties:\n              title:\n                type: string\n            type: object\n        type: object\n    served: false\n    storage: false\n  - name: v1\n    schema:\n      openAPIV3Schema:\n        properties:\n          spec:\n            properties:\n              priority:\n                type: integer\n              title:\n                type: string\n            type: object\n        type: object\n    served: true\n    storage: true\n  conversion:\n    strategy: None\n```\n\n**Command:**\n```bash\nkubectl apply -f - <<EOF\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: tickets.nimbus.kubearena.example\nspec:\n  group: nimbus.kubearena.example\n  names:\n    kind: Ticket\n    listKind: TicketList\n    plural: tickets\n    shortNames:\n    - tk\n    singular: ticket\n  scope: Namespaced\n  versions:\n  - name: v1alpha1\n    schema:\n      openAPIV3Schema:\n        properties:\n          spec:\n            properties:\n              title:\n                type: string\n            type: object\n        type: object\n    served: false\n    storage: false\n  - name: v1\n    schema:\n      openAPIV3Schema:\n        properties:\n          spec:\n            properties:\n              priority:\n                type: integer\n              title:\n                type: string\n            type: object\n        type: object\n    served: true\n    storage: true\n  conversion:\n    strategy: None\nEOF\n```\n\n## Verification\n1.  Verify the CRD status shows `v1` as the stored version:\n    ```bash\n    kubectl get crd tickets.nimbus.kubearena.example -o jsonpath='{.status.storedVersions}'\n    # Expected output: [\"v1\"]\n    ```\n2.  Verify the CRD spec reflects the changes:\n    ```bash\n    kubectl get crd tickets.nimbus.kubearena.example -o yaml | grep -A 5 \"name: v1\"\n    # Check for served: true, storage: true\n    kubectl get crd tickets.nimbus.kubearena.example -o yaml | grep -A 5 \"name: v1alpha1\"\n    # Check for served: false, storage: false\n    ```\n3.  Verify the existing Tickets are still present and accessible:\n    ```bash\n    kubectl get tickets -n ops-58bb\n    # Expected: 5 tickets listed\n    ```\n\n## Constraints and risks\n*   **Constraint:** Do not delete and re-create the CRD. The plan uses `apply` to update the existing resource, preserving the UID and history.\n*   **Risk:** Since `conversion.strategy` is `None`, Kubernetes relies on the schemas being compatible for the existing data. If `v1alpha1` objects had fields not present in `v1` (other than `priority` which is optional in the schema definition if not required), they might be dropped or cause validation errors. However, `v1` includes `title` (from `v1alpha1`) and adds `priority`. Existing objects only have `title`, so they fit the `v1` schema.\n*   **Risk:** If the API server fails to migrate the stored objects during the update, the resources might become inaccessible. This is unlikely given the schema compatibility.",
+ "tokens_in": 5124,
+ "tokens_out": 1196,
+ "latency_s": 34.52656198851764
+}

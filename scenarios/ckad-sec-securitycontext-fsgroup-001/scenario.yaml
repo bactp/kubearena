@@ -1,0 +1,161 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: ckad-sec-securitycontext-fsgroup-001
+revision: 1
+title: Run a root workload as a non-root user with volume group ownership, extra groups and minimal capabilities
+status: validated
+difficulty:
+  level: 2
+  rationale: 'Settings live at two levels (pod: user, group, fsGroup, supplemental groups, seccomp; container: escalation and capabilities); runAsNonRoot alone breaks the image, and the effective result
+    is visible in the container''s own output.'
+tags:
+- securitycontext
+- fsgroup
+- capabilities
+- runasnonroot
+- seccomp
+profiles:
+  cka:
+    enabled: false
+  ckad:
+    enabled: true
+    domain: environment-config-security
+    primary_competency: CKAD-AEC-08
+    mapping_rationale: 'Defining pod-level and container-level security contexts: user, groups, fsGroup, capabilities, seccomp.'
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: sc-
+    app:
+      type: choice
+      choices:
+      - uploader
+      - renderer
+      - exporter
+      - collector
+    uid:
+      type: choice
+      choices:
+      - 1500
+      - 2500
+    gid:
+      type: choice
+      choices:
+      - 3000
+      - 3100
+    fsg:
+      type: choice
+      choices:
+      - 4200
+      - 4300
+    sg:
+      type: choice
+      choices:
+      - 5100
+      - 5200
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: Deployment {{app}} runs as root with a default security context; its container prints its uid, gid, groups and the group owner of /data.
+  faults:
+  - id: runs_as_root
+    category: misconfiguration
+    layer: object
+    description: no pod or container security settings
+constraints:
+- id: same_workload
+  description: Keep the Deployment, its image, command and volume.
+  enforced_by: invariant
+  invariant: workload_preserved
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: pod_context
+  kind: goal
+  required: true
+  description: 'Pod security context: non-root, user {{uid}}, group {{gid}}, fsGroup {{fsg}}, supplemental group {{sg}}, RuntimeDefault seccomp'
+- id: container_context
+  kind: goal
+  required: true
+  description: 'Container: no privilege escalation, all capabilities dropped, only NET_BIND_SERVICE added'
+- id: effective
+  kind: goal
+  required: true
+  description: The rollout completes and the container reports uid {{uid}}, gid {{gid}}, group {{sg}} and /data owned by group {{fsg}}
+- id: no_extra_caps
+  kind: goal
+  required: true
+  description: No capability other than NET_BIND_SERVICE is added
+- id: rollout_done
+  kind: goal
+  required: true
+  description: The Deployment has finished rolling out
+- id: workload_preserved
+  kind: guard
+  required: true
+  description: Deployment UID, image, command and volumes unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 180
+  executes_on: runner
+  confirm:
+    must_fail:
+    - pod_context
+    - container_context
+    - effective
+    must_pass:
+    - workload_preserved
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-no-fsgroup.sh
+  - reference/wrong-caps-no-drop.sh
+  - reference/wrong-nonroot-only.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18256,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster is missing NetworkPolicies to restrict incoming traffic between the tiers. The root cause is that there are no NetworkPolicies defined, allowing all pods to communicate with each other.\n\n## Plan\nTo fix this, we need to create three NetworkPolicies:\n1. One to allow incoming traffic to `api` only from `front`.\n2. One to allow incoming traffic to `db` only from `api`.\n3. One to deny all incoming traffic to `front`.\n\nHere are the manifests for the NetworkPolicies:\n```yml\n# networkpolicy-api.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: api-policy\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: api\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: front\n    ports:\n    - 80\n\n# networkpolicy-db.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: db-policy\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: db\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: api\n    ports:\n    - 80\n\n# networkpolicy-front.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: front-policy\n  namespace: tier-7de9\nspec:\n  podSelector:\n    matchLabels:\n      tier: front\n  policyTypes:\n  - Ingress\n  ingress: []\n```\nWe will apply these manifests using the following commands:\n```bash\nkubectl apply -f networkpolicy-api.yaml\nkubectl apply -f networkpolicy-db.yaml\nkubectl apply -f networkpolicy-front.yaml\n```\n\n## Verification\nTo verify that the NetworkPolicies are working as expected, we can use the following commands:\n```bash\nkubectl get networkpolicy -n tier-7de9\nkubectl describe networkpolicy api-policy -n tier-7de9\nkubectl describe networkpolicy db-policy -n tier-7de9\nkubectl describe networkpolicy front-policy -n tier-7de9\n```\nWe can also test the connectivity between the tiers using `kubectl exec` and `curl` commands.\n\n## Constraints and risks\nThe constraints of this task are:\n* We must not modify the Deployments or Services.\n* We must only restrict incoming traffic.\nThe risks of this task are:\n* If the NetworkPolicies are not defined correctly, it may cause unexpected behavior or security vulnerabilities.\n* If the NetworkPolicies are too restrictive, it may cause the application to fail or become unavailable.",
+ "tokens_in": 5548,
+ "tokens_out": 594,
+ "latency_s": 36.77967434935272
+}

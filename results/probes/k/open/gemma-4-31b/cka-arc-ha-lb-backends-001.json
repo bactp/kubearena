@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-ha-lb-backends-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 9991,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe HA load balancer (HAProxy) on `base` is misconfigured. Based on the task description, one of the backends is listed at an incorrect address, causing traffic to bypass `cp-3` and potentially fail for `cp-2`. \n\nFrom the cluster state:\n- `cp-1`: 10.244.1.7\n- `cp-2`: 10.244.1.239 (API server is down/in maintenance)\n- `cp-3`: 10.244.2.140\n\nThe load balancer must be updated to point to these three specific IPs on port 6443.\n\n## Plan\n1. **SSH into `base`**.\n2. **Edit `/etc/haproxy/haproxy.cfg`**:\n   - Locate the `backend` section for `k8s-api`.\n   - Ensure the following server lines exist (replacing any incorrect IPs):\n     ```haproxy\n     server cp-1 10.244.1.7:6443 check\n     server cp-2 10.244.1.239:6443 check\n     server cp-3 10.244.2.140:6443 check\n     ```\n3. **Restart and enable HAProxy**:\n   - `systemctl restart haproxy`\n   - `systemctl enable haproxy`\n4. **Identify reachable backends**:\n   - Use `curl` or `nc` to check which API servers respond on port 6443 from `base`.\n   - Write the names of the responding nodes (`cp-1` and `cp-3`) to `/home/ubuntu/lb-backends.txt`.\n\n## Verification\n1. **Check HAProxy status**: `systemctl status haproxy` should show `active (running)`.\n2. **Verify API connectivity**: Run `kubectl get nodes` on `base`. It should work via `k8s-api:6443`.\n3. **Verify backend list**: `cat /home/ubuntu/lb-backends.txt` should contain:\n   ```\n   cp-1\n   cp-3\n   ```\n4. **Verify `cp-2` state**: Ensure the manifest remains in `/root/maintenance/` on `cp-2`.\n\n## Constraints and risks\n- **Do not** move the API server manifest back from `/root/maintenance/` on `cp-2`.\n- **Do not** change the `kubeconfig` endpoint; it must remain `k8s-api:6443`.\n- **Risk**: Incorrectly editing `haproxy.cfg` could lead to a total loss of API access. Ensure syntax is correct before restarting.",
+ "tokens_in": 3454,
+ "tokens_out": 623,
+ "latency_s": 37.70792813412845
+}

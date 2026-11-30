@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-pkg-helm-uninstall-one-release-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19227,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace `pkg-58bb` contains two Helm releases of the same chart: `main-line` (active) and `trial-batch` (obsolete).  \n`trial-batch` is currently deployed as a Deployment, Service, ReplicaSet, and Pod.  \nHelm keeps a history entry for every release, even after `helm uninstall`.  \nThe task requires that `trial-batch` be removed **completely** \u2013 no resources, no history, and the namespace and the `main-line` release must remain untouched.\n\n## Plan  \n1. **Uninstall the release** \u2013 this deletes all Helm\u2011managed resources and removes the release from Helm\u2019s history.  \n   ```bash\n   helm uninstall trial-batch -n pkg-58bb\n   ```\n   *No `--keep-history` flag is used, so the history entry is deleted.*\n\n2. **Verify that no `trial-batch` resources remain** \u2013 check Deployment, Service, ReplicaSet, and Pod.  \n   ```bash\n   kubectl get deploy,svc,rs,po -n pkg-58bb | grep trial-batch\n   ```\n   The command should return no rows.\n\n3. **Confirm the release is gone from Helm** \u2013 list releases in the namespace.  \n   ```bash\n   helm list -n pkg-58bb\n   ```\n   `trial-batch` should not appear; only `main-line` should be listed.\n\n4. **Ensure `main-line` and the ConfigMap are untouched** \u2013 quick sanity checks.  \n   ```bash\n   kubectl get deploy,svc,po -n pkg-58bb | grep main-line\n   kubectl get configmap handover-notes -n pkg-58bb\n   ```\n\n5. **Check the namespace still exists** \u2013 just to be explicit.  \n   ```bash\n   kubectl get ns pkg-58bb\n   ```\n\n## Verification  \n- `helm list -n pkg-58bb` shows only `main-line`.  \n- `kubectl get deploy,svc,rs,po -n pkg-58bb | grep trial-batch` returns nothing.  \n- `kubectl get configmap handover-notes -n pkg-58bb` returns the ConfigMap data.  \n- `kubectl get ns pkg-58bb` confirms the namespace is present.  \n- No events or errors appear indicating leftover resources.\n\n## Constraints and risks  \n- **Namespace must stay** \u2013 do not delete `pkg-58bb`.  \n- **`main-line` release must remain untouched** \u2013 avoid any `helm upgrade` or `kubectl delete` that targets it.  \n- **No residual Helm history** \u2013 rely on default `helm uninstall` behavior (no `--keep-history`).  \n- **No manual deletion of resources** \u2013 let Helm clean up to avoid orphaned finalizers or mis\u2011labeling.  \n- **Minimal downtime** \u2013 the uninstall is quick and does not affect `main-line` pods.",
+ "tokens_in": 5871,
+ "tokens_out": 1988,
+ "latency_s": 16.845450558699667
+}

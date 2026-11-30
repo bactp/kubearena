@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-kubeproxy-rollout-undo-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19628,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe `orders-api` pod is healthy and its Service has a valid endpoint, yet traffic from other pods hangs.  \nThe root cause is that **kube\u2011proxy is not running**.  \n`kubectl get pods -n kube-system` shows the kube\u2011proxy pod in `ErrImagePull` with the image  \n`registry.k8s.io/kube-proxy:v1.35.99-broken`. Because kube\u2011proxy never starts, the node has no\niptables/ebpf rules for the Service, so packets never reach the pod.\n\n## Plan  \n1. **Patch the kube\u2011proxy DaemonSet to use the correct image** (remove the \u201c\u2011broken\u201d suffix).  \n   ```bash\n   kubectl patch daemonset kube-proxy -n kube-system \\\n     --type merge \\\n     -p '{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"kube-proxy\",\"image\":\"registry.k8s.io/kube-proxy:v1.35.99\"}]}}}}'\n   ```\n2. **Wait for the new kube\u2011proxy pod to be scheduled and reach `Running`**.  \n   ```bash\n   kubectl get pods -n kube-system -l k8s-app=kube-proxy -w\n   ```\n3. **Verify that the Service is reachable** from a test pod.  \n   ```bash\n   kubectl run -i --tty test-pod --image=busybox --restart=Never -- /bin/sh\n   # inside the pod\n   wget -qO- http://orders-api.kp-58bb.svc.cluster.local:80\n   ```\n\n## Verification  \n- `kubectl get pods -n kube-system -l k8s-app=kube-proxy` shows one pod in `Running`.  \n- `kubectl describe pod <kube-proxy-pod>` shows no image pull errors.  \n- The `wget` command returns the expected content (`kp-ok`).  \n- `kubectl get endpoints orders-api -n kp-58bb` still shows the correct endpoint.  \n- No new errors appear in `kubectl get events -A | grep kube-proxy`.\n\n## Constraints and risks  \n- **Do not delete** the kube\u2011proxy DaemonSet or any of its configuration objects.  \n- Only modify the image field; all other settings (labels, annotations, config map) remain unchanged.  \n- The change is safe because it simply updates the container image to a valid one, restoring normal Service routing without affecting other cluster components.",
+ "tokens_in": 6170,
+ "tokens_out": 1184,
+ "latency_s": 10.222669869661331
+}

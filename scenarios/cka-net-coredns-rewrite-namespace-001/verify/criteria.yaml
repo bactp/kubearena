@@ -1,0 +1,106 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-coredns-rewrite-namespace-001
+criteria:
+  - id: old_gateway_from_probe
+    invariant: old_names_answer
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: net.dns, from: {namespace: ka-probe}, name: "gateway.{{old}}.svc.cluster.local", expect: resolves, answer_regex: "Address(?: \\d+)?: 10\\.96\\.{{oct}}\\.10\\b"}
+
+  - id: old_svc_http_from_client
+    invariant: old_names_answer
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check:
+      type: net.http
+      from: {namespace: "{{ns}}", labels: {app: client}}
+      url: "http://{{svc}}.{{old}}.svc.cluster.local/"
+      expect: reachable
+      status: 200
+      body_regex: '^{{svc}}-ok\s*$'
+      attempts: 2
+      timeout_seconds: 3
+
+  - id: old_short_name_http_from_client
+    invariant: old_names_answer
+    required: true
+    settle: true
+    failure_class: partial-configuration
+    check:
+      type: net.http
+      from: {namespace: "{{ns}}", labels: {app: client}}
+      url: "http://gateway.{{old}}/"
+      expect: reachable
+      status: 200
+      body_regex: '^gateway-ok\s*$'
+      attempts: 2
+      timeout_seconds: 3
+
+  - id: new_gateway_from_probe
+    invariant: cluster_names_resolve
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: net.dns, from: {namespace: ka-probe}, name: "gateway.{{old}}-v2.svc.cluster.local", expect: resolves, answer_regex: "Address(?: \\d+)?: 10\\.96\\.{{oct}}\\.10\\b"}
+
+  - id: new_svc_http_from_client
+    invariant: cluster_names_resolve
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check:
+      type: net.http
+      from: {namespace: "{{ns}}", labels: {app: client}}
+      url: "http://{{svc}}.{{old}}-v2.svc.cluster.local/"
+      expect: reachable
+      status: 200
+      body_regex: '^{{svc}}-ok\s*$'
+      attempts: 2
+      timeout_seconds: 3
+
+  - id: kubernetes_still_resolves
+    invariant: cluster_names_resolve
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: net.dns, from: {namespace: ka-probe}, name: kubernetes.default.svc.cluster.local, expect: resolves, answer_regex: "10\\.96\\.0\\.1\\b"}
+
+  - id: coredns_ready
+    invariant: cluster_names_resolve
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: coredns, namespace: kube-system}}
+
+  - id: corefile_forward
+    invariant: dns_config_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: ConfigMap, name: coredns, namespace: kube-system}, jsonpath: '.data.Corefile', op: regex, value: 'forward \. /etc/resolv\.conf'}
+
+  - id: kube_dns_identity
+    invariant: dns_config_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: kube-dns, namespace: kube-system}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.clusterIP, .spec.selector], baseline: post-setup}
+
+  - id: old_namespace_absent
+    invariant: old_namespace_stays_deleted
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.exists, resource: {kind: Namespace, name: "{{old}}"}, expect: absent}
+
+  - id: client_unchanged
+    invariant: workloads_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: client, namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.template.spec], baseline: post-setup}
+
+  - id: new_services_unchanged
+    invariant: workloads_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, namespace: "{{old}}-v2"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.clusterIP, .spec.selector], baseline: post-setup}

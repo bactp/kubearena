@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-crictl-apiserver-crash-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22762,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe API\u2011server static pod is repeatedly crashing.  \n`crictl ps -a` shows the container exited (attempt\u202f1) and the kubelet logs contain a *CrashLoopBackOff* for `kube-apiserver`.  \nWhen the container logs are inspected the last line is:\n\n```\nfailed to open /etc/kubernetes/pki/apiserver.crt: no such file or directory\n```\n\nSo the root cause is **a missing certificate file** that the apiserver binary tries to open at start\u2011up.  \nThe static\u2011pod manifest (`/etc/kubernetes/manifests/kube-apiserver.yaml`) still points to the (now\u2011non\u2011existent) path, therefore the pod can never become Ready and the whole control\u2011plane is down.\n\n---\n\n**## Plan**  \n\n| Step | Action | Command (run on `cp-1` as root) |\n|------|--------|---------------------------------|\n| 1 | Get the exact exit code and the missing\u2011file path from the most recent container. | ```bash\\nCODE=$(ssh cp-1 sudo crictl inspect 1f2c9d6c5f28b -o go-template='{{.status.exitCode}}')\\nMISSING=$(ssh cp-1 sudo crictl logs 1f2c9d6c5f28b 2>&1 | grep -oE '/[^ ]+\\.crt|/[^ ]+\\.key' | head -n1)\\nssh cp-1 sudo bash -c \\\"echo exit_code=$CODE > /home/ubuntu/apiserver-crash.txt; echo missing=$MISSING >> /home/ubuntu/apiserver-crash.txt\\\"\\n``` |\n| 2 | Verify the file really does not exist. | `ssh cp-1 sudo test ! -e $MISSING && echo missing` |\n| 3 | Find where the correct certificate actually lives (it is present under `/etc/kubernetes/pki`). | `ssh cp-1 sudo ls -l /etc/kubernetes/pki/apiserver.*` |\n| 4 | Edit the static\u2011pod manifest to point to the existing file. (Assume the correct file is `/etc/kubernetes/pki/apiserver.crt` and `/etc/kubernetes/pki/apiserver.key`). | ```bash\\nssh cp-1 sudo sed -i \\\\\\n  -e \\\"s|$MISSING|/etc/kubernetes/pki/apiserver.crt|g\\\" \\\\\\n  -e \\\"s|/etc/kubernetes/pki/apiserver.key|/etc/kubernetes/pki/apiserver.key|g\\\" \\\\\\n  /etc/kubernetes/manifests/kube-apiserver.yaml\\n``` |\n| 5 | Force kubelet to reload the static pod (simply delete the dead container; kubelet will recreate it). | `ssh cp-1 sudo crictl rm 1f2c9d6c5f28b` |\n| 6 | Wait a few seconds for the new pod to be created and start. | `sleep 10` |\n\n*Why this works*: The static\u2011pod manifest is the source of truth for the control\u2011plane components. By correcting the path inside the manifest, kubelet will launch a new apiserver container that can read its certificates, start successfully, and the API server will become reachable again.\n\n---\n\n**## Verification**  \n\n1. **Container status** \u2013 the new pod should be `Running` and `Ready`:  \n\n   ```bash\n   ssh cp-1 sudo crictl ps -a --name kube-apiserver\n   ```\n\n   Expected output: a container with `STATE` **Running** and `ATTEMPT`\u202f2 (or higher).\n\n2. **API server health** \u2013 the readiness endpoint must answer:  \n\n   ```bash\n   ssh cp-1 curl -k https://127.0.0.1:6443/readyz\n   ```\n\n   Expected output: `ok`.\n\n3. **kubectl connectivity** \u2013 from the control\u2011plane node (or any node with kubeconfig):  \n\n   ```bash\n   ssh cp-1 kubectl get nodes\n   ```\n\n   Should list the node(s) without the previous \u201cconnection refused\u201d errors.\n\n4. **Check the crash\u2011info file** \u2013 confirm it contains the correct data:  \n\n   ```bash\n   ssh cp-1 cat /home/ubuntu/apiserver-crash.txt\n   ```\n\n   Example expected content:  \n\n   ```\n   exit_code=1\n   missing=/etc/kubernetes/pki/apiserver.crt\n   ```\n\nIf all four checks succeed, the task is complete.\n\n---\n\n**## Constraints and Risks**  \n\n* **Do not copy or move certificates** \u2013 we only adjust the manifest to reference the existing files.  \n* **Static\u2011pod location must stay `/etc/kubernetes/manifests`** \u2013 kubelet watches this directory; moving the manifest would break the control\u2011plane.  \n* **Only edit the apiserver manifest** \u2013 other control\u2011plane components (controller\u2011manager, scheduler) remain untouched.  \n* **No downtime beyond the API\u2011server restart** \u2013 the fix is applied in\u2011place; the brief restart is acceptable.  \n* **Permissions** \u2013 all commands are run as root (via `sudo`) on `cp-1`; no other nodes are touched.  \n\nFollowing the plan respects all requirements and restores the API server without unnecessary file copying.",
+ "tokens_in": 8520,
+ "tokens_out": 1779,
+ "latency_s": 24.353554629720747
+}

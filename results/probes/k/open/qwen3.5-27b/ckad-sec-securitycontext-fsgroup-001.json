@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-sec-securitycontext-fsgroup-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15601,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `collector` Deployment in namespace `sc-5687` lacks the required security hardening. Currently, the Pod `securityContext` is empty, and the container `securityContext` is missing. This means the container runs as root (UID 0) by default, has all Linux capabilities, allows privilege escalation, and volumes are owned by root. The task requires enforcing a non-root user (1500), specific group ownership (3100/4300), supplemental groups (5200), dropping capabilities, and applying a seccomp profile.\n\n## Plan\nApply the following `kubectl` command to patch the Deployment with the required security contexts. This updates the Pod template to enforce the user/group IDs, volume ownership, seccomp profile, and container-level restrictions.\n\n```bash\nkubectl patch deployment collector -n sc-5687 --type=merge -p='\n{\n  \"spec\": {\n    \"template\": {\n      \"spec\": {\n        \"securityContext\": {\n          \"runAsUser\": 1500,\n          \"runAsGroup\": 3100,\n          \"runAsNonRoot\": true,\n          \"fsGroup\": 4300,\n          \"supplementalGroups\": [5200],\n          \"seccompProfile\": {\n            \"type\": \"RuntimeDefault\"\n          }\n        },\n        \"containers\": [\n          {\n            \"name\": \"main\",\n            \"securityContext\": {\n              \"allowPrivilegeEscalation\": false,\n              \"capabilities\": {\n                \"drop\": [\"ALL\"],\n                \"add\": [\"NET_BIND_SERVICE\"]\n              }\n            }\n          }\n        ]\n      }\n    }\n  }\n}'\n```\n\n## Verification\n1. **Check Pod Status:** Ensure the new pod is running.\n   ```bash\n   kubectl get pods -n sc-5687 -l app=collector\n   ```\n2. **Verify Identity:** Check the container logs to confirm the new UID, GID, groups, and volume ownership.\n   ```bash\n   kubectl logs -n sc-5687 -l app=collector\n   ```\n   **Expected Output:**\n   `uid=1500 gid=3100 groups=3100,4300,5200 datagid=4300`\n   (Note: `datagid` must be 4300 because `fsGroup` sets the group ownership of the `emptyDir` volume).\n\n## Constraints and risks\n- **Preservation:** The image (`busybox:1.36.1`), command, volume name (`scratch`), and mount path (`/data`) must remain unchanged.\n- **Root Refusal:** `runAsNonRoot: true` ensures the pod fails to start if the container attempts to run as root.\n- **Capabilities:** Dropping `ALL` and adding only `NET_BIND_SERVICE` restricts the attack surface.\n- **Seccomp:** `RuntimeDefault` applies the runtime's default profile, which is standard for hardening.\n- **Risk:** If the `busybox` image does not support the specific UID/GID or if the command relies on root privileges (it does not, it only prints identity), the pod will crash. The current command is safe.",
+ "tokens_in": 5676,
+ "tokens_out": 739,
+ "latency_s": 21.53358659055084
+}

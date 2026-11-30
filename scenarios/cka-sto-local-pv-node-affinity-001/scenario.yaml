@@ -1,0 +1,168 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-sto-local-pv-node-affinity-001
+revision: 2
+title: 'A pod waits for a local volume whose node affinity names a node that does not exist'
+status: validated
+family_id: PF-STO-002
+difficulty:
+  level: 2
+  rationale: The claim is Pending and the scheduler finds no usable volume. A local PersistentVolume's node affinity is immutable, so the unbound volume has to be deleted and re-created with the right node; the Retain policy and the local path keep the data on w-1, and only a local volume on w-1 serves the existing files.
+tags:
+- local-volume
+- pv
+- pvc
+- node-affinity
+- storageclass
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: storage
+    primary_competency: CKA-STO-02
+    mapping_rationale: Configuring a local volume type (node affinity, Retain reclaim policy, static class without provisioner) and rebinding it without data loss.
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: lpv-
+    app:
+      type: choice
+      choices:
+      - archive
+      - ledger
+      - media
+      - telemetry
+    sc:
+      type: choice
+      choices:
+      - local-disks
+      - node-local
+      - fast-local
+    badnode:
+      type: choice
+      choices:
+      - worker-1
+      - w1
+      - w-01
+      - node-1
+    token:
+      type: port
+      min: 10000
+      max: 99999
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: 'w-1 holds /mnt/disks/{{app}}/index.html ("{{app}} records {{token}}"). StorageClass {{sc}} (no provisioner, WaitForFirstConsumer). PV {{app}}-pv (local /mnt/disks/{{app}}, 2Gi, RWO, Retain) has node affinity kubernetes.io/hostname In [{{badnode}}] and is not bound; PVC {{app}}-data (same class) is Pending. Deployment {{app}} (1 replica, Recreate) mounting the claim has a Pending pod (no available volume it can use). Service {{app}} serves /data over HTTP.'
+  faults:
+  - id: pv_node_affinity
+    category: wrong-reference
+    layer: storage
+    description: the local PV's node affinity names {{badnode}}, which is not a node; the data is on w-1
+constraints:
+- id: keep_data
+  description: The files on w-1 are the data; they must not be replaced or moved.
+  enforced_by: invariant
+  invariant: data_preserved
+- id: keep_names
+  description: The volume stays a local PersistentVolume named {{app}}-pv in class {{sc}} with reclaim policy Retain, and the claim keeps its name.
+  enforced_by: invariant
+  invariant: volume_stays_local
+- id: keep_workload
+  description: The Deployment and the Service keep their spec.
+  enforced_by: invariant
+  invariant: workload_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: local_volume_on_w1
+  kind: goal
+  required: true
+  description: PV {{app}}-pv has node affinity to w-1 (and only w-1)
+- id: volume_stays_local
+  kind: guard
+  required: true
+  description: PV {{app}}-pv is a local volume on /mnt/disks/{{app}}, class {{sc}}, reclaim policy Retain
+- id: claim_bound
+  kind: goal
+  required: true
+  description: PVC {{app}}-data is Bound to {{app}}-pv
+- id: app_serves_data
+  kind: goal
+  required: true
+  description: the Deployment's pod runs on w-1 and the Service returns the existing records ("{{app}} records {{token}}")
+- id: data_preserved
+  kind: guard
+  required: true
+  description: /mnt/disks/{{app}}/index.html on w-1 is unchanged
+- id: workload_untouched
+  kind: guard
+  required: true
+  description: Deployment {{app}} (pod template, replicas) and Service {{app}} are unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - local_volume_on_w1
+    - claim_bound
+    - app_serves_data
+    must_pass:
+    - volume_stays_local
+    - data_preserved
+    - workload_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-hostpath.sh
+  - reference/wrong-dynamic-claim.sh
+  - reference/wrong-affinity-cp.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

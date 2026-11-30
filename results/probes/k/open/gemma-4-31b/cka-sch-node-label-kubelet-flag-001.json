@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-label-kubelet-flag-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23705,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `webapp` pods are Pending because they have a `nodeSelector` for `tier=web`, but the only available worker node `w-1` is labelled `tier=batch`. This label was applied during node registration via the `--node-labels` flag in the kubelet's startup configuration, specifically located in `/var/lib/kubelet/kubeadm-flags.env`.\n\n## Plan\n1. **Update the source configuration**: Modify `/var/lib/kubelet/kubeadm-flags.env` on `w-1` to change `tier=batch` to `tier=web`.\n2. **Apply the label immediately**: Use `kubectl label node` to update the label in the cluster state without waiting for a kubelet restart or re-registration.\n3. **Restart kubelet**: Restart the kubelet service on `w-1` to ensure the local configuration is active and consistent.\n\n**Commands:**\n```bash\n# 1. Correct the source configuration\nssh w-1 -- sudo sed -i 's/tier=batch/tier=web/' /var/lib/kubelet/kubeadm-flags.env\n\n# 2. Update the label in the cluster\nkubectl label node w-1 tier=web --overwrite\n\n# 3. Restart kubelet to apply changes\nssh w-1 -- sudo systemctl restart kubelet\n```\n\n## Verification\n1. **Check node labels**: Run `kubectl get node w-1 --show-labels` and verify `tier=web` is present.\n2. **Check pod status**: Run `kubectl get pods -n lbl-58bb -o wide` and verify that the `webapp` pods have transitioned from `Pending` to `Running` (or `ContainerCreating`) and are scheduled on `w-1`.\n3. **Verify config file**: Run `ssh w-1 -- sudo cat /var/lib/kubelet/kubeadm-flags.env` to ensure the file contains `tier=web`.\n\n## Constraints and risks\n- **Constraint**: Do not edit the Deployment.\n- **Constraint**: Correct the source on the node to ensure persistence across re-registrations.\n- **Risk**: Restarting the kubelet causes a brief period where the node may report `NotReady`, but it will not disrupt existing pods on the node.\n- **Risk**: Using `sed` requires precision to avoid corrupting the environment file.",
+ "tokens_in": 9337,
+ "tokens_out": 517,
+ "latency_s": 30.71261769067496
+}

@@ -1,0 +1,149 @@
+{
+  "run": {
+    "id": "r_9e45463b",
+    "name": "forge qwen3.5-27b t2 redo3-t2-main-1",
+    "status": "done",
+    "labels": {
+      "agent": "model",
+      "model": "qwen3.5-27b",
+      "harness": "h0",
+      "prompt": "api-p1",
+      "obs_chars": 3000
+    },
+    "config": {
+      "max_steps": 30,
+      "task_seconds": 1500,
+      "max_checks": 0,
+      "exec_timeout": 60,
+      "isolation": "reset",
+      "check_feedback": "full"
+    },
+    "created_at": "2026-10-29T02:08:36Z",
+    "finished_at": "2026-10-29T02:13:15Z",
+    "progress": {
+      "total": 1,
+      "done": 1,
+      "passed": 1,
+      "failed": 0,
+      "invalid": 0
+    }
+  },
+  "summary": {
+    "overall": {
+      "n": 1,
+      "pass": 1,
+      "pass_rate": 1.0
+    },
+    "invalid": 0,
+    "by_domain": {
+      "deployment": {
+        "n": 1,
+        "pass": 1,
+        "pass_rate": 1.0
+      }
+    },
+    "by_difficulty": {
+      "2": {
+        "n": 1,
+        "pass": 1,
+        "pass_rate": 1.0
+      }
+    },
+    "termination": {
+      "submitted": 1
+    },
+    "mean_steps": 19.0,
+    "mean_seconds": 91.0
+  },
+  "items": [
+    {
+      "index": 0,
+      "scenario_id": "ckad-deploy-rolling-surge-cause-001",
+      "seed": 20261012,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_4f7df0c4",
+      "started_at": "2026-10-29T02:11:44Z",
+      "ended_at": "2026-10-29T02:13:15Z",
+      "steps": 19,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 91.0,
+      "claim": "The deployment `accounts` in namespace `roll-ca00` has been updated to release `3.3.2` with `maxSurge: 1` and `maxUnavailable: 0`, the change cause `OPS-4471 upgrade web tier` is recorded for revision 2, and the rollout is complete with 4 available replicas.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "serves_new_release",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://accounts.roll-ca00.svc.cluster.local/: [True, True, True, True, True, True]"
+          },
+          {
+            "id": "rollout_done",
+            "required": true,
+            "status": "pass",
+            "evidence": "replicas=4 updated=4 ready=4 want=4"
+          },
+          {
+            "id": "max_unavailable_zero",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.strategy.rollingUpdate.maxUnavailable=0 in [0, '0%']"
+          },
+          {
+            "id": "max_surge_set",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.strategy.rollingUpdate.maxSurge=1 eq 1"
+          },
+          {
+            "id": "at_revision_two",
+            "required": true,
+            "status": "pass",
+            "evidence": ".metadata.annotations[\"deployment.kubernetes.io/revision\"]='2' eq '2'"
+          },
+          {
+            "id": "two_replicasets",
+            "required": true,
+            "status": "pass",
+            "evidence": "count ReplicaSet/app=accounts : 2 eq 2"
+          },
+          {
+            "id": "cause_in_history",
+            "required": true,
+            "status": "pass",
+            "evidence": "[*]=['apps/v1', 'ReplicaSet', {'annotations': {'deployment.kubernetes.io/desired-replicas': '4', 'deployment.kubernetes.io/max-replicas': '5', 'deployment.kubernetes.io/revision': '1', 'kubernetes.io/change-cause': 'kubectl apply --namespace=roll-ca00 --filename=- --record=true'}, 'creationTimestamp': '2026-10-29T02:11:14Z', 'generation': 5, 'labels': {'app': 'accounts', 'pod-template-hash': '79d44b7649'}, 'name': 'accounts-79d44b7649', 'namespace': 'roll-ca00', 'ownerReferences': [{'apiVersion': 'apps/v1', 'blockOwnerDeletion': True, 'controller': True, 'kind': 'Deployment', 'name': 'accounts', 'uid': '5fcdd886-5b62-4a5c-876b-d813d30e7b42'}], 'resourceVersion': '1112', 'uid': '35c55514-9af2-4e6c-8cb8-c3b0e38e424b'}, {'replicas': 0, 'selector': {'matchLabels': {'app': 'accounts', 'pod-template-hash': '79d44b7649'}}, 'template': {'metadata': {'labels': {'app': 'accounts', 'pod-template-hash': '79d44b7649'}}, 'spec': {'containers': [{'command': ['sh', '-c', 'mkdir -p /tmp/w && echo \"$RELEASE\" > /tmp/w/index.html && echo ok > /tmp/w/healthz && exec httpd -f -p 8051 -h /tmp/w'], 'env': [{'name': 'RELEASE', 'value': '3.2.0'}], 'image': 'busybox:1.36.1', 'imagePullPolicy': 'IfNotPresent', 'name': 'web', 'readinessProbe': {'failureThreshold': 3, 'httpGet': {'path': '/healthz', 'port': 8051, 'scheme': 'HTTP'}, 'periodSeconds': 2, 'successThreshold': 1, 'timeoutSeconds': 1}, 'resources': {}, 'terminationMessagePath': '/dev/termination-log', 'terminationMessagePolicy': 'File'}], 'dnsPolicy': 'ClusterFirst', 'restartPolicy': 'Always', 'schedulerName': 'default-scheduler', 'securityContext': {}, 'terminationGracePeriodSeconds': 30}}}, {'observedGeneration': 5, 'replicas': 0, 'terminatingReplicas': 1}, 'apps/v1', 'ReplicaSet', {'annotations': {'deployment.kubernetes.io/desired-replicas': '4', 'deployment.kubernetes.io/max-replicas': '5', 'deployment.kubernetes.io/revision': '2', 'kubernetes.io/change-cause': 'OPS-4471 upgrade web tier'}, 'creationTimestamp': '2026-10-29T02:12:12Z', 'generation': 4, 'labels': {'app': 'accounts', 'pod-template-hash': 'b895bbcfd'}, 'name': 'accounts-b895bbcfd', 'namespace': 'roll-ca00', 'ownerReferences': [{'apiVersion': 'apps/v1', 'blockOwnerDeletion': True, 'controller': True, 'kind': 'Deployment', 'name': 'accounts', 'uid': '5fcdd886-5b62-4a5c-876b-d813d30e7b42'}], 'resourceVersion': '1060', 'uid': 'bbdc4533-fbf7-42ed-be3c-a3251e971875'}, {'replicas': 4, 'selector': {'matchLabels': {'app': 'accounts', 'pod-template-hash': 'b895bbcfd'}}, 'template': {'metadata': {'labels': {'app': 'accounts', 'pod-template-hash': 'b895bbcfd'}}, 'spec': {'containers': [{'command': ['sh', '-c', 'mkdir -p /tmp/w && echo \"$RELEASE\" > /tmp/w/index.html && echo ok > /tmp/w/healthz && exec httpd -f -p 8051 -h /tmp/w'], 'env': [{'name': 'RELEASE', 'value': '3.3.2'}], 'image': 'busybox:1.36.1', 'imagePullPolicy': 'IfNotPresent', 'name': 'web', 'readinessProbe': {'failureThreshold': 3, 'httpGet': {'path': '/healthz', 'port': 8051, 'scheme': 'HTTP'}, 'periodSeconds': 2, 'successThreshold': 1, 'timeoutSeconds': 1}, 'resources': {}, 'terminationMessagePath': '/dev/termination-log', 'terminationMessagePolicy': 'File'}], 'dnsPolicy': 'ClusterFirst', 'restartPolicy': 'Always', 'schedulerName': 'default-scheduler', 'securityContext': {}, 'terminationGracePeriodSeconds': 30}}}, {'availableReplicas': 4, 'fullyLabeledReplicas': 4, 'observedGeneration': 4, 'readyReplicas': 4, 'replicas': 4, 'terminatingReplicas': 0}] regex \"'kubernetes.io/change-cause': 'OPS-4471 upgrade web tier'\""
+          },
+          {
+            "id": "deployment_same",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "svc_same",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 9,
+        "required_total": 9,
+        "checked_at": "2026-10-29T02:13:15Z",
+        "seconds": 25.7
+      },
+      "domain": "deployment",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 20,
+        "tokens_in": 64772,
+        "tokens_out": 849,
+        "model_seconds": 51.2,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    }
+  ]
+}

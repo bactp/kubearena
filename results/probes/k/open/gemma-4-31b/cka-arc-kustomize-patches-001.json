@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kustomize-patches-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11466,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `kz-58bb` exists but is empty. The Kustomize overlay in `~/kustomize-lab/overlays/staging` has not been created or applied. The base resources (`reports-web` Deployment, `reports-worker` Deployment, and `reports-web` Service) are not present in the cluster.\n\n## Plan\n1. Create the overlay directory: `mkdir -p ~/kustomize-lab/overlays/staging`\n2. Create `~/kustomize-lab/overlays/staging/kustomization.yaml` with the following content:\n```yaml\napiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n\nresources:\n  - ../../base\n\nnamespace: kz-58bb\n\nnameSuffix: -stg\n\ncommonLabels:\n  tier: staging\n\npatches:\n  - target:\n      kind: Deployment\n      name: reports-worker\n    patch: |-\n      - op: add\n        path: /spec/template/spec/containers/0/env/-\n        value: {name: MODE, value: batch}\n      - op: replace\n        path: /spec/template/spec/containers/0/resources\n        value:\n          requests:\n            memory: 32Mi\n          limits:\n            memory: 64Mi\n```\n*Note: `commonLabels` in Kustomize automatically adds labels to both the resource and the pod template, but specifically avoids modifying selectors to prevent breaking existing service/deployment links.*\n\n3. Deploy the overlay:\n`kubectl apply -k ~/kustomize-lab/overlays/staging`\n\n## Verification\n1. Check if all objects are in the correct namespace with the suffix and labels:\n`kubectl get all -n kz-58bb -l tier=staging`\nExpected: `deployment.apps/reports-web-stg`, `deployment.apps/reports-worker-stg`, `service/reports-web-stg`.\n\n2. Verify the worker Deployment's container specs:\n`kubectl get deploy reports-worker-stg -n kz-58bb -o yaml`\nExpected: `MODE=batch` in env, memory request `32Mi`, limit `64Mi`.\n\n3. Verify the web Deployment remains unchanged (except for labels/namespace/name):\n`kubectl get deploy reports-web-stg -n kz-58bb -o yaml`\n\n4. Verify pods are running and service has endpoints:\n`kubectl get pods -n kz-58bb` (Status: Running)\n`kubectl get endpoints reports-web-stg -n kz-58bb` (Endpoints should be populated)\n\n## Constraints and risks\n- **Do not modify `~/kustomize-lab/base`**: All changes must be in the overlay.\n- **Selector Integrity**: Ensure `commonLabels` is used or patches are carefully written so that `spec.selector` is not modified, otherwise the Service will not find the Pods.\n- **Resource Limits**: Ensure the worker's memory limits are exactly `32Mi`/`64Mi` as requested.",
+ "tokens_in": 4455,
+ "tokens_out": 694,
+ "latency_s": 40.3666594941169
+}

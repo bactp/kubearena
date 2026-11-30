@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcd-snapshot-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21872,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is in a healthy state, with all control-plane components running and the node `cp-1` marked as `Ready`. The etcd static pod `etcd-cp-1` is also running, indicating that etcd is operational. The ConfigMap `checkpoint` in the namespace `bkp-7ee9` exists and is accessible. The main task is to create a snapshot of the etcd cluster and save it to the specified file path on the control-plane node `cp-1`.\n\n## Plan\n1. **Create the backup directory**: Ensure the directory `/var/lib/etcd/backup` exists on the control-plane node `cp-1`.\n   ```bash\n   sudo mkdir -p /var/lib/etcd/backup\n   ```\n2. **Generate the etcd snapshot**: Use `etcdctl` to create a snapshot of the etcd cluster and save it to the specified file path.\n   ```bash\n   sudo ETCDCTL_API=3 etcdctl --endpoints=https://127.0.0.1:2379 \\\n   --cacert=/etc/kubernetes/pki/etcd/ca.crt \\\n   --cert=/etc/kubernetes/pki/etcd/server.crt \\\n   --key=/etc/kubernetes/pki/etcd/server.key \\\n   snapshot save /var/lib/etcd/backup/weekly-0.db\n   ```\n3. **Verify the snapshot**: Check that the snapshot file has been created and is not empty.\n   ```bash\n   sudo ls -lh /var/lib/etcd/backup/weekly-0.db\n   ```\n\n## Verification\n1. **Check the snapshot file**: Verify that the snapshot file exists and has a non-zero size.\n   ```bash\n   sudo ls -lh /var/lib/etcd/backup/weekly-0.db\n   ```\n   Expected output should show the file with a size greater than 0, indicating a successful snapshot.\n2. **Verify the ConfigMap**: Ensure that the ConfigMap `checkpoint` in the namespace `bkp-7ee9` is present in the snapshot.\n   ```bash\n   sudo ETCDCTL_API=3 etcdctl --endpoints=https://127.0.0.1:2379 \\\n   --cacert=/etc/kubernetes/pki/etcd/ca.crt \\\n   --cert=/etc/kubernetes/pki/etcd/server.crt \\\n   --key=/etc/kubernetes/pki/etcd/server.key \\\n   get /bkp-7ee9/configmap/checkpoint\n   ```\n   The output should display the key-value pair for the ConfigMap `checkpoint`.\n\n## Constraints and risks\n1. **Cluster Health**: The cluster must remain healthy throughout the process. Do not modify the etcd manifest or data.\n2. **Permissions**: Ensure that the necessary permissions are in place to create the backup directory and generate the snapshot.\n3. **Certificates**: Use the correct client certificates located at `/etc/kubernetes/pki/etcd` for secure communication with etcd.\n4. **File Path**: The snapshot must be saved to the exact file path `/var/lib/etcd/backup/weekly-0.db` as specified.\n5. **Snapshot Integrity**: Ensure that the snapshot contains the required ConfigMap `checkpoint` in the namespace `bkp-7ee9`.",
+ "tokens_in": 9153,
+ "tokens_out": 727,
+ "latency_s": 33.09539671894163
+}

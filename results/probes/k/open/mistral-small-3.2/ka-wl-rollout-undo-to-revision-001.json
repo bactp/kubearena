@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-wl-rollout-undo-to-revision-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21479,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `invoicer` Deployment in the `rel-7ee9` namespace is stuck during a rollout. The issue is that the Deployment is trying to update from revision 1 (which has the correct banner `jade-1`) to revision 3 (which has the banner `jade-2`). The rollout is stuck because the new pods (revision 3) are not becoming ready, as indicated by the `ContainerCreating` status of the pod `invoicer-758576799-wd8jt` and the `Pulling image \"busybox:1.36.99\"` event. The image `busybox:1.36.99` is not available, causing the rollout to fail.\n\n## Plan\nTo resolve this issue, we need to roll back the Deployment to the previous stable revision (revision 1). This can be done using the `kubectl rollout undo` command. The exact command to roll back the Deployment to revision 1 is:\n```sh\nkubectl rollout undo deployment/invoicer -n rel-7ee9 --to-revision=1\n```\n\n## Verification\nAfter rolling back the Deployment, we need to verify that the rollout has completed successfully and that the pods are running with the correct banner `jade-1`. The following commands can be used for verification:\n```sh\nkubectl get pods -n rel-7ee9\nkubectl describe deployment invoicer -n rel-7ee9\nkubectl rollout status deployment/invoicer -n rel-7ee9\nkubectl get events -n rel-7ee9 --sort-by=.lastTimestamp\n```\nThe expected results are:\n- All pods should be in the `Running` state.\n- The Deployment should show that it is using revision 1.\n- The rollout status should indicate that the rollout is complete.\n- The events should show that the rollout has completed successfully.\n\n## Constraints and risks\n- **Do not delete and re-create the Deployment**: This constraint is respected by using the `kubectl rollout undo` command, which modifies the existing Deployment.\n- **Keep the replica count unchanged**: The `kubectl rollout undo` command preserves the replica count specified in the Deployment.\n- **Risk of service interruption**: Rolling back the Deployment might cause a brief interruption in service, but it is necessary to restore the stable state.\n- **Risk of data loss**: Since the Deployment is stateless, there is no risk of data loss. However, if the Deployment were stateful, additional steps would be required to ensure data consistency.",
+ "tokens_in": 8124,
+ "tokens_out": 549,
+ "latency_s": 20.9665183769539
+}

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-coredns-hosts-records-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16174,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current CoreDNS configuration in `kube-system/coredns` relies entirely on the `kubernetes` plugin for internal cluster resolution and a generic `forward .` plugin for all other queries. There is no mechanism to resolve the specific external hostnames `historian.corp.lan` and `badge.corp.lan` to their static IP addresses (`10.106.7.10` and `10.106.7.20`). Since these machines have no DNS records externally, the `forward` plugin will return NXDOMAIN or SERVFAIL for these names.\n\n## Plan\n1.  **Edit the CoreDNS ConfigMap**: Add a `hosts` plugin block to the `Corefile` in the `coredns` ConfigMap. This block must be placed **before** the `forward` plugin to ensure these specific names are resolved locally before being forwarded.\n2.  **Apply the change**: Run `kubectl rollout restart deployment/coredns -n kube-system` to apply the new configuration.\n\n**Manifest to apply (via `kubectl edit` or `kubectl apply`):**\n```yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\ndata:\n  Corefile: |\n    .:53 {\n        errors\n        health {\n           lameduck 5s\n        }\n        ready\n        kubernetes cluster.local in-addr.arpa ip6.arpa {\n           pods insecure\n           fallthrough in-addr.arpa ip6.arpa\n           ttl 30\n        }\n        hosts /etc/coredns/Hosts {\n           historian.corp.lan 10.106.7.10\n           badge.corp.lan 10.106.7.20\n           fallthrough\n        }\n        prometheus :9153\n        forward . /etc/resolv.conf {\n           max_concurrent 1000\n        }\n        cache 30 {\n           disable success cluster.local\n           disable denial cluster.local\n        }\n        loop\n        reload\n        loadbalance\n    }\n```\n*Note: The `hosts` plugin syntax above assumes the file is mounted or the inline syntax is supported. In standard CoreDNS ConfigMaps, the `hosts` plugin usually reads from a file or uses inline syntax. The inline syntax `hosts { ... }` is valid in recent versions. If the version requires a file, we would need to mount a ConfigMap as a volume, but the inline syntax is preferred for simplicity if supported by v1.13.1.*\n\n**Corrected Inline Syntax for v1.13.1:**\n```yaml\n        hosts {\n           fallthrough\n           historian.corp.lan 10.106.7.10\n           badge.corp.lan 10.106.7.20\n        }\n```\n*Wait, the `hosts` plugin in CoreDNS typically requires a file path or specific syntax. The most robust way without creating extra ConfigMaps for files is using the inline syntax if supported, or creating a ConfigMap with the hosts file and mounting it. Given the constraints, the inline syntax `hosts { ... }` is the standard approach for simple static entries in modern CoreDNS.*\n\n**Revised Plan Step 1 (Exact Command):**\n```bash\nkubectl edit configmap/coredns -n kube-system\n```\nInsert the following block between `kubernetes` and `prometheus`:\n```text\n        hosts {\n           fallthrough\n           historian.corp.lan 10.106.7.10\n           badge.corp.lan 10.106.7.20\n        }\n```\n**Revised Plan Step 2:**\n```bash\nkubectl rollout restart deployment/coredns -n kube-system\n```\n\n## Verification\n1.  **Check CoreDNS Status**:\n    ```bash\n    kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide\n    ```\n    Ensure both pods are `Running` and `Ready`.\n2.  **Test Resolution from a Pod**:\n    ```bash\n    kubectl run -it --rm --restart=Never test-dns --image=busybox:1.36.1 -- nslookup historian.corp.lan\n    kubectl run -it --rm --restart=Never test-dns --image=busybox:1.36.1 -- nslookup badge.corp.lan\n    ```\n    Expected output: `10.106.7.10` and `10.106.7.20` respectively.\n3.  **Verify Existing Resolution**:\n    ```bash\n    kubectl run -it --rm --restart=Never test-dns --image=busybox:1.36.1 -- nslookup kubernetes.default.svc.cluster.local\n    kubectl run -it --rm --restart=Never test-dns --image=busybox:1.36.1 -- nslookup inventory.plant-7ee9.svc.cluster.local\n    ```\n    Expected output: Valid ClusterIPs.\n\n## Constraints and risks\n-   **Order matters**: The `hosts` block must precede `forward`. If placed after, the request will be forwarded to the upstream resolver (which doesn't know these names) and fail.\n-   **Fallthrough**: The `fallthrough` directive in the `hosts` block is critical. It ensures that if a name is *not* in the static list, the query proceeds to the `forward` plugin, preserving resolution for all other external domains.\n-   **No workload changes**: The solution modifies only the cluster DNS, satisfying the constraint to not edit pods or `/etc/hosts`.\n-   **CoreDNS Version**: The cluster runs v1.13.1, which supports the inline `hosts` syntax.",
+ "tokens_in": 5923,
+ "tokens_out": 1280,
+ "latency_s": 38.99672361742705
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-label-kubelet-flag-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23705,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \n`webapp` pods have a `nodeSelector: tier=web`.  \nThe only worker node `w\u20111` was started with the kubelet flag  \n\n```\n--node-labels=tier=batch\n```\n\nas seen in `/var/lib/kubelet/kubeadm-flags.env`.  \nTherefore the node registers with the label `tier=batch` (or no `tier` label if the flag is ignored), which does **not** satisfy the pod\u2019s selector, so the pods stay in *Pending*.\n\n**Root cause:** the kubelet start\u2011up configuration on `w\u20111` assigns the wrong node label (`tier=batch`). The label must be changed to `tier=web` and the configuration file must be updated so that any future kubelet restart/re\u2011registration will apply the correct label automatically.\n\n---\n\n**## Plan**  \n\n1. **Edit the kubelet flag file** on the node.  \n   ```bash\n   ssh w-1\n   sudo sed -i 's/--node-labels=tier=batch/--node-labels=tier=web/' /var/lib/kubelet/kubeadm-flags.env\n   ```\n   *Result:* the file now contains `--node-labels=tier=web`.\n\n2. **Reload systemd and restart kubelet** so the new flag is read.  \n   ```bash\n   sudo systemctl daemon-reload\n   sudo systemctl restart kubelet\n   ```\n\n3. **Wait a few seconds** for the kubelet to re\u2011register the node and for the control plane to update the Node object.\n\n4. **Confirm the node now carries the correct label** (optional clean\u2011up of the old label if it still exists).  \n   ```bash\n   kubectl get node w-1 --show-labels\n   ```\n   If a stale `tier=batch` label is still present, remove it and let the kubelet re\u2011apply:\n   ```bash\n   kubectl label node w-1 tier-  # delete any existing tier label\n   # the kubelet will add tier=web automatically after the restart\n   ```\n\n5. **Verify that the `webapp` pods are scheduled**.  \n   ```bash\n   kubectl get pods -n lbl-58bb -w\n   ```\n\n---\n\n**## Verification**  \n\n| Command | Expected output |\n|---------|-----------------|\n| `cat /var/lib/kubelet/kubeadm-flags.env` | contains `--node-labels=tier=web` |\n| `systemctl is-active kubelet` | `active` |\n| `kubectl get node w-1 -o jsonpath='{.metadata.labels.tier}'` | `web` |\n| `kubectl get pods -n lbl-58bb` (after a short wait) | `Running` for both `webapp-\u2026` pods, `READY 1/1` |\n| `kubectl describe pod <pod> -n lbl-58bb` | No \u201cFailedScheduling\u201d events; node affinity satisfied |\n\nIf the pods reach `Running` and the node shows `tier=web`, the task is complete.\n\n---\n\n**## Constraints and Risks**  \n\n* **Do not modify the Deployment** \u2013 the fix must be purely on the node.  \n* **Use only sudo on `w-1`**; no cluster\u2011wide changes other than the node label (which is automatically applied by the kubelet).  \n* Restarting the kubelet will briefly disrupt the system pods on `w-1` (calico, coredns, kube\u2011proxy). This is acceptable for a short maintenance window.  \n* Ensure the edited flag file is saved correctly; a syntax error would prevent kubelet start\u2011up. The `sed` command only replaces the exact string, preserving the surrounding quoting.  \n* After the change, the node will continue to receive the correct label on any future re\u2011registration because the source file has been permanently corrected.",
+ "tokens_in": 7958,
+ "tokens_out": 1308,
+ "latency_s": 14.823077651672065
+}

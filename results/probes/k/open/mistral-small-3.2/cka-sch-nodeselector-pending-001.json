@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-nodeselector-pending-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23063,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `encoder` Deployment's pods are Pending because they are scheduled to run on nodes with the label `pool=arm-lab-v2`, but no such nodes exist in the cluster. The only node with a `pool` label is `w-2`, which has the label `pool=arm-lab`. The node selector in the Deployment's pod template is set to `pool=arm-lab-v2`, which does not match any existing nodes.\n\n## Plan\n1. Update the `encoder` Deployment to change the node selector from `pool=arm-lab-v2` to `pool=arm-lab` to match the existing node label.\n2. Apply the updated Deployment manifest to the cluster.\n\nThe exact command to update the Deployment is:\n```yaml\nkubectl apply -f - <<EOF\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: encoder\n  namespace: sched-58bb\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: encoder\n  template:\n    metadata:\n      labels:\n        app: encoder\n    spec:\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"mkdir -p /tmp/w && echo ok > /tmp/w/index.html && exec httpd -f -p 8346 -h /tmp/w\"]\n        readinessProbe:\n          tcpSocket:\n            port: 8346\n          initialDelaySeconds: 0\n          periodSeconds: 2\n          timeoutSeconds: 1\n          successThreshold: 1\n          failureThreshold: 3\n      nodeSelector:\n        pool: arm-lab\nEOF\n```\n\n## Verification\n1. Check the status of the pods to ensure they are running:\n```sh\nkubectl get pods -n sched-58bb\n```\nExpected output should show all three pods in the `Running` state.\n2. Verify that the pods are scheduled on the correct node:\n```sh\nkubectl get pods -n sched-58bb -o wide\n```\nExpected output should show all three pods scheduled on the node `w-2`.\n\n## Constraints and risks\n- Do not change any node labels: The solution does not involve modifying node labels, only updating the Deployment's node selector.\n- Keep 3 replicas: The solution maintains the number of replicas as specified in the original Deployment.\n- Risks: There is a risk that the node `w-2` might not have sufficient resources to run all three replicas of the `encoder` Deployment. However, based on the current cluster state, there is no indication of resource constraints.",
+ "tokens_in": 7846,
+ "tokens_out": 565,
+ "latency_s": 23.74099294655025
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-ippool-encap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20373,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster is using Calico as the CNI. The `IPPool` configuration shows `ipipMode: Never` and `vxlanMode: Never`. This means Calico is attempting to route pod traffic natively (without encapsulation).\n\nHowever, the background information states that the underlying network only delivers packets addressed to the nodes' own IP addresses and drops IP-in-IP packets. For native routing to work, the physical network must be configured to route the pod CIDRs (`192.168.0.0/16`) between nodes. Since the network only accepts node-destined traffic, pods on different nodes cannot communicate.\n\nThe constraint mentions that IP-in-IP (Protocol 4) is dropped, but it does not mention VXLAN (UDP port 4789). To enable cross-node communication without native routing or IPIP, VXLAN must be enabled.\n\n## Plan\nUpdate the Calico `IPPool` to enable VXLAN mode.\n\n1. Create a patch file `patch-ippool.yaml`:\n```yaml\nspec:\n  vxlanMode: Always\n```\n2. Apply the patch to the `default-ipv4-ippool`:\n```bash\nkubectl patch ippools.crd.projectcalico.org default-ipv4-ippool --type merge -p '{\"spec\":{\"vxlanMode\":\"Always\"}}'\n```\n\n## Verification\n1. Verify the `IPPool` configuration:\n   `kubectl get ippools.crd.projectcalico.org default-ipv4-ippool -o yaml`\n   Confirm `vxlanMode: Always`.\n2. Test connectivity from the `checkout` pod (on `cp-1`) to the `shipping` service:\n   `kubectl exec -n shop-58bb checkout-7748fdcd89-ct8bb -- wget -qO- 10.96.226.80`\n   The expected output is `shipping-ok`.\n\n## Constraints and risks\n- **Constraints**: The existing pod address pool CIDR and NAT settings remain unchanged. No changes were made to the DaemonSet, Deployments, or Services.\n- **Risks**: Changing the encapsulation mode may cause a brief disruption in network connectivity as Calico updates the data plane on the nodes. Since VXLAN is used instead of IPIP, it bypasses the network's restriction on IP protocol 4.",
+ "tokens_in": 6908,
+ "tokens_out": 524,
+ "latency_s": 30.695022232830524
+}

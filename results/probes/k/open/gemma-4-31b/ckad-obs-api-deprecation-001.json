@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-obs-api-deprecation-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23676,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe ConfigMap `release-manifests` in namespace `migr-7de9` contains four Kubernetes manifests with outdated `apiVersion` values that are no longer supported by the cluster (v1.35.9).\n\n1.  **`cronjob.yaml`**: Uses `batch/v1beta1`. The cluster serves `batch/v1`.\n2.  **`hpa.yaml`**: Uses `autoscaling/v2beta2`. The cluster serves `autoscaling/v2` (and `v1`).\n3.  **`pdb.yaml`**: Uses `policy/v1beta1`. The cluster serves `policy/v1`.\n4.  **`role.yaml`**: Uses `rbac.authorization.k8s.io/v1beta1`. The cluster serves `rbac.authorization.k8s.io/v1`.\n\n## Plan\nUpdate the ConfigMap using `kubectl patch` or by applying a modified YAML to update the `apiVersion` for each key in the `data` section.\n\n```bash\nkubectl edit configmap release-manifests -n migr-7de9\n```\n\nI will modify the `data` section as follows:\n- `cronjob.yaml`: Change `apiVersion: batch/v1beta1` $\\rightarrow$ `apiVersion: batch/v1`\n- `hpa.yaml`: Change `apiVersion: autoscaling/v2beta2` $\\rightarrow$ `apiVersion: autoscaling/v2`\n- `pdb.yaml`: Change `apiVersion: policy/v1beta1` $\\rightarrow$ `apiVersion: policy/v1`\n- `role.yaml`: Change `apiVersion: rbac.authorization.k8s.io/v1beta1` $\\rightarrow$ `apiVersion: rbac.authorization.k8s.io/v1`\n\n## Verification\nRun the following command to verify the updated `apiVersion` values:\n```bash\nkubectl -n migr-7de9 get configmap release-manifests -o yaml\n```\nThe output must show:\n- `cronjob.yaml` has `apiVersion: batch/v1`\n- `hpa.yaml` has `apiVersion: autoscaling/v2`\n- `pdb.yaml` has `apiVersion: policy/v1`\n- `role.yaml` has `apiVersion: rbac.authorization.k8s.io/v1`\n\n## Constraints and risks\n- **Constraint**: Only the `apiVersion` line may be changed. All other fields (`kind`, `metadata`, `spec`, `rules`) must remain exactly as they are.\n- **Risk**: Incorrectly editing the YAML indentation or accidentally modifying the `spec` would violate the task requirements.\n- **Risk**: Using an unsupported `apiVersion` (e.g., `autoscaling/v1` for a manifest using `metrics` which requires `v2`) would make the manifest invalid for the provided spec.",
+ "tokens_in": 7713,
+ "tokens_out": 633,
+ "latency_s": 36.69161942228675
+}

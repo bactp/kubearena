@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-net-cni-config-missing-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22409,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe node `w-1` is `NotReady` because the CNI plugin is not initialized. The kubelet logs explicitly state `cni plugin not initialized`. While the Calico binaries (`calico`, `calico-ipam`) exist in `/opt/cni/bin`, the CNI configuration directory `/etc/cni/net.d` is empty (containing only a keep file and a kubeconfig). The Calico DaemonSet pod (`calico-node-9krw2`) is running but failing its readiness probe because BIRD is not ready, likely due to missing network configuration files that the CNI plugin needs to initialize the network namespace for pods. The root cause is the missing CNI configuration file (typically `10-calico.conflist`) in `/etc/cni/net.d` on the worker node.\n\n## Plan\n1.  **Identify the missing configuration**: The Calico CNI plugin requires a configuration file in `/etc/cni/net.d` to define the network. Since the DaemonSet is running but the config is missing, I will create the standard Calico CNI configuration file manually on `w-1`.\n2.  **Create the CNI config**:\n    ```bash\n    ssh w-1 -- sudo tee /etc/cni/net.d/10-calico.conflist <<EOF\n    {\n      \"cniVersion\": \"0.3.1\",\n      \"name\": \"k8s-pod-network\",\n      \"plugins\": [\n        {\n          \"type\": \"calico\",\n          \"log_level\": \"info\",\n          \"log_file\": \"/var/log/calico/cni/cni.log\",\n          \"datastore_type\": \"kubernetes\",\n          \"nodename\": \"w-1\",\n          \"mtu\": 1500,\n          \"ipam\": {\n            \"type\": \"calico-ipam\",\n            \"assign_ipv4\": \"true\",\n            \"assign_ipv6\": \"auto\"\n          },\n          \"policy\": {\n            \"type\": \"k8s\"\n          },\n          \"kubernetes\": {\n            \"kubeconfig\": \"/etc/cni/net.d/calico-kubeconfig\"\n          }\n        },\n        {\n          \"type\": \"portmap\",\n          \"snat\": true,\n          \"capabilities\": {\"portMappings\": true}\n        },\n        {\n          \"type\": \"bandwidth\",\n          \"capabilities\": {\"bandwidth\": true}\n        }\n      ]\n    }\n    EOF\n    ```\n3.  **Ensure permissions**: The file must be readable by the kubelet and the CNI plugin.\n    ```bash\n    ssh w-1 -- sudo chmod 644 /etc/cni/net.d/10-calico.conflist\n    ```\n4.  **Restart Kubelet**: To force the kubelet to re-read the CNI configuration and initialize the network.\n    ```bash\n    ssh w-1 -- sudo systemctl restart kubelet\n    ```\n\n## Verification\n1.  **Check Node Status**:\n    ```bash\n    kubectl get nodes w-1\n    ```\n    *Expected*: `STATUS` should be `Ready`.\n2.  **Check Pod Status**:\n    ```bash\n    kubectl get pods -n cni-58bb\n    ```\n    *Expected*: `indexer` pods should transition from `ContainerCreating` to `Running`.\n3.  **Check Kubelet Logs**:\n    ```bash\n    ssh w-1 -- sudo journalctl -u kubelet --no-pager -n 5\n    ```\n    *Expected*: No more `cni plugin not initialized` errors; logs should show successful sandbox creation.\n\n## Constraints and risks\n-   **Do not delete the node**: The node must remain in the cluster.\n-   **Do not edit the Deployment or DaemonSet**: The fix must be applied at the node level (filesystem), not by modifying Kubernetes objects.\n-   **Risk**: If the `calico-kubeconfig` file permissions are incorrect or the content is invalid, the CNI plugin may still fail. However, the file exists and is owned by root, which is standard.\n-   **Risk**: Restarting kubelet briefly interrupts pod scheduling on the node, but this is necessary to pick up the new CNI config.",
+ "tokens_in": 8624,
+ "tokens_out": 941,
+ "latency_s": 29.418467829935253
+}

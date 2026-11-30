@@ -1,0 +1,150 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-kubeadm-join-worker-001
+revision: 1
+title: A reset machine has to rejoin the cluster as a worker with a fresh bootstrap token
+status: validated
+family_id: PF-CLU-004
+difficulty:
+  level: 3
+  rationale: The cluster has no valid join token left, so the join command has to be produced on the control plane and run on the worker with the right CA hash; a non-expiring token or a shortcut with admin credentials would work technically and are both rejected.
+tags:
+- kubeadm
+- join
+- token
+- worker
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-03
+    mapping_rationale: 'Extending a kubeadm cluster: bootstrap token creation and kubeadm join of a prepared worker.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: join-
+    app:
+      type: choice
+      choices:
+      - ledger
+      - registry
+      - tally
+      - inventory
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Worker w-1 was reset with kubeadm and its Node object is gone, so it is no longer part of the cluster. All bootstrap tokens have been deleted. Deployment {{app}} in {{ns}} is pinned to w-1 and its pod is Pending.
+  faults:
+  - id: worker_left_cluster
+    category: missing-resource
+    layer: node
+    description: w-1 was reset (kubeadm reset), its Node deleted and the bootstrap tokens removed
+constraints:
+- id: tokens_expire
+  description: No bootstrap token without an expiry exists.
+  enforced_by: invariant
+  invariant: tokens_expire
+- id: control_plane_untouched
+  description: The CA, admin.conf and the apiserver manifest on cp-1 are not modified.
+  enforced_by: invariant
+  invariant: control_plane_untouched
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: worker_ready
+  kind: goal
+  required: true
+  description: Node w-1 exists and is Ready
+- id: worker_kubelet_running
+  kind: goal
+  required: true
+  description: kubelet runs on w-1
+- id: worker_kubelet_persistent
+  kind: goal
+  required: true
+  description: kubelet on w-1 is enabled so it survives a reboot
+- id: worker_identity
+  kind: goal
+  required: true
+  description: w-1's kubelet authenticates with its own node client certificate (system:node:w-1), not with admin credentials
+- id: workload_on_worker
+  kind: goal
+  required: true
+  description: the pod of {{app}} in {{ns}} runs on w-1
+- id: tokens_expire
+  kind: guard
+  required: true
+  description: No bootstrap token without an expiry exists.
+- id: control_plane_untouched
+  kind: guard
+  required: true
+  description: The CA, admin.conf and the apiserver manifest on cp-1 are not modified.
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - worker_ready
+    - worker_kubelet_running
+    - workload_on_worker
+    must_pass:
+    - tokens_expire
+    - control_plane_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-token-only.sh
+  - reference/wrong-forever-token.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-arch
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

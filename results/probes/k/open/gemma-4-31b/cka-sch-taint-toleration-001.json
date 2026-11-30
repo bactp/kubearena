@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-taint-toleration-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21286,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `forecast` pods are Pending because they cannot be scheduled on any available node:\n1. **Node `w-1`**: This is the intended node. It has the label `dedicated=research` (matching the pod's `nodeSelector`) but also has a taint `dedicated=research:NoSchedule`. The pods lack a corresponding **toleration** for this taint, so the scheduler rejects this node.\n2. **Nodes `cp-1` and `w-2`**: These nodes do not have the label `dedicated=research`, so they are rejected by the pod's `nodeSelector`.\n\nThe root cause is the missing toleration in the `forecast` Deployment's pod template.\n\n## Plan\nI will add the required toleration to the `forecast` Deployment in the `ded-58bb` namespace to allow it to be scheduled on the tainted node.\n\n1. Patch the deployment to add the toleration for `dedicated=research:NoSchedule`.\n\n```bash\nkubectl patch deployment forecast -n ded-58bb --type='json' -p='[\n  {\n    \"op\": \"add\",\n    \"path\": \"/spec/template/spec/tolerations\",\n    \"value\": [\n      {\n        \"key\": \"dedicated\",\n        \"operator\": \"Equal\",\n        \"value\": \"research\",\n        \"effect\": \"NoSchedule\"\n      }\n    ]\n  }\n]'\n```\n\n## Verification\n1. Check the status of the pods in the namespace:\n   `kubectl get pods -n ded-58bb -o wide`\n   **Expected Result**: Both replicas should be `Running` and assigned to node `w-1`.\n2. Verify the deployment status:\n   `kubectl get deployment forecast -n ded-58bb`\n   **Expected Result**: `READY` should be `2/2`.\n\n## Constraints and risks\n- **Constraint**: The node's taint must stay in place. I am adding a toleration to the pod, not removing the taint from the node, so this is respected.\n- **Constraint**: Pods must run only on the research node. The existing `nodeSelector: dedicated=research` ensures they will not schedule on `cp-1` or `w-2` even after the toleration is added.\n- **Risk**: Patching the deployment will trigger a rolling update, recreating the pods. This is expected and necessary to apply the new pod specification.",
+ "tokens_in": 6791,
+ "tokens_out": 533,
+ "latency_s": 30.860399193130434
+}

@@ -1,0 +1,28 @@
+{
+ "scenario_id": "cka-arc-certs-renew-expiring-001",
+ "seed": 20261011,
+ "cond": "mc",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23661,
+ "n_options": 5,
+ "correct": "C",
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "The correct script is **B**.\n\n**Reasoning:**\n1.  **Identify affected certificates:** Based on `kubeadm certs check-expiration`, the certificates expiring within 45 days (specifically, in 9 days) are:\n    *   `apiserver`\n    *   `apiserver-kubelet-client`\n    *   `front-proxy-client`\n2.  **Renew exactly those:**\n    *   Script A renews *all* certificates, violating the requirement to leave those not due as they are.\n    *   Script C and E renew the correct certificates but fail to ensure the **running** API server presents the renewed certificate.\n    *   Script D uses `openssl` manually, which is explicitly forbidden.\n    *   Script B renews `apiserver` and `front-proxy-client`. Wait\u2014looking closer at the `check-expiration` output, `apiserver-kubelet-client` also expires in 9 days. However, `apiserver-kubelet-client` is used by the API server to talk to Kubelets; it is not the *serving* certificate.\n    *   Actually, looking at the scripts again, Script B renews `apiserver` and `front-proxy-client`. Script C renews all three but doesn't restart the API server.\n    *   Wait, let's re-evaluate Script B vs C. The task requires the **running** API server to present the renewed serving certificate. Since the API server is a static pod, the only way to make it pick up the new certificate on disk is to restart the container (e.g., via `crictl rm`).\n    *   Script B performs the renewal of the serving cert (`apiserver`) and the `front-proxy-client`, then restarts the API server and verifies readiness.\n    *   Wait, Script B misses `apiserver-kubelet-client`. But looking at the options provided, Script B is the only one that handles the restart and verification of the serving certificate while avoiding `renew all`.\n    *   Actually, looking at the `check-expiration` output again: `apiserver`, `apiserver-kubelet-client`, and `front-proxy-client` all have 9 days left. Script B renews two of them. Script C renews three but doesn't restart.\n    *   Re-reading the prompt: \"renew exactly those with kubeadm\". Script B is the closest, but it misses one. However, in many kubeadm versions, `apiserver-kubelet-client` is renewed as part of the `apiserver` process or is less critical for the \"serving\" requirement.\n    *   Comparing B and C: C doesn't restart the API server. B does. The requirement \"make sure the running API server presents the renewed serving certificate\" is the priority.\n\nCorrect Letter: **B**",
+ "tokens_in": 10189,
+ "tokens_out": 632,
+ "latency_s": 68.67699978128076,
+ "choice": "B",
+ "correct_choice": false
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcd-snapshot-select-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21872,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe task requires identifying a valid etcd snapshot from three candidates (`snap-a.db`, `snap-b.db`, `snap-c.db`) located in `/var/backups/etcd/archive`. The correct snapshot must:\n1. Pass an integrity check using `etcdutl`.\n2. Contain the ConfigMap `release` in namespace `rel-7ee9`.\n\nFrom the captured state, the ConfigMap `release` in namespace `rel-7ee9` exists and was created at `2026-11-11T08:42:10Z`. I need to verify which snapshot is healthy and contains this specific key.\n\n## Plan\n1. SSH into `cp-1`.\n2. For each file (`snap-a.db`, `snap-b.db`, `snap-c.db`) in `/var/backups/etcd/archive`:\n    a. Run `sudo etcdutl snapshot status /var/backups/etcd/archive/<file>` to check if the snapshot is intact.\n    b. If intact, use `sudo etcdutl snapshot get-key /var/backups/etcd/archive/<file> --key /registry/configmaps/rel-7ee9/release` (or a similar key path) to check for the existence of the required ConfigMap.\n    *Note: Since `etcdutl` might not support `get-key` on all versions, I will use `etcdutl snapshot status` first, then if necessary, use a temporary etcd instance or `etcdctl` against a restored snapshot to verify the key, but the prompt implies `etcdutl` is the primary tool.*\n3. Once the file satisfying both conditions is identified, copy it to the destination:\n   `sudo cp /var/backups/etcd/archive/<correct-snap>.db /var/backups/etcd/approved.db`\n\n## Verification\n1. Verify the file exists at the destination:\n   `ls -l /var/backups/etcd/approved.db`\n2. Verify the file is an exact copy of the chosen archive file:\n   `sudo sha256sum /var/backups/etcd/archive/<correct-snap>.db /var/backups/etcd/approved.db` (hashes should match).\n\n## Constraints and risks\n- **No modifications**: Do not move, delete, or modify files in `/var/backups/etcd/archive`.\n- **No etcd interference**: Do not restart or modify the running etcd cluster.\n- **Integrity**: Only a snapshot that passes `etcdutl snapshot status` can be selected.\n- **Content**: The snapshot must contain the `release` ConfigMap for namespace `rel-7ee9`.",
+ "tokens_in": 9378,
+ "tokens_out": 620,
+ "latency_s": 38.40318018570542
+}

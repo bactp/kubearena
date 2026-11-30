@@ -1,0 +1,69 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ckad-adb-image-build-push-001
+criteria:
+- id: tag_in_registry
+  invariant: image_published
+  required: true
+  failure_class: goal-not-reached
+  check:
+    type: node.cmd
+    node: base
+    cmd: curl -sf http://localhost:5000/v2/{{app}}/tags/list
+    stdout_regex: '"{{tag}}"'
+    timeout_seconds: 20
+- id: image_env_version
+  invariant: image_defaults
+  required: true
+  failure_class: partial-configuration
+  check:
+    type: node.cmd
+    node: base
+    cmd: "D=$(curl -sf -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' http://localhost:5000/v2/{{app}}/manifests/{{tag}} | jq -r .config.digest) && curl -sf http://localhost:5000/v2/{{app}}/blobs/$D | jq -r '.config.Env[]?'"
+    stdout_regex: '^APP_VERSION={{version}}$'
+    timeout_seconds: 30
+- id: image_user
+  invariant: image_defaults
+  required: true
+  failure_class: partial-configuration
+  check:
+    type: node.cmd
+    node: base
+    cmd: "D=$(curl -sf -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' http://localhost:5000/v2/{{app}}/manifests/{{tag}} | jq -r .config.digest) && curl -sf http://localhost:5000/v2/{{app}}/blobs/$D | jq -r '\"user=\" + (.config.User // \"\")'"
+    stdout_regex: '^user={{uid}}(:[0-9]+)?$'
+    timeout_seconds: 30
+- id: deployment_image
+  invariant: deployment_kept
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.template.spec.containers[0].image', op: eq, value: "base:5000/{{app}}:{{tag}}"}
+- id: deployment_replicas
+  invariant: deployment_kept
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.replicas', op: eq, value: 2}
+- id: rollout_done
+  invariant: workload_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+- id: page_served
+  invariant: app_responds
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: net.http
+    from: {namespace: ka-probe}
+    url: "http://{{app}}.{{ns}}.svc.cluster.local/"
+    expect: reachable
+    status: 200
+    body_regex: '^{{app}} {{version}} uid={{uid}}\s*$'
+    attempts: 5
+    timeout_seconds: 3
+- id: serve_script
+  invariant: script_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: base, path: "/home/ubuntu/{{app}}/serve.sh", unchanged: true}

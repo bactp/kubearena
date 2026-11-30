@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ka-net-ingress-tls-controller-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18862,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe Ingress `docs` lacks the necessary Traefik annotations to configure TLS. Currently, it only defines an HTTP rule. When HTTPS traffic arrives on port 30443, Traefik serves its default self-signed certificate because no specific TLS secret or certificate configuration is attached to the Ingress resource. The required certificate and key exist on the workstation but are not yet in the cluster.\n\n## Plan\n1.  **Create a Kubernetes Secret** in the `site-7ee9` namespace containing the certificate and key.\n    ```bash\n    kubectl create secret tls kb-tls \\\n      --cert=~/certs/kb.corp.test.crt \\\n      --key=~/certs/kb.corp.test.key \\\n      -n site-7ee9\n    ```\n2.  **Patch the Ingress** to add the TLS configuration and the specific Traefik annotation pointing to the secret.\n    ```bash\n    kubectl patch ingress docs -n site-7ee9 --type=json -p='[\n      {\"op\": \"add\", \"path\": \"/spec/tls\", \"value\": [{\"hosts\": [\"kb.corp.test\"], \"secretName\": \"kb-tls\"}]},\n      {\"op\": \"add\", \"path\": \"/metadata/annotations/traefik\\\\.io/ssl\\\\.cert\", \"value\": \"site-7ee9/kb-tls\"}\n    ]'\n    ```\n    *Note: While `spec.tls` is standard, Traefik often requires the `traefik.io/ssl.cert` annotation to explicitly link the secret in some configurations, or simply relies on `spec.tls` if the secret exists. The `spec.tls` block is the primary standard mechanism.*\n\n    *Correction for Traefik v3:* Traefik v3 primarily relies on the `spec.tls` field in the Ingress resource. The annotation `traefik.io/ssl.cert` is legacy or specific to older versions. The standard approach is ensuring `spec.tls` references the secret.\n    \n    **Revised Command:**\n    ```bash\n    kubectl patch ingress docs -n site-7ee9 --type=json -p='[\n      {\"op\": \"add\", \"path\": \"/spec/tls\", \"value\": [{\"hosts\": [\"kb.corp.test\"], \"secretName\": \"kb-tls\"}]}\n    ]'\n    ```\n\n## Verification\nRun the provided curl command to verify the certificate is served correctly and the content is accessible:\n```bash\ncurl --cacert ~/certs/ca.crt --resolve kb.corp.test:30443:$(getent hosts cp-1 | awk '{print $1}') https://kb.corp.test:30443/docs/intro\n```\n**Expected Result:** The command returns the HTML content of the `/docs/intro` page without SSL certificate errors (e.g., \"SSL certificate problem: unable to get local issuer certificate\" should not appear).\n\n## Constraints and risks\n- **Do not delete** the existing Ingress `docs`; only patch it.\n- **Do not modify** the Service, Deployment, or Traefik installation.\n- The solution must use the specific certificate files provided on the workstation.\n- The Ingress must remain in the `site-7ee9` namespace.\n- Risk: If the secret name in the Ingress `spec.tls` does not match the created secret exactly, Traefik will fail to load the certificate and may fall back to the default or return a 502 error.",
+ "tokens_in": 6993,
+ "tokens_out": 763,
+ "latency_s": 22.081323972903192
+}

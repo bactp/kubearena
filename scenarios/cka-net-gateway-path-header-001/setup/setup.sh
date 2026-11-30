@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Prepares the initial state as verifier-admin. Inputs: KUBECONFIG, KA_NODE_EXEC, KA_P_*, KA_FIXTURES.
+# Needs golden image v5: Gateway API CRDs and Traefik (GatewayClass traefik, NodePort 30080) from /opt/addons.
+set -euo pipefail
+N="$KA_NODE_EXEC"
+K="kubectl --kubeconfig /etc/kubernetes/admin.conf"
+"$N" cp-1 "test -s /opt/addons/gateway-api-crds.yaml && test -s /opt/addons/traefik.yaml"
+"$N" cp-1 "$K apply --server-side -f /opt/addons/gateway-api-crds.yaml >/dev/null && $K wait --for=condition=Established crd --all --timeout=90s >/dev/null"
+"$N" cp-1 "$K apply --server-side -f /opt/addons/traefik-namespace.yaml >/dev/null && $K apply --server-side -f /opt/addons/traefik.yaml >/dev/null"
+kubectl create namespace "$KA_P_NS"
+kubectl apply -f "$KA_FIXTURES/backends.yaml"
+kubectl -n traefik rollout status deployment/traefik --timeout=180s
+kubectl wait --for=condition=Accepted gatewayclass/traefik --timeout=120s
+kubectl -n "$KA_P_NS" rollout status deployment/"$KA_P_APP-web" --timeout=120s
+kubectl -n "$KA_P_NS" rollout status deployment/"$KA_P_APP-api" --timeout=120s
+# the controller answers on the node port (404: no route yet)
+for i in $(seq 1 30); do
+  [ "$("$N" -u base "curl -s -o /dev/null -m 3 -w '%{http_code}' -H 'Host: $KA_P_HOST' http://cp-1:30080/")" = 404 ] && exit 0
+  sleep 3
+done
+echo "traefik does not answer on cp-1:30080" >&2; exit 1

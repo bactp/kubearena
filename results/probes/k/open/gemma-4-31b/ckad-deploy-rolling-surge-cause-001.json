@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-rolling-surge-cause-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21580,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `accounts` Deployment is currently at revision 1 with release `2.7.1`. The current `rollingUpdate` strategy is configured with `maxUnavailable: 50%` and `maxSurge: 0`, which causes 2-3 pods to be taken down immediately during an update, leading to customer-noticeable downtime.\n\n## Plan\nTo meet the requirements, I will update the Deployment in a single operation to ensure only one revision is created (Revision 2).\n\n1.  **Update Strategy**: Set `maxUnavailable` to `0` (ensures at least 5 pods are always available) and `maxSurge` to `1` (absolute number, ensures no more than 6 pods run).\n2.  **Update Release**: Change the `RELEASE` environment variable to `3.1.0`.\n3.  **Record Reason**: Use the `--record` flag (or annotate) to add the reason `CHG-2290 security patch rollout`.\n\n**Command:**\n```bash\nkubectl patch deployment accounts -n roll-7ee9 --type='json' -p='[\n  {\"op\": \"replace\", \"path\": \"/spec/strategy/rollingUpdate/maxUnavailable\", \"value\": 0},\n  {\"op\": \"replace\", \"path\": \"/spec/strategy/rollingUpdate/maxSurge\", \"value\": 1},\n  {\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/env/0/value\", \"value\": \"3.1.0\"}\n]'\nkubectl annotate deployment accounts -n roll-7ee9 kubernetes.io/change-cause=\"CHG-2290 security patch rollout\" --overwrite\n```\n*Note: Since `kubectl patch` doesn't support `--record` and the task requires a specific history entry, I will use the annotation method which is the modern equivalent for `rollout history`.*\n\n## Verification\n1.  **Check Revision**: `kubectl rollout history deployment/accounts -n roll-7ee9`\n    *   Expected: Revision 2 exists with the reason `CHG-2290 security patch rollout`.\n2.  **Check Status**: `kubectl rollout status deployment/accounts -n roll-7ee9`\n    *   Expected: Deployment successfully rolled out.\n3.  **Check Pods**: `kubectl get pods -n roll-7ee9`\n    *   Expected: 5 pods running with the new release.\n4.  **Check Strategy**: `kubectl get deployment accounts -n roll-7ee9 -o yaml`\n    *   Expected: `maxSurge: 1` and `maxUnavailable: 0`.\n\n## Constraints and risks\n- **Single Rollout**: Must not perform multiple updates (e.g., updating strategy first, then image), as this would create Revision 3.\n- **Availability**: `maxUnavailable: 0` is critical to ensure 5 pods remain available.\n- **Resource Limit**: `maxSurge: 1` prevents excessive resource consumption on the node.\n- **Preservation**: Must not change the image (`busybox:1.36.1`), command, or replica count (5).",
+ "tokens_in": 7761,
+ "tokens_out": 697,
+ "latency_s": 41.02706436254084
+}

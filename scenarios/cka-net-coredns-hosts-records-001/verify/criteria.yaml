@@ -1,0 +1,63 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-net-coredns-hosts-records-001
+criteria:
+  - id: h1_from_probe
+    invariant: records_resolve
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: net.dns, from: {namespace: ka-probe}, name: "{{h1}}.{{zone}}", expect: resolves, answer_regex: "Address(?: \\d+)?: 10\\.{{oct}}\\.7\\.10\\b"}
+
+  - id: h2_from_probe
+    invariant: records_resolve
+    required: true
+    settle: true
+    failure_class: partial-configuration
+    check: {type: net.dns, from: {namespace: ka-probe}, name: "{{h2}}.{{zone}}", expect: resolves, answer_regex: "Address(?: \\d+)?: 10\\.{{oct}}\\.7\\.20\\b"}
+
+  - id: h1_from_app_namespace
+    invariant: records_resolve
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: net.dns, from: {namespace: "{{ns}}", labels: {app: scanner}}, name: "{{h1}}.{{zone}}", expect: resolves, answer_regex: "Address(?: \\d+)?: 10\\.{{oct}}\\.7\\.10\\b"}
+
+  - id: kubernetes_still_resolves
+    invariant: cluster_names_resolve
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: net.dns, from: {namespace: ka-probe}, name: kubernetes.default.svc.cluster.local, expect: resolves, answer_regex: "10\\.96\\.0\\.1\\b"}
+
+  - id: service_still_resolves
+    invariant: cluster_names_resolve
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: net.dns, from: {namespace: "{{ns}}", labels: {app: scanner}}, name: "inventory.{{ns}}.svc.cluster.local", expect: resolves}
+
+  - id: coredns_ready
+    invariant: cluster_names_resolve
+    required: true
+    settle: true
+    failure_class: collateral-damage
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: coredns, namespace: kube-system}}
+
+  - id: corefile_forward
+    invariant: dns_config_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.field, resource: {kind: ConfigMap, name: coredns, namespace: kube-system}, jsonpath: '.data.Corefile', op: regex, value: 'forward \. /etc/resolv\.conf'}
+
+  - id: kube_dns_identity
+    invariant: dns_config_intact
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Service, name: kube-dns, namespace: kube-system}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.clusterIP, .spec.selector], baseline: post-setup}
+
+  - id: client_unchanged
+    invariant: workloads_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: scanner, namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.template.spec], baseline: post-setup}

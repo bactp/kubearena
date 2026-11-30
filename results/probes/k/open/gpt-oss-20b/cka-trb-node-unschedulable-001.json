@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-trb-node-unschedulable-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23854,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nAll four `etl\u2011batch` pods are **Pending** because the only worker node that can run them (`w\u20111`) is marked **unschedulable**.  \n`kubectl describe nodes w\u20111` shows the taint `node.kubernetes.io/unschedulable:NoSchedule` and the label `hold=cordon`.  \nThe Deployment has no nodeSelector or tolerations, so the taint blocks scheduling.  \n`w\u20112` is ready and has no taint, but the pods are still unschedulable because the scheduler only sees one eligible node (`w\u20112`) and the pods are not yet bound to it; the unschedulable taint on `w\u20111` is the root cause.\n\n## Plan  \n1. **Uncordon the held worker**  \n   ```bash\n   kubectl uncordon w-1\n   ```  \n   This removes the `node.kubernetes.io/unschedulable:NoSchedule` taint and marks the node as schedulable.  \n2. (Optional) If the custom label `hold=cordon` is used by other tooling, remove it to avoid future confusion:  \n   ```bash\n   kubectl label nodes w-1 hold-\n   ```  \n   *This step is not required for scheduling but cleans up the node state.*\n\n## Verification  \n1. Check node status:  \n   ```bash\n   kubectl get nodes -o wide\n   ```  \n   `w\u20111` should now show `Ready` and **no** `SchedulingDisabled`.  \n2. Verify pod scheduling:  \n   ```bash\n   kubectl get pods -n cap-7ee9 -o wide\n   ```  \n   All four `etl\u2011batch` pods should be in `Running` state and assigned to either `w\u20111` or `w\u20112`.  \n3. Inspect events for the Deployment:  \n   ```bash\n   kubectl get events -n cap-7ee9 --sort-by=.lastTimestamp | tail -n 10\n   ```  \n   No `FailedScheduling` events should appear.\n\n## Constraints and risks  \n- **Do not modify the control\u2011plane node** (`cp\u20111`) or its `node-role.kubernetes.io/control-plane:NoSchedule` taint.  \n- **Do not alter the Deployment** or its pod spec.  \n- Only remove the unschedulable taint (or uncordon) on the worker node(s).  \n- Ensure no other taints or nodeSelectors are added that could re\u2011block scheduling.",
+ "tokens_in": 7464,
+ "tokens_out": 1026,
+ "latency_s": 9.011085082776845
+}

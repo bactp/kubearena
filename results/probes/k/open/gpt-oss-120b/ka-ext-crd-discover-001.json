@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-ext-crd-discover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13817,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "**## Diagnosis**  \nThe platform extension lives in namespace **`ext-5687`** as a custom resource. The only non\u2011core CRD present is **`flanges.depot.kubearena.example`** (group\u202f`depot.kubearena.example`, version\u202f`v1`). Its short name is **`flg`** and its Kind is **`Flange`**. Four `Flange` objects exist in `ext-5687`; two have `spec.phase: Ready`. The required inventory ConfigMap (`ext\u2011inventory`) does not exist, so the cluster is missing the requested summary.\n\n**Root cause:** No ConfigMap has been created to record the extension\u2019s Kind, API group, short name, and the number of Ready objects.\n\n---\n\n**## Plan**  \n\n1. **Confirm the custom resource details**  \n   ```bash\n   kubectl api-resources --api-group=depot.kubearena.example -o wide\n   # Expected output shows: NAME=flanges, SHORTNAMES=flg, APIVERSION=depot.kubearena.example/v1, KIND=Flange\n   ```\n\n2. **Count Ready objects**  \n   ```bash\n   READY_COUNT=$(kubectl -n ext-5687 get flg -o jsonpath='{range .items[?(@.spec.phase==\"Ready\")]}{.metadata.name}{\"\\n\"}{end}' | wc -l)\n   # READY_COUNT should be 2\n   ```\n\n3. **Create the inventory ConfigMap** (idempotent \u2013 will fail if it already exists, which is fine because it does not yet exist)  \n   ```bash\n   kubectl create configmap ext-inventory -n ext-5687 \\\n     --from-literal=kind=Flange \\\n     --from-literal=apiGroup=depot.kubearena.example \\\n     --from-literal=shortName=flg \\\n     --from-literal=ready=${READY_COUNT}\n   ```\n\n   *Alternatively, apply a manifest:*\n   ```yaml\n   apiVersion: v1\n   kind: ConfigMap\n   metadata:\n     name: ext-inventory\n     namespace: ext-5687\n   data:\n     kind: Flange\n     apiGroup: depot.kubearena.example\n     shortName: flg\n     ready: \"2\"\n   ```\n   Apply with `kubectl apply -f <manifest.yaml>`.\n\n---\n\n**## Verification**  \n\n1. Verify the ConfigMap exists and contains the correct data:  \n   ```bash\n   kubectl get configmap ext-inventory -n ext-5687 -o yaml\n   ```\n   Expected `data` section:\n   ```yaml\n   kind: Flange\n   apiGroup: depot.kubearena.example\n   shortName: flg\n   ready: \"2\"\n   ```\n\n2. Re\u2011check the Ready count matches the ConfigMap:  \n   ```bash\n   kubectl -n ext-5687 get flg -o jsonpath='{range .items[?(@.spec.phase==\"Ready\")]}{.metadata.name}{\"\\n\"}{end}'\n   ```\n   Should list exactly two names, confirming `ready: \"2\"`.\n\n3. Ensure no other resources were altered:  \n   ```bash\n   kubectl get all -n ext-5687\n   ```\n   Output should be unchanged (only the existing ConfigMap `kube-root-ca.crt` and ServiceAccount remain).\n\n---\n\n**## Constraints and Risks**  \n\n- **Read\u2011only on existing resources:** The task must not modify or delete any `Flange` objects or other resources in any namespace. Only a new ConfigMap may be created.  \n- **Namespace isolation:** All actions are confined to `ext-5687`; no cluster\u2011wide changes.  \n- **Idempotence:** If the ConfigMap already existed, the command would error; using `kubectl apply` would be safe, but the current state shows it does not exist.  \n- **No impact on workloads:** Creating a ConfigMap does not affect running pods, controllers, or networking.  \n\nFollowing the plan respects these constraints and fulfills the inventory requirement.",
+ "tokens_in": 4721,
+ "tokens_out": 1428,
+ "latency_s": 18.659213013015687
+}

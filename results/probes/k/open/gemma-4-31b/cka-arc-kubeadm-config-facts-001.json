@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kubeadm-config-facts-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21597,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe task requires extracting specific cluster installation facts from the `kubeadm` configuration and the `kubelet` configuration to create a ConfigMap in the `facts-58bb` namespace. \n\nBased on the captured state:\n- `kubernetesVersion`, `serviceSubnet`, `podSubnet`, `dnsDomain`, and `etcdDataDir` are stored in the `kubeadm-config` ConfigMap in the `kube-system` namespace.\n- `kubeletClusterDNS` and `cgroupDriver` are stored in `/var/lib/kubelet/config.yaml` on the control-plane node `cp-1`.\n\nFrom the provided output:\n- `kubeletClusterDNS`: `10.96.0.10` (from `/var/lib/kubelet/config.yaml`)\n- `cgroupDriver`: `systemd` (from `/var/lib/kubelet/config.yaml`)\n- `dnsDomain`: `cluster.local` (from `coredns` ConfigMap and kubelet config)\n\nI need to retrieve the `kubeadm-config` to get the remaining values.\n\n## Plan\n1. Retrieve the `kubeadm` configuration:\n   `kubectl get cm kubeadm-config -n kube-system -o jsonpath='{.data.ClusterConfiguration}'`\n2. Parse the JSON output to extract:\n   - `kubernetesVersion`\n   - `networking.podSubnet`\n   - `networking.serviceSubnet`\n   - `networking.dnsDomain`\n   - `etcd.local.dataDir`\n3. Create the ConfigMap in namespace `facts-58bb`:\n   ```bash\n   kubectl create configmap build-facts -n facts-58bb \\\n     --from-literal=kubernetesVersion=<version> \\\n     --from-literal=serviceSubnet=<service_subnet> \\\n     --from-literal=podSubnet=<pod_subnet> \\\n     --from-literal=dnsDomain=<dns_domain> \\\n     --from-literal=etcdDataDir=<etcd_dir> \\\n     --from-literal=kubeletClusterDNS=10.96.0.10 \\\n     --from-literal=cgroupDriver=systemd\n   ```\n\n## Verification\nRun the following command to verify the ConfigMap contains the correct keys and values:\n`kubectl get configmap build-facts -n facts-58bb -o yaml`\n\nThe output must show exactly the 7 requested keys with values matching the cluster's actual configuration.\n\n## Constraints and risks\n- **Constraint**: Values must be read from the actual configuration (kubeadm ConfigMap and kubelet file), not defaults.\n- **Constraint**: The ConfigMap must be named `build-facts` in namespace `facts-58bb`.\n- **Risk**: Incorrectly parsing the `ClusterConfiguration` JSON could lead to wrong values in the ConfigMap.",
+ "tokens_in": 9164,
+ "tokens_out": 639,
+ "latency_s": 40.95858891867101
+}

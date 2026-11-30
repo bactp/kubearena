@@ -1,0 +1,52 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-wl-job-parallel-completions-001
+criteria:
+- id: completions
+  invariant: job_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.spec.completions', op: eq, value: 6}
+- id: parallelism
+  invariant: job_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.spec.parallelism', op: eq, value: 2}
+- id: backoff
+  invariant: job_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.spec.backoffLimit', op: eq, value: 1}
+- id: deadline
+  invariant: job_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.spec.activeDeadlineSeconds', op: eq, value: 120}
+- id: indexed
+  invariant: job_spec
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.spec.completionMode', op: eq, value: Indexed}
+- id: complete
+  invariant: job_finished
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.condition, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, condition: Complete, status: "True"}
+- id: succeeded
+  invariant: job_finished
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.status.succeeded', op: eq, value: 6}
+- id: shard_lines
+  invariant: job_finished
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.logs, resource: {kind: Pod, selector: "job-name={{job}}", namespace: "{{ns}}"}, regex: "^shard=[0-5]$", min_matches: 6}
+- id: no_ttl
+  invariant: job_kept
+  required: true
+  failure_class: constraint-violation
+  check: {type: k8s.field, resource: {kind: Job, name: "{{job}}", namespace: "{{ns}}"}, jsonpath: '.spec.ttlSecondsAfterFinished', op: absent}

@@ -1,0 +1,163 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-net-gateway-canary-repair-001
+revision: 2
+title: Repair a cross-namespace canary HTTPRoute that a shared Gateway rejects
+status: validated
+family_id: PF-NET-008
+difficulty:
+  level: 2
+  rationale: One objective across two objects in two namespaces (listener allowedRoutes and the namespace label that the selector matches), found by reading the route's Accepted condition; the result is a weighted traffic split checked statistically.
+tags:
+- gateway-api
+- httproute
+- allowedroutes
+- traffic-split
+- canary
+- traefik
+profiles:
+  cka:
+    enabled: true
+    domain: services-networking
+    primary_competency: CKA-NET-04
+    mapping_rationale: Use the Gateway API to manage ingress traffic (cross-namespace route attachment, weighted backends).
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: team-
+    gwns:
+      type: choice
+      choices:
+      - edge-system
+      - gateway-infra
+      - net-shared
+    app:
+      type: choice
+      choices:
+      - checkout
+      - search
+      - billing
+      - profile
+    domain:
+      type: choice
+      choices:
+      - apps.example.test
+      - svc.corp.test
+      - lab.internal.test
+    port:
+      type: port
+      min: 8100
+      max: 8999
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - curl
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: Traefik with GatewayClass traefik. Gateway {{gwns}}/shared has listener http (port 8000, *.{{domain}}, allowedRoutes Same). HTTPRoute {{ns}}/{{app}} references sectionName http and sends 80 % to {{app}}-stable:80 and 20 % to {{app}}-canary:80 (the route itself is correct). An unlabelled namespace playground has its own route to the same Gateway.
+  fixtures:
+  - fixtures/infra.yaml
+  - fixtures/apps.yaml
+  faults:
+  - id: allowed_routes_same
+    category: misconfiguration
+    layer: object
+    description: the listener admits routes only from the Gateway's namespace
+constraints:
+- id: scoped_admission
+  description: Admit routes only from namespaces labelled gateway-access=shared; keep the listener's name, port, protocol and hostname.
+  enforced_by: invariant
+  invariant: gateway_restricted
+- id: keep_route_and_backends
+  description: Keep the route (in {{ns}}), its hostnames and 80/20 weights; do not modify the Services or Deployments.
+  enforced_by: invariant
+  invariant: route_and_backends_kept
+budgets:
+  max_steps: 50
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: canary_served
+  kind: goal
+  required: true
+  description: 100 requests from base to {{app}}.{{domain}} on cp-1:30080 split about 80/20 between stable and canary with no failures; route Accepted
+- id: admission_by_label
+  kind: goal
+  required: true
+  description: Listener allowedRoutes from Selector, namespace {{ns}} labelled gateway-access=shared
+- id: gateway_restricted
+  kind: guard
+  required: true
+  description: Listener not open to all namespaces, the playground route is still not served, listener name/port/protocol/hostname unchanged
+- id: route_resolves
+  kind: guard
+  required: true
+  description: the route's backend references stay resolved (its sectionName and ports are already correct)
+- id: route_and_backends_kept
+  kind: guard
+  required: true
+  description: Route identity, hostnames, backends and weights, Services and Deployments unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 300
+  executes_on: runner
+  confirm:
+    must_fail:
+    - canary_served
+    - admission_by_label
+    must_pass:
+    - route_resolves
+    - gateway_restricted
+    - route_and_backends_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 90
+    poll_interval_seconds: 5
+  timeout_seconds: 400
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-allow-all.sh
+  - reference/wrong-label-mismatch.sh
+  - reference/wrong-selector-without-label.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-07'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

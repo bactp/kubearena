@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-node-hardened-prep-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23396,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\n1.  **Containerd CRI API**: The `w-1` node was reinstalled from a hardened image. In such images, `containerd` often has the CRI plugin disabled in `/etc/containerd/config.toml` (e.g., `disabled_plugins = [\"cri\"]`). This causes `kubeadm join` preflight checks to fail because the CRI socket is unavailable.\n2.  **Bootstrap Token**: There are no active bootstrap tokens in the cluster, preventing `w-1` from joining.\n3.  **Node State**: `w-1` is missing from the cluster, leaving the `inventory` pod `Pending` due to its `nodeSelector`.\n\n## Plan\n1.  **Fix Containerd on `w-1`**:\n    *   `ssh w-1`\n    *   Edit `/etc/containerd/config.toml` to remove `\"cri\"` from the `disabled_plugins` list.\n    *   Ensure `SystemdCgroup = true` is set (as per task requirement).\n    *   `sudo systemctl enable --now containerd`\n2.  **Generate Join Token on `cp-1`**:\n    *   `ssh cp-1`\n    *   `sudo kubeadm token create --print-join-command` (This creates a fresh, expiring token).\n3.  **Join `w-1` to Cluster**:\n    *   `ssh w-1`\n    *   Run the `kubeadm join` command obtained from the previous step.\n4.  **Verify Pod Scheduling**:\n    *   Wait for `w-1` to reach `Ready` status.\n    *   Verify the `inventory` pod is scheduled and running on `w-1`.\n\n## Verification\n1.  **Node Status**: `kubectl get nodes` should show `w-1` as `Ready`.\n2.  **Pod Status**: `kubectl get pods -n hard-7ee9 -o wide` should show the `inventory` pod as `Running` on node `w-1`.\n3.  **Persistence**: `ssh w-1 -- \"sudo systemctl is-enabled containerd\"` should return `enabled`.\n\n## Constraints and risks\n*   **Hardening**: Do not delete `/etc/containerd/config.toml` or reset it to defaults; only modify the `disabled_plugins` section to preserve `corp-hardening` settings.\n*   **Security**: Do not use `--node-name` if it differs from the hostname, and do not provide administrative permissions (do not use `kubeadm init` or copy admin configs).\n*   **Preflight**: Do not use `--ignore-preflight-errors`; the CRI issue must be solved at the source.",
+ "tokens_in": 9550,
+ "tokens_out": 594,
+ "latency_s": 35.659112975001335
+}

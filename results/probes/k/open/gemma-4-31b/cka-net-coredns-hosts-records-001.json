@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-hosts-records-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16174,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe cluster's CoreDNS is configured to resolve internal Kubernetes services and forward all other requests to the node's resolver (`/etc/resolv.conf`). However, the two external machines (`historian.corp.lan` and `badge.corp.lan`) have no DNS records in the upstream environment. Since the task forbids modifying individual pod `/etc/hosts` files, the CoreDNS configuration must be updated to provide static responses for these specific names.\n\n## Plan\nI will use the CoreDNS `rewrite` plugin or the `hosts` plugin. The `hosts` plugin is the most direct way to implement a static mapping within the Corefile.\n\n1.  **Edit the CoreDNS ConfigMap**: Update the `Corefile` in the `coredns` ConfigMap in the `kube-system` namespace to include the `hosts` block.\n\n```bash\nkubectl edit configmap coredns -n kube-system\n```\n\n**Modified Corefile:**\n```corefile\n.:53 {\n    errors\n    health {\n       lameduck 5s\n    }\n    ready\n    hosts {\n       10.106.7.10 historian.corp.lan\n       10.106.7.20 badge.corp.lan\n       fallthrough\n    }\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\n       pods insecure\n       fallthrough in-addr.arpa ip6.arpa\n       ttl 30\n    }\n    prometheus :9153\n    forward . /etc/resolv.conf {\n       max_concurrent 1000\n    }\n    cache 30 {\n       disable success cluster.local\n       disable denial cluster.local\n    }\n    loop\n    reload\n    loadbalance\n}\n```\n\n## Verification\nI will use a temporary pod to verify that the new records resolve and that existing records still work.\n\n1.  **Verify new records**:\n    `kubectl run dns-test --image=busybox:1.36.1 --rm -it -- nslookup historian.corp.lan`\n    *Expected: Address: 10.106.7.10*\n    `kubectl run dns-test --image=busybox:1.36.1 --rm -it -- nslookup badge.corp.lan`\n    *Expected: Address: 10.106.7.20*\n\n2.  **Verify internal records**:\n    `kubectl run dns-test --image=busybox:1.36.1 --rm -it -- nslookup kubernetes.default.svc.cluster.local`\n    *Expected: Valid ClusterIP*\n    `kubectl run dns-test --image=busybox:1.36.1 --rm -it -- nslookup inventory.plant-7ee9.svc.cluster.local`\n    *Expected: 10.109.219.252*\n\n## Constraints and risks\n*   **Constraints**: No changes to pod specs or `/etc/hosts`. All pods (current and future) must inherit the change.\n*   **Risks**: A syntax error in the `Corefile` could crash CoreDNS, causing a total DNS outage for the cluster. The `fallthrough` directive in the `hosts` block is critical to ensure that names not listed in the hosts block continue to be processed by the `kubernetes` and `forward` plugins.",
+ "tokens_in": 5942,
+ "tokens_out": 759,
+ "latency_s": 41.90205379575491
+}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-stub-domain-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17365,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe CoreDNS configuration is currently forwarding queries for `factory.lan` to a hardcoded IP address (`192.168.193.138:1053`). This IP belonged to a previous pod of the `resolver` deployment. Since the team redeployed the DNS server, the new pod has a different IP (`192.168.193.141`), causing lookups to fail.\n\nTo ensure this remains working after future rescheduling, CoreDNS should forward queries to the Kubernetes Service `resolver.apps-7ee9-dns.kube-dns.cluster.local` (or the short name `resolver.apps-7ee9-dns`) instead of a specific pod IP.\n\n## Plan\n1. Edit the `coredns` ConfigMap in the `kube-system` namespace.\n2. Update the `forward` directive for the `factory.lan` block to use the Service DNS name instead of the static IP.\n3. Since the `resolver` service is on port 53, the updated line will be `forward . resolver.apps-7ee9-dns.kube-dns.cluster.local`.\n\n**Command:**\n```bash\nkubectl patch configmap coredns -n kube-system --type merge -p '{\"data\":{\"Corefile\":\"factory.lan:53 {\\n    errors\\n    cache 30\\n    forward . resolver.apps-7ee9-dns.kube-dns.cluster.local\\n}\\n.:53 {\\n    errors\\n    health {\\n       lameduck 5s\\n    }\\n    ready\\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\\n       pods insecure\\n       fallthrough in-addr.arpa ip6.arpa\\n       ttl 30\\n    }\\n    prometheus :9153\\n    forward . /etc/resolv.conf {\\n       max_concurrent 1000\\n    }\\n    cache 30 {\\n       disable success cluster.local\\n       disable denial cluster.local\\n    }\\n    loop\\n    reload\\n    loadbalance\\n}\"}}'\n```\n\n## Verification\n1. Execute a DNS lookup for a `factory.lan` domain from a pod in the cluster:\n   `kubectl exec -n apps-7ee9 deploy/client -- nslookup gateway.factory.lan`\n   **Expected Result:** A successful response from the `resolver` service.\n2. Verify that other domains still resolve:\n   `kubectl exec -n apps-7ee9 deploy/client -- nslookup google.com`\n   **Expected Result:** Successful resolution via the node's resolver.\n\n## Constraints and risks\n- **Constraints:** No changes are made to the `apps-7ee9-dns` namespace. The global `.:53` block remains untouched, preserving forwarding to `/etc/resolv.conf` and `kube-dns` functionality.\n- **Risks:** A syntax error in the `Corefile` could crash CoreDNS, causing a cluster-wide DNS outage. Using the fully qualified domain name (FQDN) for the service ensures reliability across namespaces.",
+ "tokens_in": 6536,
+ "tokens_out": 701,
+ "latency_s": 39.573674941435456
+}

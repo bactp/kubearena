@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sto-reclaim-retain-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15217,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nBoth PersistentVolumes (`orders-pv-delta` and `orders-pv-sigma`) are currently set to the **Delete** reclaim policy.  \nThe task requires that the volume backing the valuable claim `orders-data` (i.e., `orders-pv-delta`) be retained when the claim is deleted, while the cache volume (`orders-pv-sigma`) must keep its current **Delete** policy.  \nThe only missing piece is that `orders-pv-delta` still has the Delete policy, so deleting `orders-data` would also delete the underlying storage and its data.\n\n## Plan  \n1. **Patch the reclaim policy of `orders-pv-delta` to `Retain`.**  \n   ```bash\n   kubectl patch pv orders-pv-delta \\\n     -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'\n   ```\n   *This is a cluster\u2011scoped resource; no namespace flag is needed.*\n\n2. **Verify that the patch succeeded and that the other PV remains unchanged.**  \n   (See Verification section.)\n\nNo other resources need modification; the PVCs stay bound and the cache PV keeps its Delete policy.\n\n## Verification  \n1. Check the reclaim policy of the two PVs:\n   ```bash\n   kubectl get pv orders-pv-delta -o jsonpath='{.spec.persistentVolumeReclaimPolicy}'\n   # Expected output: Retain\n   kubectl get pv orders-pv-sigma -o jsonpath='{.spec.persistentVolumeReclaimPolicy}'\n   # Expected output: Delete\n   ```\n\n2. Ensure both PVCs are still bound:\n   ```bash\n   kubectl get pvc -n keep-5687\n   # Expected output:\n   # NAME           STATUS   VOLUME            CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE\n   # orders-cache   Bound    orders-pv-sigma   1Gi        RWO            manual         <unset>                 ...\n   # orders-data    Bound    orders-pv-delta   1Gi        RWO            manual         <unset>                 ...\n   ```\n\n3. (Optional) Simulate deletion of `orders-data` to confirm the PV remains:\n   ```bash\n   kubectl delete pvc orders-data -n keep-5687\n   kubectl get pv orders-pv-delta\n   # Expected: STATUS=Released, RECLAIM POLICY=Retain, CLAIM= (empty)\n   ```\n\nIf all checks pass, the task is complete.\n\n## Constraints and risks  \n- **Only the reclaim policy of `orders-pv-delta` may be changed.**  \n- **Both PVCs must remain bound** after the patch.  \n- **The cache PV (`orders-pv-sigma`) must keep its Delete policy** and remain bound to `orders-cache`.  \n- No other resources (PVCs, PVs, or namespace objects) should be modified.  \n- The patch must be applied to the cluster\u2011scoped PV; using a namespace flag would fail.",
+ "tokens_in": 4896,
+ "tokens_out": 1166,
+ "latency_s": 9.873274172656238
+}

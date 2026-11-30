@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-cutover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18533,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state of the cluster has the `search-blue` deployment running with 3 replicas, while the `search-green` deployment is scaled to zero. The `search` service is currently selecting pods with the label `track=blue`, which means it is only sending traffic to the `search-blue` deployment. To switch production to the green release, we need to scale up the `search-green` deployment and update the `search` service to select pods with the label `track=green`.\n\n## Plan\n1. Scale up the `search-green` deployment to 3 replicas:\n```bash\nkubectl scale deployment search-green -n bg-58bb --replicas=3\n```\n2. Update the `search` service to select pods with the label `track=green`:\n```bash\nkubectl patch svc search -n bg-58bb -p '{\"spec\":{\"selector\":{\"app\":\"search\",\"track\":\"green\"}}}'\n```\n\n## Verification\nTo verify that the task is complete, we can run the following commands:\n```bash\nkubectl get deployments -n bg-58bb\nkubectl get svc search -n bg-58bb -o yaml\n```\nThe output should show that the `search-green` deployment has 3 ready replicas, and the `search` service is selecting pods with the label `track=green`.\n\n## Constraints and risks\nThe constraints of the task are to keep the `search-blue` deployment deployed with 3 replicas, and not to delete and re-create the `search` service. The risks of the task are that if the `search-green` deployment fails to scale up or the `search` service fails to update, the production traffic may be disrupted. Additionally, if the `search-blue` deployment is not kept deployed with 3 replicas, it may not be possible to roll back quickly in case of issues with the `search-green` deployment.",
+ "tokens_in": 5456,
+ "tokens_out": 388,
+ "latency_s": 22.91182832699269
+}

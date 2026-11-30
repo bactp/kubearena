@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcd-restore-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 22143,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe etcd snapshot taken before the bad change is still on the control\u2011plane node (`/var/backups/etcd/nightly-b.db`).  \nThe current etcd static pod (`/etc/kubernetes/manifests/etcd.yaml`) points to the original data directory `/var/lib/etcd`.  \nAfter the bad change the `ledger` ConfigMap was overwritten and the `audit` ConfigMap was deleted in namespace `rst\u20117ee9`.  \nTo recover the cluster we must restore the snapshot to a new data directory, point the static pod to that directory, and let kubelet restart etcd.  \nThe old data directory and the snapshot file must be preserved.\n\n## Plan  \n1. **Create restore directory**  \n   ```bash\n   sudo mkdir -p /var/lib/etcd-restored\n   ```\n\n2. **Restore the snapshot**  \n   (Assumes the original etcd cluster token is `etcd-cluster-1` and the peer URL is `https://10.244.1.124:2380` \u2013 the same values that appear in the current `etcd.yaml`.)  \n   ```bash\n   sudo etcdctl snapshot restore /var/backups/etcd/nightly-b.db \\\n     --data-dir=/var/lib/etcd-restored \\\n     --initial-cluster-state=existing \\\n     --initial-cluster-token=etcd-cluster-1 \\\n     --name=cp-1 \\\n     --initial-cluster=cp-1=https://10.244.1.124:2380\n   ```\n\n3. **Update the static pod manifest**  \n   Replace the data directory and keep all other flags.  \n   ```bash\n   sudo sed -i 's|--data-dir=/var/lib/etcd|--data-dir=/var/lib/etcd-restored|g' /etc/kubernetes/manifests/etcd.yaml\n   ```\n\n4. **Restart kubelet to apply the change** (kubelet will automatically restart the etcd pod).  \n   ```bash\n   sudo systemctl restart kubelet\n   ```\n\n5. **Wait for the etcd pod to become healthy**  \n   ```bash\n   kubectl wait --for=condition=Ready pod/etcd-cp-1 -n kube-system --timeout=120s\n   ```\n\n## Verification  \n1. **etcd health**  \n   ```bash\n   sudo etcdctl --endpoints=https://10.244.1.124:2379 \\\n     --cacert=/etc/kubernetes/pki/ca.crt \\\n     --cert=/etc/kubernetes/pki/apiserver-etcd-client.crt \\\n     --key=/etc/kubernetes/pki/apiserver-etcd-client.key \\\n     endpoint health\n   # Expect: \"127.0.0.1:2379 is healthy\"\n   ```\n\n2. **API server health**  \n   ```bash\n   kubectl get componentstatuses\n   # etcd, scheduler, controller-manager, apiserver should all be Healthy\n   ```\n\n3. **Namespace `rst\u20117ee9` objects**  \n   ```bash\n   kubectl get configmap -n rst-7ee9 ledger audit\n   # Should show both ConfigMaps with their original data\n   kubectl get configmap -n rst-7ee9 scratch\n   # Should return: \"Error from server (NotFound): configmaps \\\"scratch\\\" not found\"\n   ```\n\n4. **Data directory contents**  \n   ```bash\n   sudo ls -l /var/lib/etcd-restored\n   # Should contain etcd data files (wal, snapshots, etc.)\n   ```\n\n5. **Old data dir and snapshot remain**  \n   ```bash\n   ls -l /var/lib/etcd\n   ls -l /var/backups/etcd/nightly-b.db\n   # Both should still exist unchanged\n   ```\n\n## Constraints and risks  \n- **Do not delete** `/var/lib/etcd` or `/var/backups/etcd/nightly-b.db`.  \n- **Do not modify** any other static pod manifests or cluster objects.  \n- Ensure the `etcdctl snapshot restore` command uses the same cluster token and initial\u2011cluster configuration as the original cluster; otherwise etcd will fail to start.  \n- The kubelet restart will cause a brief downtime of the API server; this is acceptable for the task.  \n- Verify that the restored etcd data matches the snapshot by checking the health and the presence of the `ledger` and `audit` ConfigMaps.",
+ "tokens_in": 7911,
+ "tokens_out": 3611,
+ "latency_s": 30.27514088433236
+}

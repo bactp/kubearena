@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-job-cronjob-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 10632,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe namespace `cron-7ee9` is empty and lacks the required CronJob `snapshot`. The task requires creating a CronJob with specific settings and triggering an immediate run.\n\n## Plan\n1. Create a CronJob named `snapshot` in the namespace `cron-7ee9` with the specified schedule, image, command, concurrency policy, and successful/failed job history limits.\n2. Manually create a Job named `snapshot-now` from the CronJob to trigger an immediate run.\n\n### Manifests\n1. **CronJob Manifest (`snapshot-cronjob.yaml`)**:\n```yaml\napiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: snapshot\n  namespace: cron-7ee9\nspec:\n  schedule: \"0 */6 * * *\"\n  concurrencyPolicy: Forbid\n  successfulJobsHistoryLimit: 2\n  failedJobsHistoryLimit: 1\n  jobTemplate:\n    spec:\n      template:\n        spec:\n          containers:\n          - name: snapshot\n            image: busybox:1.36.1\n            command: [\"/bin/sh\", \"-c\", \"echo done-c7e1\"]\n          restartPolicy: OnFailure\n```\n\n2. **Job Manifest (`snapshot-now-job.yaml`)**:\n```yaml\napiVersion: batch/v1\nkind: Job\nmetadata:\n  name: snapshot-now\n  namespace: cron-7ee9\nspec:\n  template:\n    spec:\n      containers:\n      - name: snapshot\n        image: busybox:1.36.1\n        command: [\"/bin/sh\", \"-c\", \"echo done-c7e1\"]\n      restartPolicy: OnFailure\n```\n\n### Commands\n1. Apply the CronJob manifest:\n```sh\nkubectl apply -f snapshot-cronjob.yaml\n```\n2. Apply the Job manifest to trigger an immediate run:\n```sh\nkubectl apply -f snapshot-now-job.yaml\n```\n\n## Verification\n1. Check that the CronJob `snapshot` is created:\n```sh\nkubectl get cronjob -n cron-7ee9\n```\nExpected output:\n```\nNAME      SCHEDULE     SUSPEND   ACTIVE   LAST SCHEDULE   AGE\nsnapshot   0 */6 * * *   False     0        <none>           1m\n```\n\n2. Check that the Job `snapshot-now` is created and completed:\n```sh\nkubectl get jobs -n cron-7ee9\n```\nExpected output:\n```\nNAME           COMPLETIONS   DURATION   AGE\nsnapshot-now   1/1           2s          1m\n```\n\n3. Check the logs of the Job to ensure it printed `done-c7e1`:\n```sh\nkubectl logs job/snapshot-now -n cron-7ee9\n```\nExpected output:\n```\ndone-c7e1\n```\n\n## Constraints and risks\n- **Constraints**:\n  - The CronJob must run on the schedule `0 */6 * * *`.\n  - The image `busybox:1.36.1` must be used, and it must print `done-c7e1`.\n  - No two runs of the CronJob should overlap.\n  - The CronJob must retain the last 2 successful Jobs and the last 1 failed Job.\n  - The immediate run must be triggered as a Job named `snapshot-now` and must finish.\n\n- **Risks**:\n  - Incorrect concurrency policy settings might lead to overlapping runs.\n  - Incorrect job history limits might cause unwanted retention of old Jobs.\n  - The immediate run might fail if the Job manifest is not correctly created from the CronJob.",
+ "tokens_in": 4160,
+ "tokens_out": 793,
+ "latency_s": 30.993863361887634
+}

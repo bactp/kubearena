@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-and-or-peers-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19337,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current NetworkPolicy `contracts-ingress` allows ingress to the `contracts` service from any pod with the label `role=api` in any namespace with the label `env=prod`. However, the security rule requires that only pods with the label `role=api` in the namespace `vault-58bb-prod` should be allowed to connect to the `contracts` service. The root cause of the issue is that the current NetworkPolicy does not specify the exact namespace `vault-58bb-prod`, but rather any namespace with the label `env=prod`.\n\n## Plan\nTo correct the policy, we need to update the `contracts-ingress` NetworkPolicy to specify the exact namespace `vault-58bb-prod` instead of relying on the `env=prod` label. We can do this by replacing the `namespaceSelector` with a `namespace` field that specifies the exact namespace.\n\n```yml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: contracts-ingress\n  namespace: vault-58bb\nspec:\n  ingress:\n  - from:\n    - namespace: vault-58bb-prod\n    - podSelector:\n        matchLabels:\n          role: api\n    ports:\n    - port: 80\n      protocol: TCP\n  podSelector:\n    matchLabels:\n      app: contracts\n  policyTypes:\n  - Ingress\n```\n\n## Verification\nTo verify that the updated NetworkPolicy is working correctly, we can try to connect to the `contracts` service from a pod with the label `role=api` in the namespace `vault-58bb-prod` and from a pod with the label `role=api` in a different namespace. We should be able to connect successfully from the first pod, but not from the second pod.\n\n```bash\n# Create a pod with the label role=api in the namespace vault-58bb-prod\nkubectl run -n vault-58bb-prod --image=busybox:1.36.1 --labels=role=api --rm -it test-pod\n\n# Try to connect to the contracts service from the test-pod\nwget http://contracts.vault-58bb.svc.cluster.local:80\n\n# Create a pod with the label role=api in a different namespace\nkubectl run -n default --image=busybox:1.36.1 --labels=role=api --rm -it test-pod\n\n# Try to connect to the contracts service from the test-pod\nwget http://contracts.vault-58bb.svc.cluster.local:80\n```\n\n## Constraints and risks\nThe task requires that we do not delete the existing NetworkPolicy `contracts-ingress`, but rather update it. We must also ensure that the updated policy does not break any existing functionality, and that the `role=api` pods in the `vault-58bb-prod` namespace can still connect to the `contracts` service. Additionally, we must not change any labels on pods or namespaces.",
+ "tokens_in": 5792,
+ "tokens_out": 632,
+ "latency_s": 41.36189095675945
+}

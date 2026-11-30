@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-rewrite-namespace-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 15090,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue is that the `search` namespace has been deleted, and the Services have been moved to the `search-v2` namespace. However, many applications in other namespaces, such as the `client` Deployment in `apps-7de9`, are still trying to access the old Service names, which are no longer valid. This is causing DNS resolution failures.\n\n## Plan\nTo fix this issue, we need to update the CoreDNS configuration to rewrite the DNS queries for the old Service names to point to the new namespace `search-v2`. We can achieve this by adding a `rewrite` plugin to the Corefile.\n\n1. Update the Corefile to include the `rewrite` plugin:\n```yml\napiVersion: v1\ndata:\n  Corefile: |\n    .:53 {\n        errors\n        health {\n           lameduck 5s\n        }\n        ready\n        kubernetes cluster.local in-addr.arpa ip6.arpa {\n           pods insecure\n           fallthrough in-addr.arpa ip6.arpa\n           ttl 30\n        }\n        prometheus :9153\n        forward . /etc/resolv.conf {\n           max_concurrent 1000\n        }\n        cache 30 {\n           disable success cluster.local\n           disable denial cluster.local\n        }\n        loop\n        reload\n        loadbalance\n        rewrite name regex (.*)\\.search\\.svc\\.cluster\\.local (.*)\\.search-v2\\.svc\\.cluster\\.local\n        rewrite answer name regex (.*)\\.search\\.svc\\.cluster\\.local (.*)\\.search\\.svc\\.cluster\\.local\n    }\nkind: ConfigMap\nmetadata:\n  name: coredns\n  namespace: kube-system\n```\n2. Apply the updated Corefile to the CoreDNS ConfigMap:\n```bash\nkubectl apply -f updated-corefile.yaml\n```\nNote: The `updated-corefile.yaml` file contains the updated Corefile configuration.\n\n## Verification\nTo verify that the DNS resolution is working correctly, we can use the `dig` command to query the DNS server:\n```bash\ndig +short refunds.search.svc.cluster.local\n```\nThis should return the IP address of the `refunds` Service in the `search-v2` namespace.\n\n## Constraints and risks\nThe constraints of this task are:\n\n* Do not re-create the `search` namespace.\n* Do not change the applications (no per-pod DNS settings or `/etc/hosts` entries).\n* Everything that resolves today must keep resolving, in particular names in `search-v2` itself and `kubernetes.default.svc.cluster.local`.\n* Keep forwarding of other names to `/etc/resolv.conf`.\n\nThe risks of this task are:\n\n* If the `rewrite` plugin is not configured correctly, it may cause DNS resolution failures for other Services.\n* If the CoreDNS configuration is not updated correctly, it may cause DNS resolution failures for all Services.",
+ "tokens_in": 5201,
+ "tokens_out": 601,
+ "latency_s": 36.53147289529443
+}

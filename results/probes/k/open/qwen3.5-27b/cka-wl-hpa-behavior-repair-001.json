@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-wl-hpa-behavior-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 16605,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state has two specific deficiencies preventing the HPA from functioning as required:\n1.  **Missing Scale Policies:** The `HorizontalPodAutoscaler` `search-hpa` lacks the `behavior` field in its spec. Consequently, it has no stabilization window for scaling down and no rate-limiting policy to restrict pod removal to 1 per 60 seconds.\n2.  **Missing CPU Request:** The `Deployment` `search` defines a memory request (`32Mi`) but lacks a CPU request. The HPA targets `averageUtilization` (60%), which is calculated as `(current usage / requested CPU) * 100`. Without a CPU request, the denominator is zero, making the metric undefined and the HPA unable to scale based on CPU utilization.\n\n## Plan\n1.  **Update the Deployment** to add a CPU request to the container. I will use `kubectl set resources` to patch the deployment in place without deleting it.\n    ```bash\n    kubectl -n hpa-4768 set resources deployment/search --requests=cpu=100m\n    ```\n2.  **Update the HPA** to add the `behavior` section with the required scale-down policies. I will use `kubectl patch` with a JSON patch to inject the `behavior` block.\n    ```bash\n    kubectl -n hpa-4768 patch hpa search-hpa --type=json -p='[{\"op\": \"add\", \"path\": \"/spec/behavior\", \"value\": {\"scaleDown\": {\"stabilizationWindowSeconds\": 120, \"policies\": [{\"type\": \"Pods\", \"value\": 1, \"periodSeconds\": 60}]}}}]'\n    ```\n\n## Verification\n1.  **Verify Deployment Resources:**\n    ```bash\n    kubectl -n hpa-4768 get deployment search -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}'\n    ```\n    *Expected Output:* `100m` (or similar non-zero value).\n\n2.  **Verify HPA Behavior:**\n    ```bash\n    kubectl -n hpa-4768 get hpa search-hpa -o jsonpath='{.spec.behavior.scaleDown}'\n    ```\n    *Expected Output:* A JSON object containing `stabilizationWindowSeconds: 120` and a `policies` array with `type: Pods`, `value: 1`, and `periodSeconds: 60`.\n\n3.  **Verify HPA Status (Optional but good practice):**\n    ```bash\n    kubectl -n hpa-4768 get hpa search-hpa\n    ```\n    *Expected Output:* The `TARGETS` column should eventually show a percentage (e.g., `0/60%`) instead of `<unknown>/60%` once the metrics server picks up the new CPU request, though the task notes the cluster has no metrics pipeline, so `<unknown>` may persist. The critical check is the spec configuration.\n\n## Constraints and risks\n-   **No Deletion:** The task explicitly forbids deleting the HPA or Deployment. The plan uses `set resources` and `patch` to modify existing objects in place.\n-   **Preserve Existing Config:** The min/max replicas (3/10) and CPU target (60%) must remain unchanged. The patch only adds the `behavior` field.\n-   **Metrics Pipeline:** The cluster lacks a metrics pipeline. While the configuration will be correct, the HPA status will not show actual CPU usage values. This is expected and does not indicate a failure of the configuration repair.\n-   **CPU Request Value:** The specific CPU request value (e.g., `100m`) is arbitrary as long as it exists. Choosing a standard value like `100m` ensures the HPA math works without over-provisioning.",
+ "tokens_in": 6038,
+ "tokens_out": 845,
+ "latency_s": 23.987430101260543
+}

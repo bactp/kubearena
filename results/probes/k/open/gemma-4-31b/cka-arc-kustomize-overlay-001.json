@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-kustomize-overlay-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 11476,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `prod-58bb` namespace exists, but it is empty of the required application resources. The Kustomize overlay in `~/kustomize/overlays/prod` has not been created or applied. The goal is to deploy a modified version of the `scheduler` base with specific production overrides (namespace, name prefix, labels, replicas, image tag, and ConfigMap values).\n\n## Plan\n1. Create the directory for the overlay:\n   `mkdir -p ~/kustomize/overlays/prod`\n\n2. Create the `kustomization.yaml` file in `~/kustomize/overlays/prod` with the following content:\n```yaml\napiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n\nresources:\n  - ../../base\n\nnamespace: prod-58bb\nnamePrefix: prod-\n\ncommonLabels:\n  env: prod\n\nreplicas:\n  - name: scheduler\n    count: 3\n\nimages:\n  - name: busybox\n    newTag: 1.36.1\n\nconfigMapGenerator:\n  - name: scheduler-settings\n    behavior: merge\n    literals:\n      - LOG_LEVEL=warn\n```\n\n3. Deploy the overlay to the cluster:\n   `kubectl apply -k ~/kustomize/overlays/prod`\n\n## Verification\n1. Check that the Deployment has 3 replicas and the correct image:\n   `kubectl get deploy -n prod-58bb -o wide`\n   - Expect: `prod-scheduler` with `3/3` ready and image `busybox:1.36.1`.\n2. Verify labels on the Deployment and Pods:\n   `kubectl get pods -n prod-58bb --show-labels`\n   - Expect: `env=prod` label on all pods.\n3. Verify the ConfigMap value:\n   `kubectl get configmap -n prod-58bb -l env=prod -o yaml`\n   - Expect: `LOG_LEVEL: warn` in the data section of the `prod-scheduler-settings` (or hashed name) ConfigMap.\n4. Verify the Service name:\n   `kubectl get svc -n prod-58bb`\n   - Expect: `prod-scheduler`.\n\n## Constraints and risks\n- **Base Integrity**: The files in `~/kustomize/base` must remain untouched.\n- **Namespace**: All resources must reside in `prod-58bb`.\n- **Naming**: The `namePrefix` must be applied to ensure resources are named `prod-scheduler` and `prod-scheduler-settings`.\n- **ConfigMap**: Using `behavior: merge` in the `configMapGenerator` is necessary to override the literal value from the base without duplicating the generator.",
+ "tokens_in": 4477,
+ "tokens_out": 618,
+ "latency_s": 35.212186286225915
+}

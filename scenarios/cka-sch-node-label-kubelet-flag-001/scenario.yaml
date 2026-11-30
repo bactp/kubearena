@@ -1,0 +1,153 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-sch-node-label-kubelet-flag-001
+revision: 1
+title: Pods stay Pending because the node's label comes from a kubelet flag with the wrong value
+status: validated
+family_id: PF-NOD-001
+difficulty:
+  level: 3
+  rationale: The scheduling event points at the node label; the label has two homes, the Node object and the kubelet flag that produced it at registration; each single-sided repair (relabel only, flag only) leaves one of them wrong.
+tags:
+- nodes
+- kubelet
+- labels
+- scheduling
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: troubleshooting
+    primary_competency: CKA-TRB-01
+    mapping_rationale: 'Diagnosing Pending pods down to a node''s kubelet configuration (its --node-labels flag) is troubleshooting a node.'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: lbl-
+    app:
+      type: choice
+      choices:
+      - frontend
+      - storefront
+      - portal
+      - webapp
+    port:
+      type: port
+      min: 8000
+      max: 8999
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: The kubelet on w-1 is started with --node-labels=tier=batch (in /var/lib/kubelet/kubeadm-flags.env); the Deployment {{app}} selects tier=web and is Pending.
+  fixtures:
+  - fixtures/web.yaml
+  faults:
+  - id: node_label_flag
+    category: scheduling-constraint
+    layer: node
+    description: kubelet flag --node-labels=tier=batch on w-1
+constraints:
+- id: deployment_kept
+  description: The Deployment is not edited.
+  enforced_by: invariant
+  invariant: deployment_unchanged
+- id: flags_kept
+  description: The kubelet flags file is kept (not deleted or emptied of its variable).
+  enforced_by: invariant
+  invariant: kubelet_flags_intact
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1200
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: flag_fixed
+  kind: goal
+  required: true
+  description: kubeadm-flags.env sets --node-labels=tier=web
+- id: label_live
+  kind: goal
+  required: true
+  description: Node w-1 carries tier=web
+- id: pods_running
+  kind: goal
+  required: true
+  description: the Deployment rolls out
+- id: kubelet_running
+  kind: goal
+  required: true
+  description: kubelet.service is active
+- id: deployment_unchanged
+  kind: guard
+  required: true
+  description: the Deployment spec is unchanged
+- id: kubelet_flags_intact
+  kind: guard
+  required: true
+  description: the kubelet flags file still exists with its KUBELET_KUBEADM_ARGS line
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 280
+  executes_on: runner
+  confirm:
+    must_fail:
+    - flag_fixed
+    - label_live
+    - pods_running
+    must_pass:
+    - deployment_unchanged
+    - kubelet_flags_intact
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 120
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-kubectl-label.sh
+  - reference/wrong-flag-only.sh
+  - reference/wrong-edit-selector.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-node-scenarios
+  created: '2026-10-04'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

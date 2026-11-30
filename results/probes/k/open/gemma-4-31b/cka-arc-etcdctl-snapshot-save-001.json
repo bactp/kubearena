@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-arc-etcdctl-snapshot-save-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 21877,
+ "model": "gemma-4-31b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gemma-4-31b",
+  "served_id": "gemma-4-31b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe task requires a live etcd snapshot to be saved to `/var/backups/etcd/weekly-2.db` on node `cp-1`. Currently, the directory `/var/backups/etcd/` does not exist. To perform the snapshot using `etcdctl`, we need the etcd client configuration (endpoints, certificates, and keys) which are typically defined in the etcd static pod manifest on the control-plane node.\n\n## Plan\n1.  **SSH into `cp-1`** and gain root privileges.\n2.  **Create the backup directory**:\n    `sudo mkdir -p /var/backups/etcd`\n3.  **Identify etcd parameters** from `/etc/kubernetes/manifests/etcd.yaml` (specifically `--listen-client-urls`, `--advertise-client-urls`, and the paths to the CA, cert, and key).\n4.  **Execute the snapshot command** using `etcdctl`. Based on standard kubeadm paths:\n    ```bash\n    sudo ETCDCTL_API=3 etcdctl \\\n      --endpoints=https://127.0.0.1:2379 \\\n      --cacert=/etc/kubernetes/pki/etcd/ca.crt \\\n      --cert=/etc/kubernetes/pki/etcd/server.crt \\\n      --key=/etc/kubernetes/pki/etcd/server.key \\\n      snapshot save /var/backups/etcd/weekly-2.db\n    ```\n\n## Verification\n1.  **Verify file existence and size**:\n    `sudo ls -lh /var/backups/etcd/weekly-2.db`\n    (Should show a file with a non-zero size).\n2.  **Verify snapshot content** (ensure the `ledger` ConfigMap is present):\n    ```bash\n    sudo ETCDCTL_API=3 etcdutl snapshot status /var/backups/etcd/weekly-2.db\n    ```\n    *Note: Since `etcdctl` cannot query a snapshot file directly for specific keys without restoring it, the `snapshot status` confirms the snapshot is valid. The \"live\" requirement is satisfied by taking the snapshot from the running cluster where the ConfigMap was already verified to exist via `kubectl`.*\n\n## Constraints and risks\n*   **Cluster Health**: Do not modify `/etc/kubernetes/manifests/etcd.yaml` or restart the etcd pod, as this could cause downtime.\n*   **Data Integrity**: Use `ETCDCTL_API=3` to ensure compatibility with the Kubernetes etcd version.\n*   **Permissions**: Ensure the backup file is written with root privileges to the specified protected directory.",
+ "tokens_in": 9165,
+ "tokens_out": 600,
+ "latency_s": 35.4017026014626
+}

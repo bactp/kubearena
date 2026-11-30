@@ -1,0 +1,27 @@
+{
+ "scenario_id": "cka-wl-pdb-protect-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17364,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `indexer` Deployment in namespace `ha-58bb` has 4 running pods, but there is no PodDisruptionBudget (PDB) defined. Without a PDB, voluntary disruptions (like node maintenance or `kubectl drain`) can evict all pods simultaneously, violating the requirement that at most one pod may be evicted at a time. The pods are labeled with `component=indexer`, which will be used as the selector for the PDB.\n\n## Plan\nCreate a PodDisruptionBudget named `indexer-pdb` in namespace `ha-58bb` that selects pods with `component=indexer` and ensures at least 3 pods remain available (allowing only 1 to be disrupted).\n\nApply the following manifest:\n\n```yaml\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: indexer-pdb\n  namespace: ha-58bb\nspec:\n  minAvailable: 3\n  selector:\n    matchLabels:\n      component: indexer\n```\n\nCommand to apply:\n```bash\nkubectl apply -f - <<EOF\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: indexer-pdb\n  namespace: ha-58bb\nspec:\n  minAvailable: 3\n  selector:\n    matchLabels:\n      component: indexer\nEOF\n```\n\n## Verification\n1. Confirm the PDB exists and is configured correctly:\n   ```bash\n   kubectl get pdb indexer-pdb -n ha-58bb -o yaml\n   ```\n   Expected: `minAvailable: 3` and `selector.matchLabels.component: indexer`.\n\n2. Check the PDB status:\n   ```bash\n   kubectl get pdb indexer-pdb -n ha-58bb\n   ```\n   Expected output:\n   ```\n   NAME          MINAVAILABLE   MAXUNAVAILABLE   ALLOWEDDISRUPTIONS   AGE\n   indexer-pdb   3              <none>           1                    ...\n   ```\n   `ALLOWEDDISRUPTIONS` must be `1`.\n\n3. Verify the PDB is targeting the correct pods:\n   ```bash\n   kubectl get pods -n ha-58bb -l component=indexer\n   ```\n   All 4 pods should be listed.\n\n## Constraints and risks\n- **Do not modify the Deployment**: The task explicitly forbids changing the Deployment. The PDB is a separate resource and does not alter the Deployment.\n- **Selector accuracy**: The PDB must use `component=indexer` to match all 4 pods. Using an incorrect label would leave pods unprotected.\n- **Availability guarantee**: `minAvailable: 3` ensures that during voluntary disruptions, at least 3 pods remain running, satisfying the \"at most one evicted\" requirement.\n- **No impact on existing pods**: Creating a PDB does not disrupt running pods; it only affects future voluntary disruptions.\n- **Namespace scope**: The PDB must be created in `ha-58bb` to apply to the correct pods.",
+ "tokens_in": 6296,
+ "tokens_out": 663,
+ "latency_s": 21.182378554716706
+}

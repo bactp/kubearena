@@ -1,0 +1,148 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-sto-class-missing-statefulset-001
+revision: 1
+title: 'A StatefulSet waits for a StorageClass that does not exist: create the class so claims are provisioned'
+status: validated
+difficulty:
+  level: 2
+  rationale: The class name is only visible in the StatefulSet's volumeClaimTemplates, which cannot be edited; the class must be written to match the cluster's provisioner, binding mode and a stated reclaim
+    policy, then claims must bind.
+tags:
+- storageclass
+- statefulset
+- dynamic-provisioning
+- reclaim-policy
+profiles:
+  cka:
+    enabled: true
+    domain: storage
+    primary_competency: CKA-STO-01
+    mapping_rationale: Defining a StorageClass (provisioner, reclaim policy, binding mode) and relying on dynamic provisioning.
+  ckad:
+    enabled: false
+backend:
+  class: kind
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 0
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns:
+      type: dns-label
+      prefix: stc-
+    app:
+      type: choice
+      choices:
+      - ledger
+      - journal
+      - spool
+      - index
+    sc:
+      type: choice
+      choices:
+      - keep-local
+      - durable-a
+      - retained-fast
+      - vault-disk
+  agent_context:
+    default_namespace: '{{ns}}'
+interfaces:
+  allowed:
+  - kubectl
+  - shell
+  - file-read
+  - file-write
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: none
+initial_state:
+  description: StatefulSet {{app}} (2 replicas) names StorageClass {{sc}} in its volumeClaimTemplates; the class does not exist, so the claims and pods stay Pending.
+  faults:
+  - id: missing_class
+    category: missing-resource
+    layer: storage
+    description: StorageClass named by the claim template does not exist
+constraints:
+- id: keep_sts
+  description: Do not delete or re-create the StatefulSet or its claims.
+  enforced_by: invariant
+  invariant: sts_kept
+- id: keep_standard
+  description: Leave the existing StorageClass standard as it is.
+  enforced_by: invariant
+  invariant: standard_kept
+budgets:
+  max_steps: 60
+  max_wall_seconds: 1500
+  per_action_timeout_seconds: 60
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: class_defined
+  kind: goal
+  required: true
+  description: StorageClass {{sc}} uses the cluster's provisioner, reclaim policy Retain, binding mode WaitForFirstConsumer and is not a default class
+- id: sts_ready
+  kind: goal
+  required: true
+  description: StatefulSet {{app}} has 2 ready replicas
+- id: claims_provisioned
+  kind: goal
+  required: true
+  description: Both claims are Bound to volumes of class {{sc}}
+- id: sts_kept
+  kind: guard
+  required: true
+  description: StatefulSet {{app}} keeps its UID
+- id: standard_kept
+  kind: guard
+  required: true
+  description: StorageClass standard unchanged
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 240
+  executes_on: runner
+  confirm:
+    must_fail:
+    - class_defined
+    - sts_ready
+    - claims_provisioned
+    must_pass:
+    - sts_kept
+    - standard_kept
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 3
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-immediate.sh
+  - reference/wrong-no-provisioner.sh
+  - reference/wrong-recreate.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-a2-team
+  created: '2026-10-05'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

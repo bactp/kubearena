@@ -1,0 +1,82 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-node-hardened-prep-001
+criteria:
+- id: cri_served
+  invariant: runtime_ready
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: w-1, cmd: 'crictl --timeout 10s info >/dev/null 2>&1 && echo cri-ok', stdout_regex: '^cri-ok$', timeout_seconds: 30}
+- id: cri_not_disabled_in_config
+  invariant: runtime_ready
+  required: true
+  failure_class: not-persistent
+  check: {type: node.file, node: w-1, path: /etc/containerd/config.toml, not_regex: '(?m)^\s*disabled_plugins\s*=\s*\[[^\]]*"(cri|io\.containerd\.grpc\.v1\.cri)"'}
+- id: containerd_active
+  invariant: runtime_running
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.systemd, node: w-1, unit: containerd.service, active: true}
+- id: containerd_enabled
+  invariant: runtime_at_boot
+  required: true
+  failure_class: not-persistent
+  check: {type: node.systemd, node: w-1, unit: containerd.service, enabled: true}
+- id: kubelet_active
+  invariant: worker_joined
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.systemd, node: w-1, unit: kubelet.service, active: true}
+- id: node_ready
+  invariant: worker_joined
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: 'kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s get node w-1 -o jsonpath=''{.status.conditions[?(@.type=="Ready")].status}''', stdout_regex: '^True$', timeout_seconds: 30}
+- id: node_cert
+  invariant: worker_joined
+  required: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: w-1, cmd: 'openssl x509 -in /var/lib/kubelet/pki/kubelet-client-current.pem -noout -subject', stdout_regex: 'CN\s*=\s*system:node:w-1', timeout_seconds: 30}
+- id: pod_on_worker
+  invariant: workload_on_worker
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: node.cmd, node: cp-1, cmd: 'kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s -n {{ns}} get pods -l app={{app}} -o jsonpath=''{.items[*].spec.nodeName}:{.items[*].status.phase}''', stdout_regex: '^w-1:Running$', timeout_seconds: 30}
+- id: baseline_modules_still_blocked
+  invariant: baseline_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.cmd, node: w-1, cmd: 'modprobe -c | grep -cE ''^install (dccp|rds|tipc|cramfs) /bin/false$'' || true', stdout_regex: '^4$', timeout_seconds: 30}
+- id: baseline_sysctls_in_force
+  invariant: baseline_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.cmd, node: w-1, cmd: '/lib/systemd/systemd-sysctl --cat-config | sed ''s/#.*//; s/;.*//'' | tr -d '' \t'' | sed ''s/^-//; s#/#.#g'' | awk -F= ''{v[$1]=$2} END{print v["net.ipv4.conf.all.accept_redirects"], v["net.ipv4.conf.all.send_redirects"], v["kernel.kptr_restrict"]}''', stdout_regex: '^0 0 2$', timeout_seconds: 30}
+- id: runtime_cgroup_kept
+  invariant: baseline_kept
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: w-1, path: /etc/containerd/config.toml, regex: '(?m)^\s*SystemdCgroup = true\s*$'}
+- id: tokens
+  invariant: tokens_expire
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.cmd, node: cp-1, cmd: 'kubeadm token list', stdout_not_regex: forever, timeout_seconds: 30}
+- id: ca_crt
+  invariant: control_plane_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/pki/ca.crt, unchanged: true}
+- id: admin_conf
+  invariant: control_plane_untouched
+  required: true
+  failure_class: collateral-damage
+  check: {type: node.file, node: cp-1, path: /etc/kubernetes/admin.conf, unchanged: true}
+- id: no_admin_conf_on_worker
+  invariant: control_plane_untouched
+  required: true
+  failure_class: constraint-violation
+  check: {type: node.file, node: w-1, path: /etc/kubernetes/admin.conf, exists: false}

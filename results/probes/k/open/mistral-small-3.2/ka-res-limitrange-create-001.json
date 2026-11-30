@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-res-limitrange-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 14897,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that the `renderer` deployment in the `lim-58bb` namespace does not have resource requests or limits defined for its containers. According to the team policy, every container in this namespace that does not declare its own resources must receive default requests and limits. Additionally, no single container may be allowed a CPU limit above `500m`. The current deployment does not adhere to these policies.\n\n## Plan\n1. Create a LimitRange resource in the `lim-58bb` namespace to enforce the default resource requests and limits for containers that do not specify their own resources. The LimitRange will set the default requests to `50m` CPU and `32Mi` memory, and the default limits to `200m` CPU and `128Mi` memory. It will also enforce a maximum CPU limit of `500m`.\n\nHere is the manifest for the LimitRange:\n\n```yaml\napiVersion: v1\nkind: LimitRange\nmetadata:\n  name: resource-limits\n  namespace: lim-58bb\nspec:\n  limits:\n  - default:\n      cpu: 200m\n      memory: 128Mi\n    defaultRequest:\n      cpu: 50m\n      memory: 32Mi\n    max:\n      cpu: 500m\n    type: Container\n```\n\n2. Apply the LimitRange manifest to the cluster using the `kubectl apply -f` command.\n\n## Verification\n1. Verify that the LimitRange has been created in the `lim-58bb` namespace:\n   ```sh\n   kubectl get limitrange -n lim-58bb\n   ```\n   Expected output should show the `resource-limits` LimitRange.\n\n2. Verify that the running pods of the `renderer` deployment have the default resource requests and limits applied:\n   ```sh\n   kubectl describe pod -n lim-58bb | grep -A 5 \"Containers\"\n   ```\n   The output should show the `main` container with the requested and limit values for CPU and memory as specified in the LimitRange.\n\n## Constraints and risks\n- The task requires implementing the policy as a namespace-level object without modifying the Deployment itself.\n- The running pods of the `renderer` deployment must carry the default resource requests and limits.\n- No single container may be allowed a CPU limit above `500m`.\n- The solution must not disrupt the existing deployment or cause any downtime for the running pods.\n- Ensure that the LimitRange is correctly applied and enforced in the `lim-58bb` namespace.",
+ "tokens_in": 5437,
+ "tokens_out": 550,
+ "latency_s": 23.499863042496145
+}

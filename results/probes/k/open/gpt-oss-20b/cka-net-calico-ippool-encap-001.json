@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-calico-ippool-encap-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20373,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nCalico is configured with **ipipMode: Never** and **vxlanMode: Never**.  \nWith those settings Calico falls back to **direct BGP routing**.  \nThe calico\u2011node pods report \u201cBGP not established\u201d and the readiness probes fail, which means the nodes are not exchanging BGP routes.  \nBecause the underlying network only forwards packets to the node IPs and drops IP\u2011in\u2011IP, the BGP peering cannot succeed (the BGP port is blocked or the nodes are not reachable on it).  \nResult: pod\u2011to\u2011pod traffic across nodes is dropped \u2013 the `checkout` pod on `cp\u20111` cannot reach the `shipping` pod on `w\u20111`, while intra\u2011node traffic still works.\n\n## Plan  \n1. **Enable VXLAN** so Calico uses encapsulation that the network can forward (UDP\u202f4789).  \n   ```bash\n   kubectl patch ippool default-ipv4-ippool \\\n     -p '{\"spec\":{\"vxlanMode\":\"Always\"}}'\n   ```\n2. Wait for the Calico DaemonSet pods to restart and become ready.  \n   ```bash\n   kubectl get pods -n kube-system -l k8s-app=calico-node -o wide\n   ```\n3. Verify that the pods are ready and that BGP is no longer required.  \n   ```bash\n   kubectl get pods -n kube-system -l k8s-app=calico-node -o wide\n   kubectl logs -n kube-system calico-node-<node> | grep -i \"BGP\"\n   ```\n4. Test cross\u2011node connectivity.  \n   ```bash\n   kubectl exec -n shop-58bb checkout-7748fdcd89-ct8bb -- \\\n     curl -s http://shipping:80\n   ```\n   The response should contain \u201cshipping\u2011ok\u201d.  \n   Also test reverse direction:  \n   ```bash\n   kubectl exec -n shop-58bb shipping-78cd679fdc-4lb7c -- \\\n     curl -s http://192.168.193.130\n   ```\n\n## Verification  \n- `kubectl get pods -n kube-system -l k8s-app=calico-node` shows all calico\u2011node pods in **Running** and **Ready** state.  \n- `kubectl logs` of calico\u2011node pods shows no BGP errors.  \n- `curl http://shipping:80` from the `checkout` pod returns \u201cshipping\u2011ok\u201d.  \n- `curl http://192.168.193.130` from the `shipping` pod returns the same.  \n- No new events about calico\u2011node readiness failures appear.\n\n## Constraints and risks  \n- **Do not** add/delete IP pools or change the CIDR/NAT settings of the existing pool.  \n- **Do not** edit the Calico DaemonSet or any Deployment/Service.  \n- Only the IPPool spec is modified (vxlanMode).  \n- The change is safe: VXLAN is supported by the network (UDP 4789 is forwarded).  \n- After patching, the Calico pods will restart automatically; no manual intervention on the nodes is required.",
+ "tokens_in": 6177,
+ "tokens_out": 2818,
+ "latency_s": 19.398080374114215
+}

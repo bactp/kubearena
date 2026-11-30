@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-wl-daemonset-controlplane-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 20423,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe DaemonSet `auditd` is not running on the control-plane node `cp-1` because it lacks a node selector or toleration to schedule on nodes with the taint `node-role.kubernetes.io/control-plane:NoSchedule`. The DaemonSet is currently only running on the worker node `w-1`.\n\n## Plan\nTo fix this, we need to modify the DaemonSet to include a toleration for the `node-role.kubernetes.io/control-plane:NoSchedule` taint. This will allow the DaemonSet to schedule pods on the control-plane node. The node selector is not necessary in this case since we want the DaemonSet to run on all nodes, including the control-plane node.\n\n1. Edit the DaemonSet `auditd` in the `node-58bb` namespace to add the toleration:\n```yaml\nkubectl edit daemonset auditd -n node-58bb\n```\n2. Add the following toleration to the `spec.template.spec` section of the DaemonSet:\n```yaml\ntolerations:\n- key: \"node-role.kubernetes.io/control-plane\"\n  operator: \"Exists\"\n  effect: \"NoSchedule\"\n```\n\n## Verification\nAfter applying the changes, verify that the DaemonSet is running on the control-plane node by running the following commands:\n```sh\nkubectl get pods -n node-58bb -o wide\n```\nExpected output should show a pod for the `auditd` DaemonSet running on the `cp-1` node:\n```\nNAME             READY   STATUS    RESTARTS   AGE   IP                NODE   NOMINATED NODE   READINESS GATES\nauditd-k9h9r     1/1     Running   0          8s    192.168.184.194   w-1    <none>           <none>\nauditd-<pod-name> 1/1   Running   0          8s    <ip>              cp-1   <none>           <none>\n```\n\n## Constraints and risks\n- **Constraints**: Do not change the node's taints. The solution must respect the existing taints on the control-plane node.\n- **Risks**: Adding a toleration to the DaemonSet could potentially allow it to run on other nodes with similar taints, but in this case, it is the desired behavior to run on all nodes, including the control-plane node. Ensure that the DaemonSet's pod specification does not conflict with any existing resources or policies on the control-plane node.",
+ "tokens_in": 7285,
+ "tokens_out": 563,
+ "latency_s": 23.182660122402012
+}

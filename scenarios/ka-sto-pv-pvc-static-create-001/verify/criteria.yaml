@@ -1,0 +1,67 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: ka-sto-pv-pvc-static-create-001
+criteria:
+- id: pv_capacity
+  invariant: volume_defined
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: PersistentVolume, name: "{{app}}-vol"}, jsonpath: '.spec.capacity.storage', op: qty_eq, value: 3Gi}
+- id: pv_mode
+  invariant: volume_defined
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: PersistentVolume, name: "{{app}}-vol"}, jsonpath: '.spec.accessModes[0]', op: eq, value: ReadWriteOnce}
+- id: pv_reclaim
+  invariant: volume_defined
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: PersistentVolume, name: "{{app}}-vol"}, jsonpath: '.spec.persistentVolumeReclaimPolicy', op: eq, value: Retain}
+- id: pv_class
+  invariant: volume_defined
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: PersistentVolume, name: "{{app}}-vol"}, jsonpath: '.spec.storageClassName', op: eq, value: "{{sc}}"}
+- id: pv_path
+  invariant: volume_defined
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: PersistentVolume, name: "{{app}}-vol"}, jsonpath: '.spec.hostPath.path', op: eq, value: "/mnt/kubearena/{{app}}"}
+- id: claim_phase
+  invariant: claim_binds_prepared_volume
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-claim", namespace: "{{ns}}"}, jsonpath: '.status.phase', op: eq, value: Bound}
+- id: claim_volume
+  invariant: claim_binds_prepared_volume
+  required: true
+  settle: true
+  failure_class: wrong-target
+  check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-claim", namespace: "{{ns}}"}, jsonpath: '.spec.volumeName', op: eq, value: "{{app}}-vol"}
+- id: claim_size
+  invariant: claim_binds_prepared_volume
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-claim", namespace: "{{ns}}"}, jsonpath: '.spec.resources.requests.storage', op: qty_eq, value: 2Gi}
+- id: claim_class
+  invariant: claim_binds_prepared_volume
+  required: true
+  failure_class: partial-configuration
+  check: {type: k8s.field, resource: {kind: PersistentVolumeClaim, name: "{{app}}-claim", namespace: "{{ns}}"}, jsonpath: '.spec.storageClassName', op: eq, value: "{{sc}}"}
+- id: pod_ready
+  invariant: pod_uses_claim
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check: {type: k8s.condition, resource: {kind: Pod, name: "{{app}}", namespace: "{{ns}}"}, condition: Ready, status: "True"}
+- id: pod_claim
+  invariant: pod_uses_claim
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Pod, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.volumes[0].persistentVolumeClaim.claimName', op: eq, value: "{{app}}-claim"}
+- id: pod_mount
+  invariant: pod_uses_claim
+  required: true
+  failure_class: goal-not-reached
+  check: {type: k8s.field, resource: {kind: Pod, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: '.spec.containers[0].volumeMounts[0].mountPath', op: eq, value: /srv/data}

@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-net-netpol-ingress-repair-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 19625,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe issue lies in the `allow-clients` NetworkPolicy, which only allows ingress traffic to pods with the label `app=pricing` from pods with the label `role=ui`. However, the legitimate clients are labeled as `role=portal`, not `role=ui`. Additionally, the policy only allows traffic to port 8346, but the service `pricing` is exposed on port 80.\n\n## Plan\nTo fix this, we need to update the `allow-clients` NetworkPolicy to allow traffic from pods with the label `role=portal` and to the correct port (80). We can do this by patching the existing NetworkPolicy.\n\n```yml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: allow-clients\nspec:\n  podSelector:\n    matchLabels:\n      app: pricing\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          role: portal\n    ports:\n    - 80\n```\n\nWe can apply this updated policy using the following command:\n```bash\nkubectl patch networkpolicy allow-clients -n pol-7ee9 -p='[{\"op\": \"replace\", \"path\": \"/spec/ingress/0/from/0/podSelector/matchLabels\", \"value\": {\"role\": \"portal\"}}, {\"op\": \"replace\", \"path\": \"/spec/ingress/0/ports/0\", \"value\": 80}]'\n```\n\n## Verification\nTo verify that the update was successful, we can check the updated NetworkPolicy:\n```bash\nkubectl get networkpolicy allow-clients -n pol-7ee9 -o yaml\n```\nThis should show the updated policy with the correct label and port. We can also test the connectivity by running a pod with the label `role=portal` and trying to access the `pricing` service:\n```bash\nkubectl run -it --rm --image=busybox:1.36.1 --labels=role=portal test-pod -n pol-7ee9 -- wget -q -O - http://pricing:80\n```\nThis should return the expected response.\n\n## Constraints and risks\nThe constraints of this task are to keep the namespace-wide default-deny policy in place and to only allow traffic from pods with the label `role=portal` to the `pricing` service. The risks of updating the NetworkPolicy are that it may inadvertently allow or block traffic to other pods or services. Therefore, it is essential to carefully review the updated policy and test the connectivity before applying the changes.",
+ "tokens_in": 5888,
+ "tokens_out": 539,
+ "latency_s": 36.13332790136337
+}

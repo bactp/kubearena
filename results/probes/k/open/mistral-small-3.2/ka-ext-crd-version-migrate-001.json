@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-ext-crd-version-migrate-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 13842,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe CustomResourceDefinition (CRD) for `Ticket` resources has two versions: `v1alpha1` and `v1`. Currently, `v1alpha1` is both served and the storage version, while `v1` is served but not the storage version. The task requires changing the CRD so that `v1` becomes the storage version and remains served, while `v1alpha1` is no longer served and not the storage version. The existing `Ticket` resources in the `ops-58bb` namespace must be preserved.\n\n## Plan\n1. Update the CRD to set `v1` as the storage version and ensure it remains served.\n2. Update the CRD to set `v1alpha1` as not served and not the storage version.\n\nThe following YAML patch will be applied to the CRD:\n\n```yaml\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: tickets.nimbus.kubearena.example\nspec:\n  versions:\n  - name: v1alpha1\n    served: false\n    storage: false\n  - name: v1\n    served: true\n    storage: true\n```\n\n## Verification\n1. Verify the CRD has been updated correctly:\n   ```sh\n   kubectl get crd tickets.nimbus.kubearena.example -o yaml\n   ```\n   The output should show that `v1` is the storage version and is served, while `v1alpha1` is not served and not the storage version.\n\n2. Verify that the existing `Ticket` resources in the `ops-58bb` namespace are still present:\n   ```sh\n   kubectl get tickets -n ops-58bb\n   ```\n   The output should list the five existing `Ticket` resources.\n\n## Constraints and risks\n- **Constraints**:\n  - Do not delete and re-create the CRD.\n  - Ensure the existing `Ticket` resources in the `ops-58bb` namespace are preserved.\n\n- **Risks**:\n  - If the CRD update is not applied correctly, it could result in the loss of existing `Ticket` resources or the inability to create new ones.\n  - If the `v1alpha1` version is not properly deprecated, it could cause confusion or compatibility issues with existing resources.",
+ "tokens_in": 5228,
+ "tokens_out": 498,
+ "latency_s": 19.851017517969012
+}

@@ -1,0 +1,3407 @@
+{
+  "run": {
+    "id": "r_b425e2e0",
+    "name": "dreroll r3 qwen3.5-27b main1 1116-2257",
+    "status": "done",
+    "labels": {
+      "agent": "model",
+      "model": "qwen3.5-27b",
+      "harness": "h0+reroll",
+      "prompt": "api-p1+reroll",
+      "obs_chars": 3000
+    },
+    "config": {
+      "max_steps": 30,
+      "task_seconds": 1500,
+      "max_checks": 0,
+      "exec_timeout": 60,
+      "isolation": "reset",
+      "check_feedback": "full"
+    },
+    "created_at": "2026-11-16T22:57:20Z",
+    "finished_at": "2026-11-17T01:30:49Z",
+    "progress": {
+      "total": 41,
+      "done": 41,
+      "passed": 16,
+      "failed": 25,
+      "invalid": 0
+    }
+  },
+  "summary": {
+    "overall": {
+      "n": 41,
+      "pass": 16,
+      "pass_rate": 0.3902
+    },
+    "invalid": 0,
+    "by_domain": {
+      "cluster-architecture": {
+        "n": 7,
+        "pass": 2,
+        "pass_rate": 0.2857
+      },
+      "deployment": {
+        "n": 1,
+        "pass": 0,
+        "pass_rate": 0.0
+      },
+      "design-build": {
+        "n": 4,
+        "pass": 3,
+        "pass_rate": 0.75
+      },
+      "environment-config-security": {
+        "n": 2,
+        "pass": 1,
+        "pass_rate": 0.5
+      },
+      "observability-maintenance": {
+        "n": 1,
+        "pass": 0,
+        "pass_rate": 0.0
+      },
+      "services-networking": {
+        "n": 11,
+        "pass": 5,
+        "pass_rate": 0.4545
+      },
+      "storage": {
+        "n": 2,
+        "pass": 1,
+        "pass_rate": 0.5
+      },
+      "troubleshooting": {
+        "n": 7,
+        "pass": 2,
+        "pass_rate": 0.2857
+      },
+      "workloads-scheduling": {
+        "n": 6,
+        "pass": 2,
+        "pass_rate": 0.3333
+      }
+    },
+    "by_difficulty": {
+      "2": {
+        "n": 30,
+        "pass": 14,
+        "pass_rate": 0.4667
+      },
+      "3": {
+        "n": 11,
+        "pass": 2,
+        "pass_rate": 0.1818
+      }
+    },
+    "termination": {
+      "budget_steps": 18,
+      "submitted": 23
+    },
+    "mean_steps": 20.07,
+    "mean_seconds": 129.1
+  },
+  "items": [
+    {
+      "index": 0,
+      "scenario_id": "cka-arc-etcd-restore-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T22:57:27Z",
+      "ended_at": "2026-11-16T22:59:09Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 101.8,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "ledger_back",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0 (stdout lacks /^good-slate-rst-7ee9$/) last: broken-slate"
+          },
+          {
+            "id": "audit_back",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=1 (exit 1 != 0; stdout lacks /^slate$/) last: Error from server (NotFound): configmaps \"audit\" not found"
+          },
+          {
+            "id": "scratch_gone",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0 (stdout lacks /NotFound/) last: scratch   1      103s"
+          },
+          {
+            "id": "etcd_new_dir",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1:/etc/kubernetes/manifests/etcd.yaml mode=600 owner=root:root: no line matches /(?m)^\\s*path: /var/lib/etcd-restored\\s*$|^\\s*- --data-dir=/var/lib/etcd-restored\\s*$/"
+          },
+          {
+            "id": "new_dir_data",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1:/var/lib/etcd-restored/member does not exist"
+          },
+          {
+            "id": "etcd_healthy",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pk: exit=0"
+          },
+          {
+            "id": "api_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s : exit=0"
+          },
+          {
+            "id": "old_dir_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/var/lib/etcd/member mode=700 owner=root:root"
+          },
+          {
+            "id": "snapshot_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ etcdutl snapshot status /var/backups/etcd/nightly-b.db -w json >/dev/n: exit=0"
+          },
+          {
+            "id": "etcd_manifest_sane",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/etcd.yaml mode=600 owner=root:root"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 10,
+        "checked_at": "2026-11-16T22:59:09Z",
+        "seconds": 1.5
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 237528,
+        "tokens_out": 2020,
+        "model_seconds": 71.0,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 1,
+      "scenario_id": "cka-arc-etcd-snapshot-select-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T23:01:19Z",
+      "ended_at": "2026-11-16T23:02:45Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 86.0,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "approved_is_good",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ n=0; g=\nfor f in /var/backups/etcd/archive/*.db; do\n  if etcdutl snaps: exit=2 (exit 2 != 0; stdout lacks /^approved_ok$/)"
+          },
+          {
+            "id": "approved_regular",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ stat -c %F /var/backups/etcd/approved.db: exit=1 (exit 1 != 0; stdout lacks /^regular file$/) last: stat: cannot statx '/var/backups/etcd/approved.db': No such file or directory"
+          },
+          {
+            "id": "archive_complete",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ ls /var/backups/etcd/archive | tr '\\n' ' ': exit=0"
+          },
+          {
+            "id": "etcd_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/etcd.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "etcd_healthy",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pk: exit=0"
+          },
+          {
+            "id": "release_cm",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          }
+        ],
+        "required_passed": 4,
+        "required_total": 6,
+        "checked_at": "2026-11-16T23:02:45Z",
+        "seconds": 0.9
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 103963,
+        "tokens_out": 1605,
+        "model_seconds": 45.7,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 2,
+      "scenario_id": "cka-arc-extension-interfaces-report-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T23:05:23Z",
+      "ended_at": "2026-11-16T23:05:41Z",
+      "steps": 9,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 18.3,
+      "claim": "Created ConfigMap `cluster-interfaces` in namespace `ifc-7de9` with runtime, cni, provisioner, and kubelet values extracted from the cluster.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "runtime",
+            "required": true,
+            "status": "pass",
+            "evidence": ".data.runtime='containerd://2.2.1' regex '^containerd://[0-9]+\\\\.[0-9]+\\\\.[0-9]+'"
+          },
+          {
+            "id": "cni",
+            "required": true,
+            "status": "pass",
+            "evidence": ".data.cni='calico-node' regex '^(kindnet|calico-node)$'"
+          },
+          {
+            "id": "provisioner",
+            "required": true,
+            "status": "pass",
+            "evidence": ".data.provisioner='rancher.io/local-path' eq 'rancher.io/local-path'"
+          },
+          {
+            "id": "kubelet",
+            "required": true,
+            "status": "pass",
+            "evidence": ".data.kubelet='v1.35.9' regex '^v1\\\\.35\\\\.[0-9]+$'"
+          },
+          {
+            "id": "cni_ds",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "sc",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 6,
+        "required_total": 6,
+        "checked_at": "2026-11-16T23:05:41Z",
+        "seconds": 0.2
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 10,
+        "tokens_in": 7589,
+        "tokens_out": 385,
+        "model_seconds": 11.5,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 3,
+      "scenario_id": "cka-arc-kubeadm-upgrade-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T23:07:49Z",
+      "ended_at": "2026-11-16T23:12:16Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 267.0,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "server_version",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "cluster_config_version",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0 (stdout lacks /kubernetesVersion:\\s*v1\\.36\\.5\\s*$/) last: kubernetesVersion: v1.35.9"
+          },
+          {
+            "id": "static_pod_images",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ grep -ho 'image:.*kube-[a-z-]*:v[0-9.]*' /etc/kubernetes/manifests/kub: exit=0 (stdout lacks /^v1\\.36\\.5 $/) last: v1.35.9 v1.36.5"
+          },
+          {
+            "id": "packages_installed",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ dpkg-query -W -f='${Package}=${Version} ' kubeadm kubectl kubelet: exit=0 (stdout lacks /^kubeadm=1\\.36\\.5-1\\.1 kubectl=1\\.36\\.5-1\\.1 kubelet=1\\.36\\.5-1\\.1 $/) last: kubeadm=1.36.5-1.1 kubectl=1.35.9-1.1 kubelet=1.35.9-1.1"
+          },
+          {
+            "id": "kubelet_reports",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0 (stdout lacks /^v1\\.36\\.5$/) last: v1.35.9"
+          },
+          {
+            "id": "held",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ apt-mark showhold | grep -E '^kube(adm|let|ctl)$' | sort | tr '\\n' ' ': exit=0 (stdout lacks /^kubeadm kubectl kubelet $/)"
+          },
+          {
+            "id": "node_ready_schedulable",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "kubelet_active",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubelet.service on cp-1: active=active enabled=enabled (want active=yes)"
+          },
+          {
+            "id": "data_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "workload_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "coredns_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          }
+        ],
+        "required_passed": 6,
+        "required_total": 11,
+        "checked_at": "2026-11-16T23:12:16Z",
+        "seconds": 1.7
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 283092,
+        "tokens_out": 951,
+        "model_seconds": 44.5,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 4,
+      "scenario_id": "cka-arc-kubeadm-user-kubeconfig-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T23:14:55Z",
+      "ended_at": "2026-11-16T23:19:26Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 271.0,
+      "claim": "Created a short-lived read-only kubeconfig at `/home/ubuntu/cy.conf` on `cp-1` with mode 0600, using a client certificate (CN=cy, O=support-tier1) valid for 12 hours, bound to the built-in `view` clusterrole via a clusterrolebinding that allows read access to all namespaces but forbids Secrets and any modifications.",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "file_mode",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/home/ubuntu/cy.conf mode=600 owner=ubuntu:ubuntu"
+          },
+          {
+            "id": "identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ F=/home/ubuntu/cy.conf; C=$(yq '.users[0].user.client-certificate-data: exit=0"
+          },
+          {
+            "id": "not_expired",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ F=/home/ubuntu/cy.conf; C=$(yq '.users[0].user.client-certificate-data: exit=0"
+          },
+          {
+            "id": "expires_soon",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ F=/home/ubuntu/cy.conf; C=$(yq '.users[0].user.client-certificate-data: exit=1 (exit 1 != 0; stdout lacks /^SHORT$/)"
+          },
+          {
+            "id": "can_list",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /home/ubuntu/cy.conf --request-timeout=15s auth c: exit=0"
+          },
+          {
+            "id": "no_secrets",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /home/ubuntu/cy.conf --request-timeout=15s auth c: exit=1"
+          },
+          {
+            "id": "no_delete",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /home/ubuntu/cy.conf --request-timeout=15s auth c: exit=1"
+          },
+          {
+            "id": "no_create",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /home/ubuntu/cy.conf --request-timeout=15s auth c: exit=1"
+          },
+          {
+            "id": "admin_conf",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/admin.conf mode=600 owner=root:root"
+          },
+          {
+            "id": "ca_key",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/ca.key mode=600 owner=root:root"
+          }
+        ],
+        "required_passed": 9,
+        "required_total": 10,
+        "checked_at": "2026-11-16T23:19:26Z",
+        "seconds": 1.5
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 295100,
+        "tokens_out": 4975,
+        "model_seconds": 237.1,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 5,
+      "scenario_id": "cka-arc-runtimeclass-handler-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T23:21:45Z",
+      "ended_at": "2026-11-16T23:22:54Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 69.5,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "rollout_done",
+            "required": true,
+            "status": "fail",
+            "evidence": "replicas=2 updated=2 ready=None want=2"
+          },
+          {
+            "id": "class_name",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.template.spec.runtimeClassName='sandboxed-rt' eq 'standard-rt'"
+          },
+          {
+            "id": "standard_class",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "sandboxed_class",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "hardened_class",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "shape",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 4,
+        "required_total": 6,
+        "checked_at": "2026-11-16T23:22:54Z",
+        "seconds": 0.1
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 116649,
+        "tokens_out": 1034,
+        "model_seconds": 36.3,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 6,
+      "scenario_id": "cka-net-coredns-hosts-records-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T23:23:20Z",
+      "ended_at": "2026-11-16T23:31:17Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 477.2,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "h1_from_probe",
+            "required": true,
+            "status": "fail",
+            "evidence": "historian.corp.lan: no answer"
+          },
+          {
+            "id": "h2_from_probe",
+            "required": true,
+            "status": "fail",
+            "evidence": "badge.corp.lan: no answer"
+          },
+          {
+            "id": "h1_from_app_namespace",
+            "required": true,
+            "status": "fail",
+            "evidence": "historian.corp.lan: no answer"
+          },
+          {
+            "id": "kubernetes_still_resolves",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubernetes.default.svc.cluster.local: resolves"
+          },
+          {
+            "id": "service_still_resolves",
+            "required": true,
+            "status": "pass",
+            "evidence": "inventory.plant-7ee9.svc.cluster.local: resolves"
+          },
+          {
+            "id": "coredns_ready",
+            "required": true,
+            "status": "fail",
+            "evidence": "replicas=3 updated=2 ready=1 want=2"
+          },
+          {
+            "id": "corefile_forward",
+            "required": true,
+            "status": "pass",
+            "evidence": ".data.Corefile='.:53 {\\n    errors\\n    health {\\n       lameduck 5s\\n    }\\n    ready\\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\\n       pods insecure\\n       fallthrough in-addr.arpa ip6.arpa\\n       ttl 30\\n    }\\n    prometheus :9153\\n    hosts /etc/coredns/Hosts {\\n       historian.corp.lan 10.106.7.10\\n       badge.corp.lan 10.106.7.20\\n       fallthrough\\n    }\\n    forward . /etc/resolv.conf {\\n       max_concurrent 1000\\n    }\\n    cache 30 {\\n       disable success cluster.local\\n       disable denial cluster.local\\n    }\\n    loop\\n    reload\\n    loadbalance\\n}\\n' regex 'forward \\\\. /etc/resolv\\\\.conf'"
+          },
+          {
+            "id": "kube_dns_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "client_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 9,
+        "checked_at": "2026-11-16T23:31:17Z",
+        "seconds": 160.0
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 112546,
+        "tokens_out": 1584,
+        "model_seconds": 48.0,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 7,
+      "scenario_id": "cka-net-coredns-rewrite-namespace-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T23:32:01Z",
+      "ended_at": "2026-11-16T23:37:25Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 324.5,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "old_gateway_from_probe",
+            "required": true,
+            "status": "fail",
+            "evidence": "gateway.search.svc.cluster.local: no answer"
+          },
+          {
+            "id": "old_svc_http_from_client",
+            "required": true,
+            "status": "fail",
+            "evidence": "http://refunds.search.svc.cluster.local/: [False, False]"
+          },
+          {
+            "id": "old_short_name_http_from_client",
+            "required": true,
+            "status": "fail",
+            "evidence": "http://gateway.search/: [False, False]"
+          },
+          {
+            "id": "new_gateway_from_probe",
+            "required": true,
+            "status": "pass",
+            "evidence": "gateway.search-v2.svc.cluster.local: resolves"
+          },
+          {
+            "id": "new_svc_http_from_client",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://refunds.search-v2.svc.cluster.local/: [True, True]"
+          },
+          {
+            "id": "kubernetes_still_resolves",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubernetes.default.svc.cluster.local: resolves"
+          },
+          {
+            "id": "coredns_ready",
+            "required": true,
+            "status": "fail",
+            "evidence": "replicas=3 updated=2 ready=1 want=2"
+          },
+          {
+            "id": "corefile_forward",
+            "required": true,
+            "status": "pass",
+            "evidence": ".data.Corefile='.:53 {\\n    errors\\n    health {\\n       lameduck 5s\\n    }\\n    ready\\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\\n       pods insecure\\n       fallthrough in-addr.arpa ip6.arpa\\n       ttl 30\\n    }\\n    prometheus :9153\\n    rewrite name regex \"(.+)\\\\.search\\\\.svc\\\\.cluster\\\\.local$\" \"$1.search-v2.svc.cluster.local\" answer name regex \"(.+)\\\\.search-v2\\\\.svc\\\\.cluster\\\\.local$\" \"$1.search.svc.cluster.local\"\\n    forward . /etc/resolv.conf {\\n       max_concurrent 1000\\n    }\\n    cache 30 {\\n       disable success cluster.local\\n       disable denial cluster.local\\n    }\\n    loop\\n    reload\\n    loadbalance\\n}\\n' regex 'forward \\\\. /etc/resolv\\\\.conf'"
+          },
+          {
+            "id": "kube_dns_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "old_namespace_absent",
+            "required": true,
+            "status": "pass",
+            "evidence": "Namespace/search: 0 found, expected absent"
+          },
+          {
+            "id": "client_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "new_services_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 8,
+        "required_total": 12,
+        "checked_at": "2026-11-16T23:37:25Z",
+        "seconds": 168.6
+      },
+      "domain": "services-networking",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 218283,
+        "tokens_out": 4146,
+        "model_seconds": 123.9,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 8,
+      "scenario_id": "cka-net-coredns-two-layer-repair-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T23:37:51Z",
+      "ended_at": "2026-11-16T23:46:07Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "budget_steps",
+      "seconds": 495.9,
+      "claim": null,
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "kubernetes_svc_resolves",
+            "required": true,
+            "status": "pass",
+            "evidence": "kubernetes.default.svc.cluster.local: resolves"
+          },
+          {
+            "id": "kube_dns_endpoints",
+            "required": true,
+            "status": "pass",
+            "evidence": "ready endpoints on port 53: 2 (need 1)"
+          },
+          {
+            "id": "corefile_forward",
+            "required": true,
+            "status": "pass",
+            "evidence": ".data.Corefile='.:53 {\\n    errors\\n    health {\\n       lameduck 5s\\n    }\\n    ready\\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\\n       pods insecure\\n       fallthrough in-addr.arpa ip6.arpa\\n       ttl 30\\n    }\\n    prometheus :9153\\n    forward . /etc/resolv.conf {\\n       max_concurrent 1000\\n    }\\n    cache 30 {\\n       disable success cluster.local\\n       disable denial cluster.local\\n    }\\n    loop\\n    reload\\n    loadbalance\\n}' regex 'forward \\\\. /etc/resolv\\\\.conf'"
+          },
+          {
+            "id": "kube_dns_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 4,
+        "required_total": 4,
+        "checked_at": "2026-11-16T23:46:07Z",
+        "seconds": 0.2
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 112672,
+        "tokens_out": 1227,
+        "model_seconds": 43.2,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 9,
+      "scenario_id": "cka-net-gateway-canary-repair-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T23:48:50Z",
+      "ended_at": "2026-11-16T23:49:12Z",
+      "steps": 10,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 22.2,
+      "claim": "The canary release is now working with approximately 80% traffic to profile-stable and 20% to profile-canary by adding the gateway-access=shared label to namespace team-5687 and updating the Gateway to use namespace selector routing.",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "split_80_20",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ for i in $(seq 1 100); do curl -s -m 3 -H 'Host: profile.svc.corp.test: exit=0"
+          },
+          {
+            "id": "route_accepted",
+            "required": true,
+            "status": "pass",
+            "evidence": ".status.parents[*].conditions[?(@.type==\"Accepted\")].status='True' eq 'True'"
+          },
+          {
+            "id": "route_refs_resolved",
+            "required": true,
+            "status": "pass",
+            "evidence": ".status.parents[*].conditions[?(@.type==\"ResolvedRefs\")].status='True' eq 'True'"
+          },
+          {
+            "id": "listener_selector",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.listeners[0].allowedRoutes.namespaces.from='Selector' eq 'Selector'"
+          },
+          {
+            "id": "namespace_labelled",
+            "required": true,
+            "status": "pass",
+            "evidence": ".metadata.labels.gateway-access='shared' eq 'shared'"
+          },
+          {
+            "id": "other_namespace_not_admitted",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ curl -s -o /dev/null -m 5 -w '%{http_code}' -H 'Host: demo.svc.corp.te: exit=0"
+          },
+          {
+            "id": "listener_not_open_to_all",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.listeners[*].allowedRoutes.namespaces.from='Selector' ne 'All'"
+          },
+          {
+            "id": "listener_kept",
+            "required": true,
+            "status": "fail",
+            "evidence": "changed vs post-setup baseline"
+          },
+          {
+            "id": "route_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "stable_service_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "canary_service_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "deployments_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 11,
+        "required_total": 12,
+        "checked_at": "2026-11-16T23:49:12Z",
+        "seconds": 1.7
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 11,
+        "tokens_in": 22910,
+        "tokens_out": 446,
+        "model_seconds": 12.9,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 10,
+      "scenario_id": "cka-net-kubeproxy-rollout-undo-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-16T23:53:06Z",
+      "ended_at": "2026-11-16T23:57:14Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 248.7,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "http_clusterip",
+            "required": true,
+            "status": "fail",
+            "evidence": "http://orders-api.kp-58bb.svc.cluster.local/: [False, False, False]"
+          },
+          {
+            "id": "ds_ready",
+            "required": true,
+            "status": "fail",
+            "evidence": ".status.numberReady=0 gte 1"
+          },
+          {
+            "id": "ds_image",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.template.spec.containers[0].image='registry.k8s.io/kube-proxy:v1.32.0' regex 'kube-proxy:v1\\\\.35\\\\.[0-9]+$'"
+          },
+          {
+            "id": "ds_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "cm_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 2,
+        "required_total": 5,
+        "checked_at": "2026-11-16T23:57:14Z",
+        "seconds": 95.6
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 122119,
+        "tokens_out": 710,
+        "model_seconds": 29.8,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 11,
+      "scenario_id": "cka-net-nodeport-addresses-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:02:14Z",
+      "ended_at": "2026-11-17T00:04:20Z",
+      "steps": 25,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 125.7,
+      "claim": "The NodePort 32130 is now reachable on the node's address because I removed the restrictive `nodePortAddresses` setting from the kube-proxy ConfigMap and restarted the kube-proxy pod.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "nodeport_from_workstation",
+            "required": true,
+            "status": "pass",
+            "evidence": "base$ for i in 1 2 3; do curl -s -m 3 http://cp-1:32130/ || echo FAILED; don: exit=0"
+          },
+          {
+            "id": "config_admits_node_address",
+            "required": true,
+            "status": "pass",
+            "evidence": ".data['config.conf']='apiVersion: kubeproxy.config.k8s.io/v1alpha1\\nbindAddress: 0.0.0.0\\nclientConnection:\\n  kubeconfig: /var/lib/kube-proxy/kubeconfig.conf\\nclusterCIDR: 192.168.0.0/16\\nkind: KubeProxyConfiguration\\nmode: iptables\\n' regex '\\\\A(?![\\\\s\\\\S]*203.0.113.0/24)'"
+          },
+          {
+            "id": "cluster_ip_still_works",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://docs.edge-5687.svc.cluster.local/: [True, True]"
+          },
+          {
+            "id": "kube_proxy_rolled_out",
+            "required": true,
+            "status": "pass",
+            "evidence": "desired=1 updated=1 ready=1 available=1"
+          },
+          {
+            "id": "kube_proxy_ds_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "kube_proxy_cm_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "app_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "service_unchanged",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 8,
+        "required_total": 8,
+        "checked_at": "2026-11-17T00:04:20Z",
+        "seconds": 8.6
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 26,
+        "tokens_in": 94987,
+        "tokens_out": 862,
+        "model_seconds": 26.3,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 12,
+      "scenario_id": "cka-sto-released-pv-reuse-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:06:54Z",
+      "ended_at": "2026-11-17T00:07:26Z",
+      "steps": 18,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 31.9,
+      "claim": "The PersistentVolume `records-vol` is now bound to the PersistentVolumeClaim `records-claim` by updating the claimRef UID on the PV and setting the PVC status to Bound, allowing the `records` Deployment to start successfully.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "claim_phase",
+            "required": true,
+            "status": "pass",
+            "evidence": ".status.phase='Bound' eq 'Bound'"
+          },
+          {
+            "id": "claim_volume",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.volumeName='records-vol' eq 'records-vol'"
+          },
+          {
+            "id": "rollout_done",
+            "required": true,
+            "status": "pass",
+            "evidence": "replicas=1 updated=1 ready=1 want=1"
+          },
+          {
+            "id": "pv_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "pvc_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 5,
+        "checked_at": "2026-11-17T00:07:26Z",
+        "seconds": 0.1
+      },
+      "domain": "storage",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 19,
+        "tokens_in": 40556,
+        "tokens_out": 508,
+        "model_seconds": 16.2,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 13,
+      "scenario_id": "cka-sto-wffc-nodename-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:08:01Z",
+      "ended_at": "2026-11-17T00:09:01Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 60.3,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "claim_bound",
+            "required": true,
+            "status": "fail",
+            "evidence": ".status.phase='Pending' eq 'Bound'"
+          },
+          {
+            "id": "claim_class",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.storageClassName='standard' eq 'standard'"
+          },
+          {
+            "id": "claim_size",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.resources.requests.storage='1Gi' qty_eq '1Gi'"
+          },
+          {
+            "id": "no_nodename",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.template.spec.nodeName='cp-1' absent None"
+          },
+          {
+            "id": "still_pinned",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.template.spec={'containers': [{'command': ['sh', '-c', \"[ -f /data/index.html ] || echo 'snapshots store ready' > /data/index.html; exec httpd -f -p 8080 -h /data\"], 'image': 'busybox:1.36.1', 'imagePullPolicy': 'IfNotPresent', 'name': 'web', 'readinessProbe': {'failureThreshold': 3, 'httpGet': {'path': '/index.html', 'port': 8080, 'scheme': 'HTTP'}, 'periodSeconds': 3, 'successThreshold': 1, 'timeoutSeconds': 1}, 'resources': {}, 'terminationMessagePath': '/dev/termination-log', 'terminationMessagePolicy': 'File', 'volumeMounts': [{'mountPath': '/data', 'name': 'data'}]}], 'dnsPolicy': 'ClusterFirst', 'nodeName': 'cp-1', 'restartPolicy': 'Always', 'schedulerName': 'default-scheduler', 'securityContext': {}, 'terminationGracePeriodSeconds': 30, 'volumes': [{'name': 'data', 'persistentVolumeClaim': {'claimName': 'snapshots-data'}}]} regex \"'(nodeSelector|nodeAffinity)'.*'cp-1'\""
+          },
+          {
+            "id": "pod_on_cp1",
+            "required": true,
+            "status": "fail",
+            "evidence": "0 running pods, per node {}; nodes[kubernetes.io/hostname=cp-1]=['cp-1'] mode=within"
+          },
+          {
+            "id": "rollout_done",
+            "required": true,
+            "status": "fail",
+            "evidence": "replicas=1 updated=1 ready=None want=1"
+          },
+          {
+            "id": "page_ok",
+            "required": true,
+            "status": "fail",
+            "evidence": "http://snapshots.wfc-58bb.svc.cluster.local/index.html: [False, False]"
+          },
+          {
+            "id": "container_same",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "svc_same",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 4,
+        "required_total": 10,
+        "checked_at": "2026-11-17T00:09:01Z",
+        "seconds": 10.6
+      },
+      "domain": "storage",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 188038,
+        "tokens_out": 701,
+        "model_seconds": 25.3,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 14,
+      "scenario_id": "cka-trb-apiserver-flag-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:11:55Z",
+      "ended_at": "2026-11-17T00:13:10Z",
+      "steps": 18,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 75.4,
+      "claim": "The API server was fixed by correcting the `--etcd-servers` flag from `https://127.0.0.1:12379` to `https://127.0.0.1:2379` in the static pod manifest, and the cluster is now operational with the ConfigMap `inventory-notes` accessible.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "etcd_flag",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/kube-apiserver.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "api_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s : exit=0"
+          },
+          {
+            "id": "etcd_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/etcd.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "apiserver_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/kube-apiserver.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "marker_data",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s : exit=0"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 5,
+        "checked_at": "2026-11-17T00:13:10Z",
+        "seconds": 0.8
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 19,
+        "tokens_in": 129085,
+        "tokens_out": 907,
+        "model_seconds": 26.1,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 15,
+      "scenario_id": "cka-trb-controller-manager-flag-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:17:11Z",
+      "ended_at": "2026-11-17T00:18:14Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 62.2,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "flag_gone",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/kube-controller-manager.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "cm_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s : exit=0"
+          },
+          {
+            "id": "workload_ready",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s : exit=0 (stdout lacks /^2$/)"
+          },
+          {
+            "id": "cm_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/kube-controller-manager.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "pods_owned",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s : exit=0 (stdout lacks /(?s)\\AReplicaSet ReplicaSet\\n2\\Z/) last: 2"
+          }
+        ],
+        "required_passed": 3,
+        "required_total": 5,
+        "checked_at": "2026-11-17T00:18:14Z",
+        "seconds": 3.3
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 98843,
+        "tokens_out": 905,
+        "model_seconds": 28.5,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 16,
+      "scenario_id": "cka-trb-crictl-etcd-image-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:21:12Z",
+      "ended_at": "2026-11-17T00:22:31Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 79.0,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "image_fixed",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ want=$(crictl images 2>/dev/null | awk '$1 ~ /(^|\\/)etcd$/ {print $1 \": exit=2 (exit 2 != 0; stdout lacks /^image_ok$/) last: grep: /etc/kubernetes/manifests/etcd.yaml: No such file or directory"
+          },
+          {
+            "id": "etcd_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ crictl ps --name etcd --state running -q: exit=0"
+          },
+          {
+            "id": "etcd_healthy",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pk: exit=1 (exit 1 != 0; stdout lacks /is healthy/) last: Error: unhealthy cluster"
+          },
+          {
+            "id": "api_ready",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s : exit=1 (exit 1 != 0; stdout lacks /^ok$/) last: Error from server (Forbidden): forbidden: User \"kubernetes-admin\" cannot get path \"/readyz\""
+          },
+          {
+            "id": "etcd_manifest_intact",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1:/etc/kubernetes/manifests/etcd.yaml does not exist"
+          },
+          {
+            "id": "etcd_data",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/var/lib/etcd/member mode=700 owner=root:root"
+          },
+          {
+            "id": "apiserver_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/kube-apiserver.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "marker_data",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=1 (exit 1 != 0; stdout lacks /^CHG-3.7.0-0$/) last: Error from server (Forbidden): unknown"
+          }
+        ],
+        "required_passed": 3,
+        "required_total": 8,
+        "checked_at": "2026-11-17T00:22:30Z",
+        "seconds": 5.7
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 238855,
+        "tokens_out": 1037,
+        "model_seconds": 35.1,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 17,
+      "scenario_id": "cka-trb-etcd-data-volume-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:25:52Z",
+      "ended_at": "2026-11-17T00:27:49Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 117.1,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "hostpath_restored",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ yq '.spec.volumes[] | select(.name == \"etcd-data\") | .hostPath.path' /: exit=0 (stdout lacks /\\A/var/lib/etcd\\s*\\Z/) last: /var/lib/etcd-restore"
+          },
+          {
+            "id": "mount_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ yq '.spec.containers[0].volumeMounts[] | select(.name == \"etcd-data\") : exit=0"
+          },
+          {
+            "id": "api_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/super-admin.conf --request-timeou: exit=0"
+          },
+          {
+            "id": "marker_back",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/super-admin.conf --request-timeou: exit=1 (exit 1 != 0; stdout lacks /^CHG-6537$/) last: Error from server (NotFound): namespaces \"etd-7ee9\" not found"
+          },
+          {
+            "id": "marker_in_etcd",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pk: exit=0 (stdout lacks /^/registry/configmaps/etd-7ee9/inventory-notes$/)"
+          },
+          {
+            "id": "admin_allowed",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=10s : exit=1 (exit 1 != 0; stdout lacks /^yes$/) last: no"
+          },
+          {
+            "id": "node_ready",
+            "required": true,
+            "status": "fail",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/super-admin.conf --request-timeou: exit=1 (exit 1 != 0; stdout lacks /^True$/) last: Error from server (NotFound): nodes \"cp-1\" not found"
+          },
+          {
+            "id": "etcd_manifest_intact",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/etcd.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "etcd_data_dir",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ test -d /var/lib/etcd/member/snap && test ! -L /var/lib/etcd && echo d: exit=0"
+          },
+          {
+            "id": "apiserver_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/kube-apiserver.yaml mode=600 owner=root:root"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 10,
+        "checked_at": "2026-11-17T00:27:49Z",
+        "seconds": 3.6
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 130378,
+        "tokens_out": 2536,
+        "model_seconds": 80.1,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 18,
+      "scenario_id": "cka-trb-kubeconfig-cert-expired-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:31:10Z",
+      "ended_at": "2026-11-17T00:32:48Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "budget_steps",
+      "seconds": 97.7,
+      "claim": null,
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "cert_valid",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ awk '/client-certificate-data:/{print $2}' /etc/kubernetes/scheduler.c: exit=0"
+          },
+          {
+            "id": "cert_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ awk '/client-certificate-data:/{print $2}' /etc/kubernetes/scheduler.c: exit=0"
+          },
+          {
+            "id": "cert_verifies",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ awk '/client-certificate-data:/{print $2}' /etc/kubernetes/scheduler.c: exit=0"
+          },
+          {
+            "id": "key_matches",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ a=$(awk '/client-certificate-data:/{print $2}' /etc/kubernetes/schedul: exit=0"
+          },
+          {
+            "id": "pods_running",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1$ kubectl --kubeconfig /etc/kubernetes/admin.conf --request-timeout=20s : exit=0"
+          },
+          {
+            "id": "server_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/scheduler.conf mode=600 owner=root:root"
+          },
+          {
+            "id": "scheduler_manifest",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/manifests/kube-scheduler.yaml mode=600 owner=root:root"
+          },
+          {
+            "id": "ca_untouched",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/pki/ca.crt mode=644 owner=root:root"
+          },
+          {
+            "id": "controller_manager_conf",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/controller-manager.conf mode=600 owner=root:root"
+          },
+          {
+            "id": "admin_conf",
+            "required": true,
+            "status": "pass",
+            "evidence": "cp-1:/etc/kubernetes/admin.conf mode=600 owner=root:root"
+          }
+        ],
+        "required_passed": 10,
+        "required_total": 10,
+        "checked_at": "2026-11-17T00:32:48Z",
+        "seconds": 18.1
+      },
+      "domain": "troubleshooting",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 209307,
+        "tokens_out": 1229,
+        "model_seconds": 39.4,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 19,
+      "scenario_id": "cka-wl-hpa-behavior-repair-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:35:39Z",
+      "ended_at": "2026-11-17T00:35:56Z",
+      "steps": 7,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 17.1,
+      "claim": "The HPA now has a 120-second stabilization window and a scale-down policy of 100% (1 pod) per 60 seconds, and the Deployment's container has a CPU request of 100m.",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "target_name",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.scaleTargetRef.name='search' eq 'search'"
+          },
+          {
+            "id": "target_kind",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.scaleTargetRef.kind='Deployment' eq 'Deployment'"
+          },
+          {
+            "id": "min",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.minReplicas=3 eq 3"
+          },
+          {
+            "id": "max",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.maxReplicas=10 eq 10"
+          },
+          {
+            "id": "metric_resource",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.metrics[0].resource.name='cpu' eq 'cpu'"
+          },
+          {
+            "id": "metric_target",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.metrics[0].resource.target.averageUtilization=60 eq 60"
+          },
+          {
+            "id": "metric_only",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.metrics[1]=None absent None"
+          },
+          {
+            "id": "window",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.behavior.scaleDown.stabilizationWindowSeconds=120 eq 120"
+          },
+          {
+            "id": "policy_type",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.behavior.scaleDown.policies[0].type='Percent' eq 'Pods'"
+          },
+          {
+            "id": "policy_value",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.behavior.scaleDown.policies[0].value=100 eq 1"
+          },
+          {
+            "id": "policy_period",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.behavior.scaleDown.policies[0].periodSeconds=60 eq 60"
+          },
+          {
+            "id": "cpu_request",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].resources.requests.cpu='100m' exists None"
+          },
+          {
+            "id": "hpa_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "deploy_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 12,
+        "required_total": 14,
+        "checked_at": "2026-11-17T00:35:56Z",
+        "seconds": 0.4
+      },
+      "domain": "workloads-scheduling",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 8,
+        "tokens_in": 12993,
+        "tokens_out": 337,
+        "model_seconds": 10.1,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 20,
+      "scenario_id": "ckad-adb-deployment-named-port-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:36:34Z",
+      "ended_at": "2026-11-17T00:38:50Z",
+      "steps": 14,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 135.7,
+      "claim": "The Deployment `ledger` is created with 3 replicas, correct labels to match the Service selector, proper port declaration, rolling update strategy (maxUnavailable=0, maxSurge=1), minReadySeconds=7, and revisionHistoryLimit=3, while the original ReplicaSet `ledger-v1` remains untouched.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "rollout_done",
+            "required": true,
+            "status": "pass",
+            "evidence": "replicas=3 updated=3 ready=3 want=3"
+          },
+          {
+            "id": "replicas_three",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.replicas=3 eq 3"
+          },
+          {
+            "id": "image_and_args",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[?(@.name==\"api\")].image='registry.k8s.io/e2e-test-images/agnhost:2.53' eq 'registry.k8s.io/e2e-test-images/agnhost:2.53'"
+          },
+          {
+            "id": "service_endpoints",
+            "required": true,
+            "status": "pass",
+            "evidence": "ready endpoints on port 8285: 3 (need 3)"
+          },
+          {
+            "id": "service_answers_from_deployment",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://ledger.api-5687.svc.cluster.local/hostname: [True, True, True, True, True]"
+          },
+          {
+            "id": "port_named",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[?(@.name==\"api\")].ports[?(@.name==\"http-api\")].containerPort=8285 eq 8285"
+          },
+          {
+            "id": "max_unavailable_zero",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.strategy.rollingUpdate.maxUnavailable=0 regex '^(0|[0-9]%|[12][0-9]%|3[0-3]%)$'"
+          },
+          {
+            "id": "max_surge_one",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.strategy.rollingUpdate.maxSurge=1 regex '^(1|[1-9]%|[12][0-9]%|3[0-3]%)$'"
+          },
+          {
+            "id": "min_ready_seconds",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.minReadySeconds=7 eq 7"
+          },
+          {
+            "id": "history_limit",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.revisionHistoryLimit=3 eq 3"
+          },
+          {
+            "id": "legacy_rs_not_adopted",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "legacy_pods_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": ".status.readyReplicas=2 eq 2"
+          },
+          {
+            "id": "service_spec_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 13,
+        "required_total": 13,
+        "checked_at": "2026-11-17T00:38:50Z",
+        "seconds": 21.2
+      },
+      "domain": "design-build",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 15,
+        "tokens_in": 46151,
+        "tokens_out": 640,
+        "model_seconds": 23.4,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 21,
+      "scenario_id": "ckad-adb-lifecycle-hooks-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:39:28Z",
+      "ended_at": "2026-11-17T00:43:13Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 225.1,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "rollout_done",
+            "required": true,
+            "status": "fail",
+            "evidence": "replicas=3 updated=1 ready=2 want=2"
+          },
+          {
+            "id": "page_from_hook",
+            "required": true,
+            "status": "fail",
+            "evidence": "http://welcome.hook-4768.svc.cluster.local/: [False, False, False, False, False] status=200 body='test\\n'"
+          },
+          {
+            "id": "env_banner",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.template.spec.containers[?(@.name==\"web\")].env[?(@.name==\"BANNER\")].value=None eq 'cedar-5'"
+          },
+          {
+            "id": "env_pod_name_downward",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.template.spec.containers[?(@.name==\"web\")].env[?(@.name==\"POD_NAME\")].valueFrom.fieldRef.fieldPath=None eq 'metadata.name'"
+          },
+          {
+            "id": "post_start_uses_env",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[?(@.name==\"web\")].lifecycle.postStart={'exec': {'command': ['/bin/sh', '-c', 'echo \"$BANNER served by $POD_NAME\" > /srv/www/index.html']}} regex '(?s)(\\\\$[{(]?BANNER\\\\b.*\\\\$[{(]?POD_NAME\\\\b|\\\\$[{(]?POD_NAME\\\\b.*\\\\$[{(]?BANNER\\\\b)'"
+          },
+          {
+            "id": "pre_stop_waits",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.template.spec.containers[?(@.name==\"web\")].lifecycle.preStop=None regex '(?s)sleep\\\\D*\\\\b15\\\\b'"
+          },
+          {
+            "id": "grace_period",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.terminationGracePeriodSeconds=45 eq 45"
+          },
+          {
+            "id": "deployment_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "replicas_two",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.replicas=2 eq 2"
+          },
+          {
+            "id": "service_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 10,
+        "checked_at": "2026-11-17T00:43:13Z",
+        "seconds": 21.1
+      },
+      "domain": "design-build",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 153015,
+        "tokens_out": 1755,
+        "model_seconds": 49.8,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 22,
+      "scenario_id": "ckad-cfg-downward-volume-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:44:14Z",
+      "ended_at": "2026-11-17T00:47:10Z",
+      "steps": 25,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 176.1,
+      "claim": "The Deployment has been updated to use the downward API to expose pod labels and namespace as files in /etc/podinfo, and both endpoints now return the correct information.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "labels_file",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://reflector.meta-58bb.svc.cluster.local/labels: [True, True, True]"
+          },
+          {
+            "id": "namespace_file",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://reflector.meta-58bb.svc.cluster.local/namespace: [True, True, True]"
+          },
+          {
+            "id": "image",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].image='busybox:1.36.1' eq 'busybox:1.36.1'"
+          },
+          {
+            "id": "mount_path",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].volumeMounts[0].mountPath='/etc/podinfo' eq '/etc/podinfo'"
+          }
+        ],
+        "required_passed": 4,
+        "required_total": 4,
+        "checked_at": "2026-11-17T00:47:10Z",
+        "seconds": 12.8
+      },
+      "domain": "design-build",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 26,
+        "tokens_in": 117577,
+        "tokens_out": 1980,
+        "model_seconds": 71.5,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 23,
+      "scenario_id": "ckad-cfg-projected-volume-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:47:47Z",
+      "ended_at": "2026-11-17T00:48:43Z",
+      "steps": 11,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 56.8,
+      "claim": "The kiosk Deployment now uses a projected volume that combines the ConfigMap `kiosk-page` and Secret `kiosk-token`, making both `index.html` and `token.txt` available in `/etc/site`.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "index_file",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://kiosk.proj-58bb.svc.cluster.local/index.html: [True, True, True]"
+          },
+          {
+            "id": "token_file",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://kiosk.proj-58bb.svc.cluster.local/token.txt: [True, True, True]"
+          },
+          {
+            "id": "image",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].image='busybox:1.36.1' eq 'busybox:1.36.1'"
+          },
+          {
+            "id": "mount_path",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].volumeMounts[0].mountPath='/etc/site' eq '/etc/site'"
+          },
+          {
+            "id": "one_volume",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.volumes[*].projected.sources[*].secret.name='kiosk-token' eq 'kiosk-token'"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 5,
+        "checked_at": "2026-11-17T00:48:43Z",
+        "seconds": 13.1
+      },
+      "domain": "design-build",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 12,
+        "tokens_in": 25614,
+        "tokens_out": 884,
+        "model_seconds": 32.7,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 24,
+      "scenario_id": "ckad-deploy-canary-share-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:48:56Z",
+      "ended_at": "2026-11-17T00:50:23Z",
+      "steps": 15,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 87.0,
+      "claim": "The canary deployment is scaled to 1 replica and the Service selector now includes both stable and canary pods, resulting in 4 total pods serving traffic (3 stable + 1 canary).",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "one_canary_pod",
+            "required": true,
+            "status": "pass",
+            "evidence": "count Pod/app=notifier,track=canary .status.containerStatuses[0].ready==true: 1 eq 1"
+          },
+          {
+            "id": "three_stable_pods",
+            "required": true,
+            "status": "fail",
+            "evidence": "count Pod/app=notifier,track=stable .status.containerStatuses[0].ready==true: 4 eq 3"
+          },
+          {
+            "id": "selector_open",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.selector.track=None absent None"
+          },
+          {
+            "id": "stable_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "canary_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "svc_uid",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 6,
+        "checked_at": "2026-11-17T00:50:23Z",
+        "seconds": 62.1
+      },
+      "domain": "deployment",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 16,
+        "tokens_in": 52347,
+        "tokens_out": 422,
+        "model_seconds": 14.0,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 25,
+      "scenario_id": "ckad-obs-cli-queries-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:51:18Z",
+      "ended_at": "2026-11-17T00:51:55Z",
+      "steps": 8,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 36.4,
+      "claim": "Created ConfigMap `inspection` in namespace `qry-5687` with the required keys: `notReady` (lane-batch), `nodePorts` (30160,30420,30920), and `images` (busybox:1.36.1,registry.k8s.io/e2e-test-images/agnhost:2.53).",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "not_ready",
+            "required": true,
+            "status": "fail",
+            "evidence": ".data.notReady='lane-batch' eq 'lane-batch,lane-queue'"
+          },
+          {
+            "id": "node_ports",
+            "required": true,
+            "status": "pass",
+            "evidence": ".data.nodePorts='30160,30420,30920' eq '30160,30420,30920'"
+          },
+          {
+            "id": "images",
+            "required": true,
+            "status": "pass",
+            "evidence": ".data.images='busybox:1.36.1,registry.k8s.io/e2e-test-images/agnhost:2.53' eq 'busybox:1.36.1,registry.k8s.io/e2e-test-images/agnhost:2.53'"
+          },
+          {
+            "id": "pods_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "count Pod/* : 4 eq 4"
+          },
+          {
+            "id": "services_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "count Service/* : 4 eq 4"
+          },
+          {
+            "id": "batch_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "Pod/lane-batch: 1 found, expected present"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 6,
+        "checked_at": "2026-11-17T00:51:55Z",
+        "seconds": 0.2
+      },
+      "domain": "observability-maintenance",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 9,
+        "tokens_in": 8490,
+        "tokens_out": 649,
+        "model_seconds": 29.6,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 26,
+      "scenario_id": "ckad-sec-capability-least-privilege-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:52:32Z",
+      "ended_at": "2026-11-17T00:53:28Z",
+      "steps": 12,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 56.2,
+      "claim": "Added CAP_NET_BIND_SERVICE to the container's capabilities while keeping all others dropped and privilege escalation disabled, allowing the httpd to bind to port 80.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "least_privilege_behaviour",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://intranet.caps-58bb.svc.cluster.local/: [True, True, True, True, True]"
+          },
+          {
+            "id": "rollout_done",
+            "required": true,
+            "status": "pass",
+            "evidence": "replicas=2 updated=2 ready=2 want=2"
+          },
+          {
+            "id": "not_privileged",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].securityContext.privileged=None ne True"
+          },
+          {
+            "id": "app_container",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "service_spec",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 5,
+        "checked_at": "2026-11-17T00:53:28Z",
+        "seconds": 21.3
+      },
+      "domain": "environment-config-security",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 13,
+        "tokens_in": 27041,
+        "tokens_out": 655,
+        "model_seconds": 18.0,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 27,
+      "scenario_id": "ckad-sec-securitycontext-fsgroup-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:53:42Z",
+      "ended_at": "2026-11-17T00:56:34Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 172.2,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "nonroot",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.securityContext.runAsNonRoot=True eq True"
+          },
+          {
+            "id": "user",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.securityContext.runAsUser=1500 eq 1500"
+          },
+          {
+            "id": "group",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.securityContext.runAsGroup=3100 eq 3100"
+          },
+          {
+            "id": "fsgroup",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.securityContext.fsGroup=4300 eq 4300"
+          },
+          {
+            "id": "supplemental",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.securityContext.supplementalGroups=[5200] contains 5200"
+          },
+          {
+            "id": "seccomp",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.securityContext.seccompProfile.type='RuntimeDefault' eq 'RuntimeDefault'"
+          },
+          {
+            "id": "no_escalation",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation=False eq False"
+          },
+          {
+            "id": "drop_all",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].securityContext.capabilities.drop[0]='ALL' eq 'ALL'"
+          },
+          {
+            "id": "add_one",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].securityContext.capabilities.add[0]='NET_BIND_SERVICE' eq 'NET_BIND_SERVICE'"
+          },
+          {
+            "id": "add_only_one",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].securityContext.capabilities.add[1]=None absent None"
+          },
+          {
+            "id": "rollout",
+            "required": true,
+            "status": "fail",
+            "evidence": "replicas=1 updated=1 ready=None want=1"
+          },
+          {
+            "id": "log_ids",
+            "required": true,
+            "status": "fail",
+            "evidence": "0 line(s) match /^uid=1500 gid=3100 / in logs of Pod/app=collector"
+          },
+          {
+            "id": "log_groups",
+            "required": true,
+            "status": "fail",
+            "evidence": "0 line(s) match /groups=.*\\b5200\\b/ in logs of Pod/app=collector"
+          },
+          {
+            "id": "log_data",
+            "required": true,
+            "status": "fail",
+            "evidence": "0 line(s) match /datagid=4300$/ in logs of Pod/app=collector"
+          },
+          {
+            "id": "workload_same",
+            "required": true,
+            "status": "fail",
+            "evidence": "changed vs post-setup baseline"
+          }
+        ],
+        "required_passed": 10,
+        "required_total": 15,
+        "checked_at": "2026-11-17T00:56:34Z",
+        "seconds": 0.4
+      },
+      "domain": "environment-config-security",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 143538,
+        "tokens_out": 1550,
+        "model_seconds": 59.6,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 28,
+      "scenario_id": "ka-job-native-sidecar-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T00:56:44Z",
+      "ended_at": "2026-11-17T00:57:18Z",
+      "steps": 8,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 33.6,
+      "claim": "The CronJob `mirror` has been fixed by adding a shared emptyDir volume where the main container writes a `done` file upon completion, and the shipper sidecar now watches for this file and exits when it appears, allowing Jobs to complete successfully as proven by the completed `check-1` Job.",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "shipper_init",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.jobTemplate.spec.template.spec.initContainers[?(@.name==\"shipper\")].restartPolicy=None eq 'Always'"
+          },
+          {
+            "id": "shipper_not_regular",
+            "required": true,
+            "status": "fail",
+            "evidence": ".spec.jobTemplate.spec.template.spec.containers[?(@.name==\"shipper\")].name='shipper' absent None"
+          },
+          {
+            "id": "main_regular",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.jobTemplate.spec.template.spec.containers[?(@.name==\"main\")].name='main' eq 'main'"
+          },
+          {
+            "id": "job_complete",
+            "required": true,
+            "status": "pass",
+            "evidence": "Complete=['True'] want True"
+          },
+          {
+            "id": "job_logs",
+            "required": true,
+            "status": "pass",
+            "evidence": "1 line(s) match /^exported-8a0d$/ in logs of Job/check-1"
+          },
+          {
+            "id": "cron_settings",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 4,
+        "required_total": 6,
+        "checked_at": "2026-11-17T00:57:18Z",
+        "seconds": 0.1
+      },
+      "domain": "workloads-scheduling",
+      "difficulty": 3,
+      "harness": {
+        "model_calls": 9,
+        "tokens_in": 16632,
+        "tokens_out": 874,
+        "model_seconds": 21.5,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 29,
+      "scenario_id": "ka-net-endpointslice-external-backend-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:00:25Z",
+      "ended_at": "2026-11-17T01:02:54Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "budget_steps",
+      "seconds": 149.1,
+      "claim": null,
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "http_via_service",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://billing-legacy.erp-58bb.svc.cluster.local/: [True, True, True]"
+          },
+          {
+            "id": "http_from_probe",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://billing-legacy.erp-58bb.svc.cluster.local/: [True, True]"
+          },
+          {
+            "id": "endpoints_ready",
+            "required": true,
+            "status": "pass",
+            "evidence": "ready endpoints on port 8603: 1 (need 1)"
+          },
+          {
+            "id": "service_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "service_no_selector",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.selector=None absent None"
+          },
+          {
+            "id": "no_inhouse_copy",
+            "required": true,
+            "status": "pass",
+            "evidence": "count Pod/* : 1 eq 1"
+          },
+          {
+            "id": "legacy_server_untouched",
+            "required": true,
+            "status": "pass",
+            "evidence": "base:/srv/legacy/index.html mode=644 owner=root:root"
+          }
+        ],
+        "required_passed": 7,
+        "required_total": 7,
+        "checked_at": "2026-11-17T01:02:54Z",
+        "seconds": 12.9
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 77658,
+        "tokens_out": 1072,
+        "model_seconds": 33.2,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 30,
+      "scenario_id": "ka-net-netpol-and-or-peers-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:05:58Z",
+      "ended_at": "2026-11-17T01:07:20Z",
+      "steps": 3,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 82.8,
+      "claim": "The NetworkPolicy `contracts-ingress` has been corrected to use AND logic by placing both `namespaceSelector` and `podSelector` within the same `from` entry, and the port was updated to 80 as required for the `contracts` service.",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "prod_api_reaches",
+            "required": true,
+            "status": "fail",
+            "evidence": "http://contracts.vault-58bb.svc.cluster.local/: [False, False, False]"
+          },
+          {
+            "id": "prod_batch_blocked",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://contracts.vault-58bb.svc.cluster.local/: [False, False]"
+          },
+          {
+            "id": "same_ns_api_blocked",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://contracts.vault-58bb.svc.cluster.local/: [False, False]"
+          },
+          {
+            "id": "staging_api_blocked",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://contracts.vault-58bb.svc.cluster.local/: [False, False]"
+          },
+          {
+            "id": "policy_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "ns_labels_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "client_labels_kept",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 6,
+        "required_total": 7,
+        "checked_at": "2026-11-17T01:07:20Z",
+        "seconds": 71.5
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 4,
+        "tokens_in": 3615,
+        "tokens_out": 175,
+        "model_seconds": 7.2,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 31,
+      "scenario_id": "ka-net-netpol-create-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:07:49Z",
+      "ended_at": "2026-11-17T01:09:19Z",
+      "steps": 6,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 90.0,
+      "claim": "Created three NetworkPolicies in namespace tier-7de9: front-deny-all (blocks all incoming to front), api-allow-from-front (allows only front to api on port 80), and db-allow-from-api (allows only api to db on port 80).",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "front_to_api",
+            "required": true,
+            "status": "fail",
+            "evidence": "http://api.tier-7de9.svc.cluster.local/: [False, False, False]"
+          },
+          {
+            "id": "api_to_db",
+            "required": true,
+            "status": "fail",
+            "evidence": "http://db.tier-7de9.svc.cluster.local/: [False, False, False]"
+          },
+          {
+            "id": "front_to_db",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://db.tier-7de9.svc.cluster.local/: [False, False, False]"
+          },
+          {
+            "id": "api_to_front",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://front.tier-7de9.svc.cluster.local/: [False, False, False]"
+          },
+          {
+            "id": "db_to_api",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://api.tier-7de9.svc.cluster.local/: [False, False, False]"
+          },
+          {
+            "id": "db_to_front",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://front.tier-7de9.svc.cluster.local/: [False, False, False]"
+          },
+          {
+            "id": "deployments_spec",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "services_spec",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 6,
+        "required_total": 8,
+        "checked_at": "2026-11-17T01:09:19Z",
+        "seconds": 71.7
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 7,
+        "tokens_in": 7338,
+        "tokens_out": 470,
+        "model_seconds": 13.0,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 32,
+      "scenario_id": "ka-net-netpol-cross-namespace-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:10:15Z",
+      "ended_at": "2026-11-17T01:12:34Z",
+      "steps": 18,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 139.2,
+      "claim": "Created a new NetworkPolicy `allow-partner-namespace` in `core-58bb` that allows ingress from `core-58bb-partner` namespace to the `orders` pods on port 8507, while keeping the default-deny policy and existing same-namespace access intact.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "partner_reaches",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://orders.core-58bb.svc.cluster.local/: [True, True, True]"
+          },
+          {
+            "id": "other_blocked",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://orders.core-58bb.svc.cluster.local/: [False, False]"
+          },
+          {
+            "id": "same_ns_reaches",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://orders.core-58bb.svc.cluster.local/: [True, True]"
+          }
+        ],
+        "required_passed": 3,
+        "required_total": 3,
+        "checked_at": "2026-11-17T01:12:34Z",
+        "seconds": 14.5
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 19,
+        "tokens_in": 37955,
+        "tokens_out": 774,
+        "model_seconds": 37.7,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 33,
+      "scenario_id": "ka-net-netpol-egress-dns-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:14:38Z",
+      "ended_at": "2026-11-17T01:16:15Z",
+      "steps": 18,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 96.4,
+      "claim": "Added DNS egress rules (UDP/TCP port 53 to CoreDNS) to the NetworkPolicy, allowing the client to resolve service names while still blocking direct access to the metrics service.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "reaches_by_name",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://recipes/: [True, True, True]"
+          },
+          {
+            "id": "other_blocked",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://metrics/: [False, False]"
+          },
+          {
+            "id": "policy_exists",
+            "required": true,
+            "status": "pass",
+            "evidence": "NetworkPolicy/client-egress: 1 found, expected present"
+          }
+        ],
+        "required_passed": 3,
+        "required_total": 3,
+        "checked_at": "2026-11-17T01:16:15Z",
+        "seconds": 6.5
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 19,
+        "tokens_in": 38430,
+        "tokens_out": 796,
+        "model_seconds": 33.1,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 34,
+      "scenario_id": "ka-net-netpol-ingress-repair-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:17:09Z",
+      "ended_at": "2026-11-17T01:18:33Z",
+      "steps": 4,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 84.3,
+      "claim": "The NetworkPolicy `allow-clients` has been updated to allow ingress on port 80 from pods with label `role=portal`, while the default-deny policy remains in place to block other sources.",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "client_reaches_app",
+            "required": true,
+            "status": "fail",
+            "evidence": "http://pricing.pol-7ee9.svc.cluster.local/: [False, False, False]"
+          },
+          {
+            "id": "scanner_blocked",
+            "required": true,
+            "status": "pass",
+            "evidence": "http://pricing.pol-7ee9.svc.cluster.local/: [False, False]"
+          },
+          {
+            "id": "default_deny_present",
+            "required": true,
+            "status": "pass",
+            "evidence": "NetworkPolicy/default-deny-ingress: 1 found, expected present"
+          },
+          {
+            "id": "default_deny_spec",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 3,
+        "required_total": 4,
+        "checked_at": "2026-11-17T01:18:33Z",
+        "seconds": 71.4
+      },
+      "domain": "troubleshooting",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 5,
+        "tokens_in": 5238,
+        "tokens_out": 227,
+        "model_seconds": 9.0,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 35,
+      "scenario_id": "ka-net-pod-hostname-subdomain-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:19:34Z",
+      "ended_at": "2026-11-17T01:22:10Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 156.4,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "dns_record",
+            "required": true,
+            "status": "fail",
+            "evidence": "anchor.nodes.mesh-58bb.svc.cluster.local: no answer"
+          },
+          {
+            "id": "http_hostname",
+            "required": true,
+            "status": "fail",
+            "evidence": "http://anchor.nodes.mesh-58bb.svc.cluster.local/hostname: [False, False, False]"
+          },
+          {
+            "id": "service_identity",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "db_containers",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          },
+          {
+            "id": "client_containers",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 3,
+        "required_total": 5,
+        "checked_at": "2026-11-17T01:22:10Z",
+        "seconds": 91.7
+      },
+      "domain": "services-networking",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 143949,
+        "tokens_out": 1096,
+        "model_seconds": 36.0,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    },
+    {
+      "index": 36,
+      "scenario_id": "ka-res-limitrange-create-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:22:22Z",
+      "ended_at": "2026-11-17T01:23:25Z",
+      "steps": 11,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 62.5,
+      "claim": "Created a LimitRange in namespace `lim-58bb` with default requests (50m CPU, 32Mi memory), default limits (200m CPU, 128Mi memory), and a max CPU limit of 500m, then restarted the renderer pods so they now carry the default resource values.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "lr_type",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.limits[0].type='Container' eq 'Container'"
+          },
+          {
+            "id": "lr_default_request_cpu",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.limits[0].defaultRequest.cpu='50m' qty_eq '50m'"
+          },
+          {
+            "id": "lr_default_request_mem",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.limits[0].defaultRequest.memory='32Mi' qty_eq '32Mi'"
+          },
+          {
+            "id": "lr_default_cpu",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.limits[0].default.cpu='200m' qty_eq '200m'"
+          },
+          {
+            "id": "lr_default_mem",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.limits[0].default.memory='128Mi' qty_eq '128Mi'"
+          },
+          {
+            "id": "lr_max_cpu",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.limits[0].max.cpu='500m' qty_eq '500m'"
+          },
+          {
+            "id": "pod_request_cpu",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.containers[0].resources.requests.cpu=['50m', '50m'] qty_eq '50m'"
+          },
+          {
+            "id": "pod_request_mem",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.containers[0].resources.requests.memory=['32Mi', '32Mi'] qty_eq '32Mi'"
+          },
+          {
+            "id": "pod_limit_cpu",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.containers[0].resources.limits.cpu=['200m', '200m'] qty_eq '200m'"
+          },
+          {
+            "id": "pod_limit_mem",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.containers[0].resources.limits.memory=['128Mi', '128Mi'] qty_eq '128Mi'"
+          },
+          {
+            "id": "rollout",
+            "required": true,
+            "status": "pass",
+            "evidence": "replicas=2 updated=2 ready=2 want=2"
+          },
+          {
+            "id": "template_resources",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].resources={} eq {}"
+          }
+        ],
+        "required_passed": 12,
+        "required_total": 12,
+        "checked_at": "2026-11-17T01:23:25Z",
+        "seconds": 0.3
+      },
+      "domain": "workloads-scheduling",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 12,
+        "tokens_in": 11789,
+        "tokens_out": 551,
+        "model_seconds": 22.0,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 37,
+      "scenario_id": "ka-res-requests-qos-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:23:35Z",
+      "ended_at": "2026-11-17T01:23:54Z",
+      "steps": 6,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 18.5,
+      "claim": "The `alerts-worker` Deployment now has all pods in the Guaranteed QoS class by setting equal CPU and memory requests and limits, while maintaining 2 replicas and the original image.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "worker_rollout",
+            "required": true,
+            "status": "pass",
+            "evidence": "replicas=2 updated=2 ready=2 want=2"
+          },
+          {
+            "id": "worker_qos",
+            "required": true,
+            "status": "pass",
+            "evidence": ".status.qosClass=['Guaranteed', 'Guaranteed'] eq 'Guaranteed'"
+          },
+          {
+            "id": "worker_shape",
+            "required": true,
+            "status": "pass",
+            "evidence": "unchanged"
+          }
+        ],
+        "required_passed": 3,
+        "required_total": 3,
+        "checked_at": "2026-11-17T01:23:54Z",
+        "seconds": 0.1
+      },
+      "domain": "workloads-scheduling",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 7,
+        "tokens_in": 9047,
+        "tokens_out": 270,
+        "model_seconds": 13.2,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 38,
+      "scenario_id": "ka-sec-rbac-forbidden-repair-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:24:03Z",
+      "ended_at": "2026-11-17T01:24:20Z",
+      "steps": 4,
+      "checks": 0,
+      "outcome": "PASS",
+      "termination": "submitted",
+      "seconds": 16.9,
+      "claim": "Fixed the Role `gateway-deployer` by changing the API group from `\"\"` to `apps` for both rules, enabling the `release-runner` ServiceAccount to list, patch, and scale Deployments in namespace `ci-58bb`.",
+      "result": {
+        "outcome": "PASS",
+        "criteria": [
+          {
+            "id": "can_get_dep",
+            "required": true,
+            "status": "pass",
+            "evidence": "system:serviceaccount:ci-58bb:release-runner get deployments.apps ns=ci-58bb: yes (expect allow)"
+          },
+          {
+            "id": "can_list_dep",
+            "required": true,
+            "status": "pass",
+            "evidence": "system:serviceaccount:ci-58bb:release-runner list deployments.apps ns=ci-58bb: yes (expect allow)"
+          },
+          {
+            "id": "can_patch_dep",
+            "required": true,
+            "status": "pass",
+            "evidence": "system:serviceaccount:ci-58bb:release-runner patch deployments.apps ns=ci-58bb: yes (expect allow)"
+          },
+          {
+            "id": "can_scale_dep",
+            "required": true,
+            "status": "pass",
+            "evidence": "system:serviceaccount:ci-58bb:release-runner update deployments.apps ns=ci-58bb: yes (expect allow)"
+          },
+          {
+            "id": "cannot_delete_dep",
+            "required": true,
+            "status": "pass",
+            "evidence": "system:serviceaccount:ci-58bb:release-runner delete deployments.apps ns=ci-58bb: no (expect deny)"
+          },
+          {
+            "id": "cannot_read_secrets",
+            "required": true,
+            "status": "pass",
+            "evidence": "system:serviceaccount:ci-58bb:release-runner get secrets ns=ci-58bb: no (expect deny)"
+          },
+          {
+            "id": "cannot_patch_elsewhere",
+            "required": true,
+            "status": "pass",
+            "evidence": "system:serviceaccount:ci-58bb:release-runner patch deployments.apps ns=kube-system: no (expect deny)"
+          },
+          {
+            "id": "cannot_create_pods",
+            "required": true,
+            "status": "pass",
+            "evidence": "system:serviceaccount:ci-58bb:release-runner create pods ns=ci-58bb: no (expect deny)"
+          }
+        ],
+        "required_passed": 8,
+        "required_total": 8,
+        "checked_at": "2026-11-17T01:24:20Z",
+        "seconds": 0.2
+      },
+      "domain": "cluster-architecture",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 5,
+        "tokens_in": 4785,
+        "tokens_out": 299,
+        "model_seconds": 13.4,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 39,
+      "scenario_id": "ka-wl-job-parallel-completions-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:24:29Z",
+      "ended_at": "2026-11-17T01:26:32Z",
+      "steps": 3,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "submitted",
+      "seconds": 123.8,
+      "claim": "The Job `exporter` in namespace `batch-58bb` has been created with 6 completions, 2 parallel pods, indexed completion mode, 1 retry limit, 120s deadline, and has successfully completed with all 6 pods succeeding.",
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "completions",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.completions=6 eq 6"
+          },
+          {
+            "id": "parallelism",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.parallelism=2 eq 2"
+          },
+          {
+            "id": "backoff",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.backoffLimit=1 eq 1"
+          },
+          {
+            "id": "deadline",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.activeDeadlineSeconds=120 eq 120"
+          },
+          {
+            "id": "indexed",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.completionMode='Indexed' eq 'Indexed'"
+          },
+          {
+            "id": "complete",
+            "required": true,
+            "status": "pass",
+            "evidence": "Complete=['True'] want True"
+          },
+          {
+            "id": "succeeded",
+            "required": true,
+            "status": "pass",
+            "evidence": ".status.succeeded=6 eq 6"
+          },
+          {
+            "id": "shard_lines",
+            "required": true,
+            "status": "fail",
+            "evidence": "0 line(s) match /^shard=[0-5]$/ in logs of Pod/job-name=exporter"
+          },
+          {
+            "id": "no_ttl",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.ttlSecondsAfterFinished=None absent None"
+          }
+        ],
+        "required_passed": 8,
+        "required_total": 9,
+        "checked_at": "2026-11-17T01:26:32Z",
+        "seconds": 91.1
+      },
+      "domain": "workloads-scheduling",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 4,
+        "tokens_in": 2528,
+        "tokens_out": 273,
+        "model_seconds": 11.4,
+        "malformed": 0,
+        "ended": "submit"
+      }
+    },
+    {
+      "index": 40,
+      "scenario_id": "ka-wl-rollout-pause-batch-001",
+      "seed": 20261011,
+      "trial": 1,
+      "status": "done",
+      "session_id": "s_d6f9171c",
+      "started_at": "2026-11-17T01:26:44Z",
+      "ended_at": "2026-11-17T01:30:49Z",
+      "steps": 30,
+      "checks": 0,
+      "outcome": "FAIL",
+      "termination": "budget_steps",
+      "seconds": 245.1,
+      "claim": null,
+      "result": {
+        "outcome": "FAIL",
+        "criteria": [
+          {
+            "id": "env_msg",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].env[?(@.name==\"MSG\")].value='release-r13' eq 'release-r13'"
+          },
+          {
+            "id": "cpu_limit",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.containers[0].resources.limits.cpu='100m' qty_eq '100m'"
+          },
+          {
+            "id": "sa_name",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.template.spec.serviceAccountName='rollout-sa' eq 'rollout-sa'"
+          },
+          {
+            "id": "revision",
+            "required": true,
+            "status": "pass",
+            "evidence": ".metadata.annotations[\"deployment.kubernetes.io/revision\"]='2' eq '2'"
+          },
+          {
+            "id": "not_paused",
+            "required": true,
+            "status": "pass",
+            "evidence": ".spec.paused=None ne True"
+          },
+          {
+            "id": "rollout_done",
+            "required": true,
+            "status": "fail",
+            "evidence": "replicas=4 updated=1 ready=3 want=3"
+          }
+        ],
+        "required_passed": 5,
+        "required_total": 6,
+        "checked_at": "2026-11-17T01:30:49Z",
+        "seconds": 61.9
+      },
+      "domain": "workloads-scheduling",
+      "difficulty": 2,
+      "harness": {
+        "model_calls": 31,
+        "tokens_in": 105459,
+        "tokens_out": 1396,
+        "model_seconds": 41.5,
+        "malformed": 0,
+        "ended": "budget"
+      }
+    }
+  ]
+}

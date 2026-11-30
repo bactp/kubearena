@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-node-affinity-retire-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 12028,
+ "model": "mistral-small-3.2",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "mistral-small-3.2",
+  "served_id": "mistral-small-3.2",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe current state shows that the `aff-58bb` namespace exists but lacks the required `crawler` Deployment. The nodes `w-1` and `w-2` are available and labeled appropriately for scheduling the `crawler` pods. The task requires creating a Deployment with specific node affinity rules to ensure pods are scheduled correctly.\n\n## Plan\n1. Create a Deployment manifest for `crawler` in the `aff-58bb` namespace with the specified configuration and node affinity rules.\n2. Apply the manifest using `kubectl apply -f`.\n\nThe Deployment manifest (`crawler-deployment.yaml`) should look like this:\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: crawler\n  namespace: aff-58bb\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: worker\n  template:\n    metadata:\n      labels:\n        app: worker\n    spec:\n      containers:\n      - name: worker\n        image: busybox:1.36.1\n        command: [\"sh\", \"-c\", \"exec sleep 3600\"]\n      affinity:\n        nodeAffinity:\n          requiredDuringSchedulingIgnoredDuringExecution:\n            nodeSelectorTerms:\n            - matchExpressions:\n              - key: pool\n                operator: In\n                values:\n                - render\n              - key: hwgen\n                operator: NotIn\n                values:\n                - gen1\n          preferredDuringSchedulingIgnoredDuringExecution:\n          - weight: 75\n            preference:\n              matchExpressions:\n              - key: disktype\n                operator: In\n                values:\n                - ssd\n```\n\nApply the manifest with:\n```sh\nkubectl apply -f crawler-deployment.yaml\n```\n\n## Verification\n1. Check the status of the Deployment:\n```sh\nkubectl get deployment crawler -n aff-58bb\n```\nExpected output should show 3 desired and 3 available replicas.\n\n2. Check the status of the pods:\n```sh\nkubectl get pods -n aff-58bb\n```\nExpected output should show 3 pods in the `Running` state.\n\n3. Verify the node affinity rules by describing one of the pods:\n```sh\nkubectl describe pod <pod-name> -n aff-58bb\n```\nCheck the `Node-Selectors` and `Node Affinity` sections to ensure the rules are applied correctly.\n\n## Constraints and risks\n- **Constraints**:\n  - The Deployment must be created in the `aff-58bb` namespace.\n  - The pods must be scheduled on nodes with the pool label `render`.\n  - The pods must not be scheduled on nodes with the hardware generation label `gen1`.\n  - The pods should prefer nodes with SSD disks with a preference weight of 75.\n  - All 3 pods must be running when the task is complete.\n\n- **Risks**:\n  - If the node affinity rules are not correctly specified, the pods might be scheduled on inappropriate nodes.\n  - If the image or command is incorrect, the pods might fail to start or run the wrong process.\n  - If the namespace does not exist, the Deployment will fail to be created. However, the captured cluster state shows the namespace exists.",
+ "tokens_in": 4512,
+ "tokens_out": 693,
+ "latency_s": 28.463674110360444
+}

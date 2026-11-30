@@ -1,0 +1,49 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-sch-node-max-pods-001
+criteria:
+- id: kubelet_active
+  invariant: kubelet_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: node.systemd
+    node: w-1
+    unit: kubelet.service
+    active: true
+- id: rollout
+  invariant: pods_running
+  required: true
+  settle: true
+  failure_class: goal-not-reached
+  check:
+    type: k8s.rollout_complete
+    resource:
+      kind: Deployment
+      name: '{{app}}'
+      namespace: '{{ns}}'
+- id: dep_spec
+  invariant: deployment_unchanged
+  required: true
+  failure_class: constraint-violation
+  check:
+    type: k8s.unchanged
+    resource:
+      kind: Deployment
+      name: '{{app}}'
+      namespace: '{{ns}}'
+    scope: jsonpaths
+    jsonpaths:
+    - .metadata.uid
+    - .spec
+    baseline: post-setup
+- id: kubelet_cfg
+  invariant: kubelet_config_otherwise_intact
+  required: true
+  failure_class: collateral-damage
+  check:
+    type: node.file
+    node: w-1
+    path: /var/lib/kubelet/config.yaml
+    regex: '(?s)\A(?=.*^cgroupDriver: systemd$)(?=.*^staticPodPath: /etc/kubernetes/manifests$)(?=.*^authorization:\s*\n\s+mode: Webhook$)(?=.*^clusterDomain: cluster\.local$)(?=.*^authentication:)'

@@ -1,0 +1,27 @@
+{
+ "scenario_id": "ckad-deploy-bluegreen-cutover-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 18533,
+ "model": "qwen3.5-27b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen3.5-27b",
+  "served_id": "qwen3.5-27b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `search` Service currently routes traffic only to the `search-blue` deployment because its selector is `app=search,track=blue`. The `search-green` deployment exists but has 0 replicas and is not selected by the Service. To switch production to green, the Service selector must be updated to `track=green`, and the `search-green` deployment must be scaled to 3 replicas.\n\n## Plan\n1. Scale the `search-green` deployment to 3 replicas:\n   ```bash\n   kubectl -n bg-58bb scale deployment search-green --replicas=3\n   ```\n2. Update the `search` Service selector to target the green release:\n   ```bash\n   kubectl -n bg-58bb patch service search -p '{\"spec\":{\"selector\":{\"app\":\"search\",\"track\":\"green\"}}}'\n   ```\n\n## Verification\n1. Verify `search-green` has 3 ready pods:\n   ```bash\n   kubectl -n bg-58bb get deployment search-green\n   ```\n   Expected: `READY` column shows `3/3`.\n2. Verify the Service selector points to green:\n   ```bash\n   kubectl -n bg-58bb get service search -o jsonpath='{.spec.selector}'\n   ```\n   Expected: `{\"app\":\"search\",\"track\":\"green\"}`.\n3. Verify `search-blue` remains at 3 replicas (for rollback):\n   ```bash\n   kubectl -n bg-58bb get deployment search-blue\n   ```\n   Expected: `READY` column shows `3/3`.\n\n## Constraints and risks\n- **Constraint**: `search-blue` must remain deployed with 3 replicas. The plan does not scale it down, preserving rollback capability.\n- **Constraint**: The Service must not be deleted and re-created. The plan uses `patch` to modify the selector in-place.\n- **Risk**: If `search-green` pods fail readiness probes, traffic will not route to them. The `busybox` image and command are identical to blue, so this is unlikely, but readiness probe failure would leave the Service with no endpoints.\n- **Risk**: Brief traffic interruption during selector update is possible if endpoints are not immediately ready, but with 3 replicas and fast startup, this is minimal.",
+ "tokens_in": 6233,
+ "tokens_out": 493,
+ "latency_s": 14.90479516517371
+}

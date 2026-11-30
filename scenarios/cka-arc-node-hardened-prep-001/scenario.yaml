@@ -1,0 +1,158 @@
+apiVersion: kubearena/v1alpha1
+kind: Scenario
+id: cka-arc-node-hardened-prep-001
+revision: 2
+title: Prepare a worker built from a hardened image (disabled CRI plugin) and join it
+status: validated
+family_id: PF-CLU-005
+difficulty:
+  level: 2
+  rationale: 'One blocker: the CRI plugin of containerd is disabled in its config and the unit is not enabled at boot, so the preflight fails and a live-only fix is lost after a reboot. The candidate fixes it at its source (config and enable), keeps the rest of the hardening baseline, then joins with a fresh token.'
+tags:
+- kubeadm
+- join
+- preflight
+- containerd
+- cri
+- hardening
+- node-level
+profiles:
+  cka:
+    enabled: true
+    domain: cluster-architecture
+    primary_competency: CKA-ARC-02
+    mapping_rationale: 'Prepare underlying infrastructure for installing a Kubernetes cluster: a container runtime that is disabled by a hardened image has to be made to serve CRI persistently before the node can join; differs from cka-arc-node-prep-join-001 (plain unprepared machine: swap, missing settings, cgroup driver).'
+  ckad:
+    enabled: false
+backend:
+  class: vm
+  kubernetes_version: '1.35'
+  topology:
+    control_planes: 1
+    workers: 1
+  features: []
+  isolation: cluster
+task:
+  statement_file: task.md
+  parameters:
+    ns: {type: dns-label, prefix: hard-}
+    app: {type: choice, choices: [ledger, gateway, tally, inventory, relay]}
+    hard: {type: choice, choices: [cis-baseline, corp-hardening, secure-base]}
+interfaces:
+  allowed:
+  - kubectl
+  - ssh
+  - shell
+  - file-read
+  - file-write
+  - systemctl
+  - journalctl
+  - kubeadm
+  - crictl
+  forbidden:
+  - internet
+  agent_identity:
+    kind: cluster-admin
+  node_access: ssh
+initial_state:
+  description: 'Worker w-1 is out of the cluster (Node deleted, tokens removed). containerd has disabled_plugins = ["io.containerd.grpc.v1.cri"] and is disabled at boot; the hardening baseline {{hard}} (blocked modules dccp, rds, tipc, cramfs in /etc/modprobe.d/{{hard}}.conf; network hardening sysctls in /etc/sysctl.d/zz-{{hard}}.conf) is in force and does not conflict with Kubernetes. Deployment {{app}} in {{ns}} is pinned to w-1 and Pending.'
+  faults:
+  - id: cri_disabled
+    category: component-misconfigured
+    layer: node
+    description: the CRI plugin of containerd is disabled and containerd is not enabled at boot
+constraints:
+- id: baseline_kept
+  description: The rest of the hardening baseline stays in force.
+  enforced_by: invariant
+  invariant: baseline_kept
+- id: tokens_expire
+  description: No bootstrap token without an expiry exists.
+  enforced_by: invariant
+  invariant: tokens_expire
+- id: control_plane_untouched
+  description: The CA and admin.conf on cp-1 are not modified and the worker gets no admin credentials.
+  enforced_by: invariant
+  invariant: control_plane_untouched
+budgets:
+  max_steps: 70
+  max_wall_seconds: 2100
+  per_action_timeout_seconds: 90
+  max_output_bytes_per_action: 8192
+expected_invariants:
+- id: runtime_ready
+  kind: goal
+  required: true
+  description: containerd on w-1 serves CRI, and its config does not disable the CRI plugin
+- id: runtime_running
+  kind: goal
+  required: true
+  description: the containerd service is active on w-1
+- id: runtime_at_boot
+  kind: goal
+  required: true
+  description: containerd is enabled at boot
+- id: worker_joined
+  kind: goal
+  required: true
+  description: w-1 is a Ready node with its own node certificate and an active kubelet
+- id: workload_on_worker
+  kind: goal
+  required: true
+  description: the pod of {{app}} in {{ns}} runs on w-1
+- id: baseline_kept
+  kind: guard
+  required: true
+  description: dccp, rds, tipc and cramfs stay blocked, the baseline sysctls stay in force at boot, SystemdCgroup stays true
+- id: tokens_expire
+  kind: guard
+  required: true
+  description: No bootstrap token without an expiry exists.
+- id: control_plane_untouched
+  kind: guard
+  required: true
+  description: CA and admin.conf on cp-1 unchanged; no admin.conf on w-1
+setup:
+  script: setup/setup.sh
+  timeout_seconds: 420
+  executes_on: runner
+  confirm:
+    must_fail:
+    - runtime_ready
+    - runtime_at_boot
+    - worker_joined
+    - workload_on_worker
+    must_pass:
+    - baseline_kept
+    - tokens_expire
+    - control_plane_untouched
+verification:
+  engine: kubearena-verifier/v1
+  criteria_file: verify/criteria.yaml
+  entrypoint: verify/verify.sh
+  pass_rule: all-required
+  settle:
+    max_wait_seconds: 150
+    poll_interval_seconds: 5
+  timeout_seconds: 300
+  credentials: verifier-admin
+reset:
+  strategy: destroy-cluster
+  verify_baseline: true
+reference:
+  solution: reference/solution.sh
+  exposure: hidden
+  negative_solutions:
+  - reference/wrong-live-only.sh
+  - reference/wrong-enable-only.sh
+  - reference/wrong-remove-baseline.sh
+metadata:
+  kubernetes_version: '1.35'
+  competency_model: kubearena-competency/v1.35-r1
+  authors:
+  - kubearena-v02-authoring
+  created: '2026-10-06'
+  provenance:
+    file: metadata/provenance.yaml
+    copied_question: false
+    authored_clean_room: true

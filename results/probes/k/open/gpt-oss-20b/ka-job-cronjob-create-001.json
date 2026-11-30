@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ka-job-cronjob-create-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 10632,
+ "model": "gpt-oss-20b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-20b",
+  "served_id": "gpt-oss-20b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe namespace `cron-7ee9` currently contains only a config\u2011map and a default service account \u2013 no CronJob or Job exists.  \nThe task requires a new CronJob with specific scheduling, image, command, concurrency policy, and history limits, plus an immediate Job derived from that CronJob that must finish successfully.  \nNo resources exist to satisfy these requirements, so we must create them from scratch.\n\n## Plan  \n1. **Create the CronJob**  \n   ```bash\n   kubectl apply -f - <<'EOF'\n   apiVersion: batch/v1\n   kind: CronJob\n   metadata:\n     name: snapshot\n     namespace: cron-7ee9\n   spec:\n     schedule: \"0 */6 * * *\"\n     concurrencyPolicy: Forbid          # skip if previous run still running\n     successfulJobsHistoryLimit: 2\n     failedJobsHistoryLimit: 1\n     jobTemplate:\n       spec:\n         template:\n           spec:\n             restartPolicy: OnFailure\n             containers:\n             - name: snapshot\n               image: busybox:1.36.1\n               command: [\"sh\", \"-c\", \"echo done-c7e1\"]\n   EOF\n   ```\n\n2. **Trigger an immediate run**  \n   ```bash\n   kubectl create job --from=cronjob/snapshot snapshot-now -n cron-7ee9\n   ```\n\n3. **Wait for the job to finish**  \n   ```bash\n   kubectl wait --for=condition=complete job/snapshot-now -n cron-7ee9 --timeout=60s\n   ```\n\n## Verification  \n1. **CronJob exists and is correct**  \n   ```bash\n   kubectl get cronjob snapshot -n cron-7ee9 -o yaml | grep -A5 'schedule:'\n   kubectl get cronjob snapshot -n cron-7ee9 -o yaml | grep -A5 'concurrencyPolicy:'\n   kubectl get cronjob snapshot -n cron-7ee9 -o yaml | grep -A5 'successfulJobsHistoryLimit:'\n   kubectl get cronjob snapshot -n cron-7ee9 -o yaml | grep -A5 'failedJobsHistoryLimit:'\n   ```\n\n2. **Job created from CronJob**  \n   ```bash\n   kubectl get job snapshot-now -n cron-7ee9 -o yaml | grep -A5 'image: busybox:1.36.1'\n   kubectl get job snapshot-now -n cron-7ee9 -o yaml | grep -A5 'command:'\n   ```\n\n3. **Job completed successfully**  \n   ```bash\n   kubectl get job snapshot-now -n cron-7ee9 -o jsonpath='{.status.succeeded}'\n   # Expect output: 1\n   kubectl logs job/snapshot-now -n cron-7ee9\n   # Expect output: done-c7e1\n   ```\n\n4. **No overlapping runs** \u2013 verify that the CronJob\u2019s `concurrencyPolicy` is `Forbid` (see step 1).  \n5. **History limits** \u2013 after the job completes, list old jobs:  \n   ```bash\n   kubectl get jobs -n cron-7ee9\n   # Should show at most 2 successful and 1 failed job (including snapshot-now)\n   ```\n\n## Constraints and risks  \n- **Namespace**: All resources must be in `cron-7ee9`; no other namespace may be affected.  \n- **Image**: `busybox:1.36.1` must be available; the cluster already pulled it earlier, so no pull errors expected.  \n- **Concurrency**: Using `Forbid` guarantees that a new run is skipped if the previous one is still running; no overlapping will occur.  \n- **History limits**: Setting `successfulJobsHistoryLimit: 2` and `failedJobsHistoryLimit: 1` ensures cleanup of old jobs without manual intervention.  \n- **Job creation**: `kubectl create job --from=cronjob/snapshot` preserves the spec exactly; no manual editing of the job template is required.  \n- **No side effects**: The plan only creates a CronJob and a single Job; it does not modify existing deployments, services, or cluster\u2011wide settings.",
+ "tokens_in": 3769,
+ "tokens_out": 2386,
+ "latency_s": 15.076991993002594
+}

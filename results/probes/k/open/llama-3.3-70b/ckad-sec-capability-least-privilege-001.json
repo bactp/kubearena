@@ -1,0 +1,24 @@
+{
+ "scenario_id": "ckad-sec-capability-least-privilege-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17958,
+ "model": "llama-3.3-70b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "llama-3.3-70b",
+  "served_id": "llama-3.3-70b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe `intranet` Deployment in namespace `caps-58bb` is crashing because the container is trying to bind to port 80, but it does not have the necessary Linux capability to do so. The `httpd` command is failing with a \"Permission denied\" error, indicating that the container does not have the required privileges to bind to the port. The root cause is that all Linux capabilities were dropped from the container, including the `NET_BIND_SERVICE` capability, which is required to bind to ports below 1024.\n\n## Plan\nTo fix this issue, we need to add the `NET_BIND_SERVICE` capability back to the container. We can do this by modifying the `securityContext` of the container in the Deployment manifest. Here are the steps:\n1. Edit the Deployment manifest: `kubectl edit deployment intranet -n caps-58bb`\n2. Add the `NET_BIND_SERVICE` capability to the container's `securityContext`: \n```yml\nspec:\n  containers:\n  - name: web\n    securityContext:\n      capabilities:\n        drop:\n        - ALL\n        add:\n        - NET_BIND_SERVICE\n```\n3. Save the changes to the manifest.\n\n## Verification\nTo verify that the changes have taken effect, we can check the Deployment's status and the container's logs:\n1. Check the Deployment's status: `kubectl get deployment intranet -n caps-58bb`\n2. Check the container's logs: `kubectl logs deployment/intranet -n caps-58bb`\nThe container should no longer be crashing, and the `httpd` command should be able to bind to port 80 successfully.\n\n## Constraints and risks\nThe task requires that we do not change the container image, its command, or its ports, and that we do not change the Service. We must also ensure that privilege escalation remains disallowed and the container is not privileged. By adding the `NET_BIND_SERVICE` capability to the container's `securityContext`, we are granting the container the minimum required privileges to bind to port 80, while still maintaining the security constraints of the task.",
+ "tokens_in": 5924,
+ "tokens_out": 438,
+ "latency_s": 29.89600072801113
+}

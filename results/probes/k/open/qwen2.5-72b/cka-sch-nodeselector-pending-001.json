@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-sch-nodeselector-pending-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 23063,
+ "model": "qwen2.5-72b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "qwen2.5-72b",
+  "served_id": "qwen2.5-72b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 8192,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis\nThe root cause of the issue is that the `encoder` Deployment is configured with a `nodeSelector` that specifies `pool=arm-lab-v2`, but there are no nodes in the cluster labeled with `pool=arm-lab-v2`. The only worker node available is `w-2`, which is labeled with `pool=arm-lab`. This mismatch causes the pods to remain in a Pending state because the scheduler cannot find any nodes that match the specified node selector.\n\n## Plan\nTo resolve this issue, we need to update the `nodeSelector` in the `encoder` Deployment to match the label of the `arm-lab` node pool (`pool=arm-lab`). We will do this by editing the Deployment manifest.\n\n### Steps\n1. **Edit the Deployment Manifest**:\n   - Update the `nodeSelector` field in the `encoder` Deployment to use `pool=arm-lab` instead of `pool=arm-lab-v2`.\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: encoder\n  namespace: sched-58bb\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: encoder\n  template:\n    metadata:\n      labels:\n        app: encoder\n    spec:\n      nodeSelector:\n        pool: arm-lab\n      containers:\n      - name: web\n        image: busybox:1.36.1\n        command:\n        - sh\n        - -c\n        - mkdir -p /tmp/w && echo ok > /tmp/w/index.html && exec httpd -f -p 8346 -h /tmp/w\n        readinessProbe:\n          tcpSocket:\n            port: 8346\n          periodSeconds: 2\n          timeoutSeconds: 1\n          successThreshold: 1\n          failureThreshold: 3\n```\n\n2. **Apply the Updated Manifest**:\n   - Apply the updated Deployment manifest to the cluster.\n\n```sh\nkubectl apply -f updated-deployment.yaml -n sched-58bb\n```\n\n## Verification\nAfter applying the updated Deployment manifest, we can verify that the pods are running on the `arm-lab` node pool by checking the pod status and the nodes they are scheduled on.\n\n### Commands\n1. **Check Pod Status**:\n   - Ensure that all three replicas are running.\n\n```sh\nkubectl -n sched-58bb get pods\n```\n\nExpected Output:\n```sh\nNAME                       READY   STATUS    RESTARTS   AGE\nencoder-6b59c997db-44bgp   1/1     Running   0          <age>\nencoder-6b59c997db-p2f2m   1/1     Running   0          <age>\nencoder-6b59c997db-szs6q   1/1     Running   0          <age>\n```\n\n2. **Check Pod Scheduling**:\n   - Verify that the pods are scheduled on the `arm-lab` node.\n\n```sh\nkubectl -n sched-58bb get pods -o wide\n```\n\nExpected Output:\n```sh\nNAME                       READY   STATUS    RESTARTS   AGE   IP           NODE   NOMINATED NODE   READINESS GATES\nencoder-6b59c997db-44bgp   1/1     Running   0          <age>  <ip>        w-2    <none>           <none>\nencoder-6b59c997db-p2f2m   1/1     Running   0          <age>  <ip>        w-2    <none>           <none>\nencoder-6b59c997db-szs6q   1/1     Running   0          <age>  <ip>        w-2    <none>           <none>\n```\n\n## Constraints and risks\n- **Constraints**:\n  - Do not change any node labels.\n  - Keep 3 replicas.\n- **Risks**:\n  - Ensuring that the `nodeSelector` is correctly updated to `pool=arm-lab` without introducing any syntax errors.\n  - The update should not affect the existing configuration of the `encoder` Deployment or any other resources in the `sched-58bb` namespace.\n  - The pods should only run on nodes labeled with `pool=arm-lab`, and no other nodes should be affected.",
+ "tokens_in": 7569,
+ "tokens_out": 956,
+ "latency_s": 66.01987276600266
+}

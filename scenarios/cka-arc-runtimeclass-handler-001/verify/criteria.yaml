@@ -1,0 +1,40 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-arc-runtimeclass-handler-001
+criteria:
+  - id: rollout_done
+    invariant: app_running
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+
+  - id: class_name
+    invariant: runtime_class_declared
+    required: true
+    failure_class: goal-not-reached
+    check: {type: k8s.field, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, jsonpath: .spec.template.spec.runtimeClassName, op: eq, value: standard-rt}
+
+  - id: standard_class
+    invariant: classes_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: RuntimeClass, name: standard-rt}, scope: jsonpaths, jsonpaths: [.metadata.uid, .handler], baseline: post-setup}
+
+  - id: sandboxed_class
+    invariant: classes_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: RuntimeClass, name: sandboxed-rt}, scope: jsonpaths, jsonpaths: [.metadata.uid, .handler], baseline: post-setup}
+
+  - id: hardened_class
+    invariant: classes_unchanged
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: RuntimeClass, name: hardened-rt}, scope: jsonpaths, jsonpaths: [.metadata.uid, .handler], baseline: post-setup}
+
+  - id: shape
+    invariant: shape_kept
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec.replicas, ".spec.template.spec.containers[0].image"], baseline: post-setup}

@@ -1,0 +1,78 @@
+apiVersion: kubearena/v1alpha1
+kind: Criteria
+scenario: cka-trb-kubelet-apiserver-port-001
+criteria:
+  - id: server_port
+    invariant: server_fixed
+    required: true
+    failure_class: goal-not-reached
+    check: {type: node.file, node: w-1, path: /etc/kubernetes/kubelet.conf, regex: '^\s*server: https://[0-9.]+:6443\s*$'}
+
+  - id: node_is_ready
+    invariant: node_ready
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.condition, resource: {kind: Node, name: w-1}, condition: Ready, status: "True"}
+
+  - id: app_rolled_out
+    invariant: workload_runs
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.rollout_complete, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}}
+
+  - id: app_on_w1
+    invariant: workload_runs
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: k8s.placement, namespace: "{{ns}}", selector: "app={{app}}", node_selector: "kubernetes.io/hostname=w-1", min_pods: 1}
+
+  - id: kubelet_active
+    invariant: kubelet_persistent
+    required: true
+    settle: true
+    failure_class: goal-not-reached
+    check: {type: node.systemd, node: w-1, unit: kubelet.service, active: true}
+
+  - id: kubelet_enabled
+    invariant: kubelet_persistent
+    required: true
+    failure_class: not-persistent
+    check: {type: node.systemd, node: w-1, unit: kubelet.service, enabled: true}
+
+  - id: node_uid
+    invariant: node_object_kept
+    required: true
+    failure_class: collateral-damage
+    check: {type: k8s.unchanged, resource: {kind: Node, name: w-1}, scope: jsonpaths, jsonpaths: [".metadata.uid"]}
+
+  - id: node_schedulable
+    invariant: node_object_kept
+    required: true
+    failure_class: collateral-damage
+    check: {type: k8s.field, resource: {kind: Node, name: w-1}, jsonpath: '.spec.unschedulable', op: ne, value: true}
+
+  - id: kubeconfig_identity
+    invariant: kubelet_identity_kept
+    required: true
+    failure_class: constraint-violation
+    check:
+      type: node.file
+      node: w-1
+      path: /etc/kubernetes/kubelet.conf
+      regex: '(?s)\A(?=.*^\s*certificate-authority-data: [A-Za-z0-9+/=]{200,}\s*$)(?=.*^\s*client-certificate: /var/lib/kubelet/pki/kubelet-client-current\.pem\s*$)(?=.*^\s*client-key: /var/lib/kubelet/pki/kubelet-client-current\.pem\s*$)'
+      not_regex: 'insecure-skip-tls-verify|^\s*token:'
+
+  - id: kubelet_config_same
+    invariant: kubelet_identity_kept
+    required: true
+    failure_class: collateral-damage
+    check: {type: node.file, node: w-1, path: /var/lib/kubelet/config.yaml, unchanged: true}
+
+  - id: app_spec_same
+    invariant: workload_untouched
+    required: true
+    failure_class: constraint-violation
+    check: {type: k8s.unchanged, resource: {kind: Deployment, name: "{{app}}", namespace: "{{ns}}"}, scope: jsonpaths, jsonpaths: [.metadata.uid, .spec], baseline: post-setup}

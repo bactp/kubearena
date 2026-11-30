@@ -1,0 +1,24 @@
+{
+ "scenario_id": "cka-net-coredns-stub-domain-001",
+ "seed": 20261011,
+ "cond": "open",
+ "prompt_version": "k-open-v1",
+ "with_touched": false,
+ "excerpt_chars": 17365,
+ "model": "gpt-oss-120b",
+ "model_describe": {
+  "provider": "openai-compatible",
+  "id": "gpt-oss-120b",
+  "served_id": "gpt-oss-120b",
+  "endpoint": "<redacted-endpoint>",
+  "params": {
+   "max_tokens": 4096,
+   "temperature": 0.0
+  },
+  "weights_ref": null
+ },
+ "answer": "## Diagnosis  \nThe CoreDNS ConfigMap forwards the custom zone `factory.lan` to a **static pod IP** `192.168.193.138:1053`.  \nWhen the team redeployed its DNS server the pod was recreated with a new IP (`192.168.193.141`). The Service `resolver` (ClusterIP\u202f10.96.186.53) still points to the new pod, but CoreDNS continues to send queries to the stale IP, so every lookup for `*.factory.lan` fails while all other names still work.\n\n## Plan  \n\n1. **Patch the CoreDNS ConfigMap** to forward the zone to the Service DNS name instead of a pod IP.  \n   ```bash\n   kubectl -n kube-system patch configmap coredns \\\n     --type='json' \\\n     -p='[\n       {\"op\":\"replace\",\"path\":\"/data/Corefile\",\"value\":\"factory.lan:53 {\\n    errors\\n    cache 30\\n    forward . resolver.apps-7ee9-dns.svc.cluster.local:53\\n}\\n.:53 {\\n    errors\\n    health {\\n       lameduck 5s\\n    }\\n    ready\\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\\n       pods insecure\\n       fallthrough in-addr.arpa ip6.arpa\\n       ttl 30\\n    }\\n    prometheus :9153\\n    forward . /etc/resolv.conf {\\n       max_concurrent 1000\\n    }\\n    cache 30 {\\n       disable success cluster.local\\n       disable denial cluster.local\\n    }\\n    loop\\n    reload\\n    loadbalance\\n}\"}]'\n   ```\n\n   *Explanation*: `resolver.apps-7ee9-dns.svc.cluster.local` resolves (via the built\u2011in `kubernetes` plugin) to the Service\u2019s ClusterIP, which always points to the current resolver pod(s). The port `53` is explicit but optional.\n\n2. **Force CoreDNS pods to reload the new ConfigMap**.  \n   ```bash\n   kubectl -n kube-system rollout restart deployment coredns\n   ```\n\n3 (optional). **Verify the ConfigMap was applied**:  \n   ```bash\n   kubectl -n kube-system get configmap coredns -o yaml | grep -A2 \"factory.lan\"\n   ```\n\n## Verification  \n\n1. **Wait for CoreDNS pods to become Ready**:  \n   ```bash\n   kubectl -n kube-system get pods -l k8s-app=kube-dns -w\n   ```\n   All pods should show `READY 1/1`.\n\n2. **Test resolution from a regular pod** (e.g., the existing `client` pod):  \n   ```bash\n   kubectl -n apps-7ee9 exec client-566f5f5494-crqjw -- nslookup gateway.factory.lan\n   ```\n   Expected output: an `Address:` line with the IP returned by the team\u2019s DNS server (not NXDOMAIN or timeout).\n\n3. **Confirm other DNS still works**:  \n   ```bash\n   kubectl -n apps-7ee9 exec client-566f5f5494-crqjw -- nslookup kubernetes.default\n   ```\n   Should resolve to the cluster\u2019s API service IP.\n\n4. **Check CoreDNS logs for errors**:  \n   ```bash\n   kubectl -n kube-system logs -l k8s-app=kube-dns --tail=20\n   ```\n   No \u201cforward\u201d or \u201cplugin/forward\u201d errors should appear.\n\nIf all lookups succeed and CoreDNS logs are clean, the task is complete.\n\n## Constraints and Risks  \n\n- **Do not modify anything in `apps-7ee9-dns`** \u2013 we only change CoreDNS configuration.  \n- **Keep the existing `kube-dns` Service** unchanged; only the ConfigMap is edited.  \n- Using the Service DNS name guarantees that future pod restarts or scaling of the resolver will automatically be reflected, satisfying the \u201ckeep working after replacement\u201d requirement.  \n- The change is limited to the `factory.lan` block; all other zones continue to be forwarded to `/etc/resolv.conf` as before.  \n- Risk of syntax error in the Corefile \u2013 the patch replaces the whole block atomically, and a rollout restart will surface any parsing issue in the pod\u2019s readiness probe. If the rollout fails, revert the ConfigMap to the previous version.",
+ "tokens_in": 5799,
+ "tokens_out": 1421,
+ "latency_s": 15.681242810562253
+}
